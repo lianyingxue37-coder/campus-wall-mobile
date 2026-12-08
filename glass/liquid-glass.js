@@ -167,6 +167,11 @@
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
 
     state.host.prepend(canvas);
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      state.gl = null;
+      setTier('lite');
+    });
     state.canvas = canvas;
     state.gl = gl;
     state.prog = prog;

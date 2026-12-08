@@ -7,16 +7,16 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v1.0.0)"
+        description: "Semantic release tag (e.g. v1.0.1)"
         required: false
-        default: "v1.0.0"
+        default: "v1.0.1"
 
 permissions:
   contents: write
 
 jobs:
   build-android:
-    name: Build Android APK & Publish Base Release
+    name: Build Android APK & Publish Release
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,19 +33,36 @@ jobs:
           distribution: "temurin"
           java-version: "21"
 
+      - name: Resolve release tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ inputs.tag || 'v1.0.1' }}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install dependencies & prepare web bundle
         run: |
           npm install
           npm run build:www
 
-      - name: Generate Capacitor Android project
+      - name: Generate Capacitor Android project & sync version
         run: |
           npx cap add android
           node scripts/apply-native-icons.js android
+          node scripts/sync-android-version.js "${{ steps.tag.outputs.name }}"
           npx cap sync android
 
       - name: Build & sign Android Release APK
+        id: sign
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
+          set -euo pipefail
           cd android
           chmod +x gradlew
           ./gradlew assembleRelease
@@ -56,70 +73,72 @@ jobs:
           BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           echo "Using Android build-tools: $BUILD_TOOLS_DIR"
 
-          keytool -genkeypair -v \
-            -keystore release.keystore \
-            -alias campuswall \
-            -keyalg RSA \
-            -keysize 2048 \
-            -validity 10000 \
-            -storepass campuswall2026 \
-            -keypass campuswall2026 \
-            -dname "CN=CampusWall, OU=Mobile, O=QingYou, L=Shanghai, S=Shanghai, C=CN"
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
+            echo "Using fixed release keystore from GitHub Secrets."
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > release.keystore
+            KS_PASS="${ANDROID_KEYSTORE_PASS}"
+            KS_ALIAS="${ANDROID_KEY_ALIAS:-campuswall}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+            APK_NAME="CampusWall-Android.apk"
+            echo "mode=fixed" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret is not configured. Producing preview APK with ephemeral key (not upgrade-compatible across releases). Run scripts/generate-android-keystore.ps1 and configure GitHub Secrets for permanent release signing."
+            keytool -genkeypair -v \
+              -keystore release.keystore \
+              -alias campuswall-preview \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 365 \
+              -storepass preview2026 \
+              -keypass preview2026 \
+              -dname "CN=CampusWall Preview, OU=Preview, O=QingYou, L=Shanghai, S=Shanghai, C=CN"
+            KS_PASS="preview2026"
+            KS_ALIAS="campuswall-preview"
+            KEY_PASS="preview2026"
+            APK_NAME="CampusWall-Android-Preview.apk"
+            echo "mode=ephemeral-preview" >> "$GITHUB_OUTPUT"
+          fi
 
           "$BUILD_TOOLS_DIR/zipalign" -v -p 4 "$UNSIGNED_APK" app-aligned.apk
           "$BUILD_TOOLS_DIR/apksigner" sign \
             --ks release.keystore \
-            --ks-key-alias campuswall \
-            --ks-pass pass:campuswall2026 \
-            --key-pass pass:campuswall2026 \
-            --out ../dist/CampusWall-Android.apk \
+            --ks-key-alias "$KS_ALIAS" \
+            --ks-pass "pass:$KS_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "../dist/$APK_NAME" \
             app-aligned.apk
 
-          "$BUILD_TOOLS_DIR/apksigner" verify --verbose ../dist/CampusWall-Android.apk
-          cp ../profiles/CampusWall-iOS-WebClip.mobileconfig ../dist/CampusWall-iOS-WebClip.mobileconfig
+          "$BUILD_TOOLS_DIR/apksigner" verify --verbose "../dist/$APK_NAME"
+          rm -f release.keystore
+          echo "apk_name=$APK_NAME" >> "$GITHUB_OUTPUT"
           ls -lh ../dist/
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: |
-            dist/CampusWall-Android.apk
-            dist/CampusWall-iOS-WebClip.mobileconfig
+          path: dist/*.apk
 
-      - name: Resolve release tag
-        id: tag
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=${{ inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Publish Release with Android APK & iOS WebClip
+      - name: Publish Release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          name: "青柚校园墙 ${{ steps.tag.outputs.name }}（网页版 · 安卓 APK · 苹果 IPA）"
+          name: "青柚校园墙 ${{ steps.tag.outputs.name }}（网页 PWA · 安卓 APK）"
           body: |
-            ## 青柚校园墙 · Apple HIG × Liquid Glass 手机版
+            ## 青柚校园墙 · Apple HIG × Liquid Glass 手机版（`${{ steps.tag.outputs.name }}`）
 
-            ### 🌐 在线网页版（手机 / 电脑直访）
-            - https://lianyingxue37-coder.github.io/campus-wall-mobile/
+            ### 🌐 在线网页版 & 苹果 iPhone 推荐安装方式（PWA）
+            - **直接访问**：https://lianyingxue37-coder.github.io/campus-wall-mobile/
+            - **iPhone 推荐安装**：使用 Safari 打开上方链接 → 点击底部「分享」→ 选择 **「添加到主屏幕」**，即可获得无「未验证」警告、完整适配底部安全区（`safe-area-inset-bottom`）与离线缓存的原生全屏体验。
 
             ### 🤖 安卓安装包（Android）
-            - 下载 **`CampusWall-Android.apk`**（已完成 V2/V3 签名与 zipalign 优化），直接在安卓手机上点击安装即可。
-
-            ### 🍎 苹果安装包（iOS）
-            提供两种安装方式，按需选择：
-            1. **免签名一键桌面安装（最简单，无需电脑）**：用 iPhone Safari 下载 **`CampusWall-iOS-WebClip.mobileconfig`** → 打开「设置」→「已下载描述文件」→ 点击安装，主屏幕立即生成全屏原生应用图标（永久有效）。
-            2. **原生 IPA 安装包**：下载 **`CampusWall-iOS-Unsigned.ipa`**，通过 **AltStore / SideStore / Sideloadly / 爱思助手 / TrollStore** 自签安装到 iPhone。
+            - 下载 **`${{ steps.sign.outputs.apk_name }}`**（签名模式：`${{ steps.sign.outputs.mode }}`）。
+            - 说明：配置仓库 Secrets（`ANDROID_KEYSTORE_BASE64` / `ANDROID_KEYSTORE_PASS` / `ANDROID_KEY_ALIAS` / `ANDROID_KEY_PASS`）后将自动产出固定签名正式版 `CampusWall-Android.apk`，支持跨版本直接覆盖升级保留本地数据。
           files: |
-            dist/CampusWall-Android.apk
-            dist/CampusWall-iOS-WebClip.mobileconfig
+            dist/${{ steps.sign.outputs.apk_name }}
 
   build-ios:
-    name: Build iOS IPA & Attach to Release
+    name: Build iOS Unsigned IPA (Optional Sideload)
     runs-on: macos-15
     steps:
       - name: Checkout
@@ -129,6 +148,15 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+
+      - name: Resolve release tag
+        id: tag
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ inputs.tag || 'v1.0.1' }}" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Install dependencies & prepare web bundle
         run: |
@@ -141,7 +169,7 @@ jobs:
           node scripts/apply-native-icons.js ios
           npx cap sync ios
 
-      - name: Build iOS .app and package .ipa
+      - name: Build iOS .app and package unsigned .ipa
         run: |
           set -euo pipefail
           mkdir -p dist build/ios
@@ -171,28 +199,11 @@ jobs:
           fi
 
           APP_PATH=$(find build/ios/Build/Products/Release-iphoneos -maxdepth 2 -name "*.app" | head -n 1)
-          echo "Built app bundle: $APP_PATH"
           test -n "$APP_PATH"
-
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && zip -qry ../../dist/CampusWall-iOS-Unsigned.ipa Payload)
           ls -lh dist/CampusWall-iOS-Unsigned.ipa
-
-      - name: Upload iOS IPA artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: ios-ipa
-          path: dist/CampusWall-iOS-Unsigned.ipa
-
-      - name: Resolve release tag
-        id: tag
-        run: |
-          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
-            echo "name=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-          else
-            echo "name=${{ inputs.tag || 'v1.0.0' }}" >> "$GITHUB_OUTPUT"
-          fi
 
       - name: Attach iOS IPA to Release
         uses: softprops/action-gh-release@v2

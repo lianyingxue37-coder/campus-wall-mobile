@@ -111,7 +111,7 @@
       },
       preferences: {
         theme: 'light',      // 'light' | 'dark'
-        glassTier: 'flagship', // 'flagship' | 'lite'
+        glassTier: null,     // null=自动（移动端默认 lite 轻量档，桌面端预览默认 flagship WebGL2）
         frameMode: 'device', // 'device' | 'fluid'
       },
       posts: [

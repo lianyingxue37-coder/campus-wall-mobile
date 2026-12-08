@@ -89,15 +89,30 @@
     }, 2400);
   }
 
+  function isMobileDevice() {
+    const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+    const isCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    return Boolean(coarse || isCap || window.innerWidth <= 540);
+  }
+
+  function resolveGlassTier() {
+    if (appState.preferences.glassTier === 'flagship' || appState.preferences.glassTier === 'lite') {
+      return appState.preferences.glassTier;
+    }
+    // 移动端默认 CSS 轻量档，规避 iOS 回弹滚动错位与低端 WebView 掉帧；桌面预览默认 WebGL2 旗舰档
+    return isMobileDevice() ? 'lite' : 'flagship';
+  }
+
   // ─── 主题、光学档位与预览机壳同步 ──────────────────────────
   function applyPreferences() {
-    const { theme, glassTier, frameMode } = appState.preferences;
+    const { theme, frameMode } = appState.preferences;
+    const targetTier = resolveGlassTier();
     document.body.classList.toggle('theme-dark', theme === 'dark');
     document.body.classList.toggle('mode-fluid', frameMode === 'fluid');
     const metaTheme = $('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
 
-    const actualTier = LG.setTier(glassTier);
+    const actualTier = LG.setTier(targetTier);
     const studioThemeBtn = $('#studioThemeBtn');
     const studioTierBtn = $('#studioTierBtn');
     const studioFrameBtn = $('#studioFrameBtn');
@@ -130,7 +145,8 @@
   }
 
   function toggleGlassTier() {
-    appState.preferences.glassTier = appState.preferences.glassTier === 'flagship' ? 'lite' : 'flagship';
+    const current = resolveGlassTier();
+    appState.preferences.glassTier = current === 'flagship' ? 'lite' : 'flagship';
     save();
     applyPreferences();
     if (ui.activeTab === 'profile') renderProfile();
@@ -606,10 +622,10 @@
         </div>
         <div class="setting-row">
           <div>
-            <div class="setting-label">WebGL2 真折射（旗舰档）</div>
-            <div class="setting-sub">静止 1.2s 自动停帧 0% GPU，关闭则切轻量 CSS</div>
+            <div class="setting-label">WebGL2 真折射（光学实验室）</div>
+            <div class="setting-sub">移动端默认轻量 CSS 保障丝滑，可在此按需开启 WebGL2</div>
           </div>
-          <button type="button" class="ios-switch ${appState.preferences.glassTier === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
+          <button type="button" class="ios-switch ${resolveGlassTier() === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
         </div>
         <div class="setting-row">
           <div>
@@ -627,21 +643,21 @@
         </div>
       </div>
 
-      <div class="settings-group-title">安装包与多端获取</div>
+      <div class="settings-group-title">安装到手机（推荐 PWA / 安卓 APK）</div>
       <div class="settings-group">
+        <div class="setting-row" style="cursor: pointer" id="iosPwaGuideRow">
+          <div>
+            <div class="setting-label">iPhone 添加到主屏幕（推荐）</div>
+            <div class="setting-sub">Safari 底部「分享」→「添加到主屏幕」，免签名无警告、全屏安全区适配</div>
+          </div>
+          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">指引 ›</span>
+        </div>
         <a class="setting-row" style="text-decoration:none" href="https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest" target="_blank" rel="noopener">
           <div>
-            <div class="setting-label">下载安卓 APK / 苹果 IPA 安装包</div>
-            <div class="setting-sub">GitHub Releases 自动构建官方原版安装包</div>
+            <div class="setting-label">下载安卓 APK / 原生安装包</div>
+            <div class="setting-sub">前往 GitHub Releases 获取最新构建产物</div>
           </div>
           <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">前往 ›</span>
-        </a>
-        <a class="setting-row" style="text-decoration:none" href="profiles/CampusWall-iOS-WebClip.mobileconfig" download="CampusWall-iOS-WebClip.mobileconfig">
-          <div>
-            <div class="setting-label">苹果 iPhone 免签名一键安装</div>
-            <div class="setting-sub">下载 Apple WebClip 描述文件，Safari 永久全屏桌面图标</div>
-          </div>
-          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">安装 ›</span>
         </a>
       </div>
 
@@ -1554,6 +1570,10 @@
         notifyIsland(appState.user.defaultAnon ? '已开启默认匿名发帖' : '已切换默认实名发帖', 'purple');
         return;
       }
+      if (e.target.closest('#iosPwaGuideRow')) {
+        notifyIsland('Safari 点底部「分享」→「添加到主屏幕」即可全屏安装', 'blue');
+        return;
+      }
       if (e.target.closest('#prefResetRow')) {
         appState = D.resetState();
         applyPreferences();
@@ -1590,7 +1610,7 @@
 
     LG.init({
       host: phoneScreen,
-      tier: appState.preferences.glassTier || 'flagship',
+      tier: resolveGlassTier(),
     });
 
     applyPreferences();

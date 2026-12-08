@@ -166,8 +166,16 @@ body.mode-fluid .phone-screen {
 
 /* 原生 App（Capacitor Android / iOS）或 PWA Standalone 模式自动全屏无边框 */
 body.is-native-app .studio-bar,
-body.is-native-app .ios-status-bar {
+body.is-native-app .ios-status-bar,
+body.is-native-app .home-indicator {
   display: none !important;
+}
+body.is-native-app .bottom-dock-wrap {
+  bottom: calc(14px + env(safe-area-inset-bottom));
+}
+body.is-native-app .scroll-viewport {
+  padding-top: max(54px, calc(env(safe-area-inset-top) + 12px));
+  padding-bottom: calc(116px + env(safe-area-inset-bottom));
 }
 body.is-native-app .studio-stage {
   padding: 0;
@@ -191,12 +199,11 @@ body.is-native-app .dynamic-island-wrap {
 body.is-native-app .floating-topbar {
   top: max(10px, env(safe-area-inset-top));
 }
-body.is-native-app .scroll-viewport {
-  padding-top: max(54px, calc(env(safe-area-inset-top) + 12px));
-}
 
 @media (max-width: 540px) {
-  .studio-bar {
+  .studio-bar,
+  .ios-status-bar,
+  .home-indicator {
     display: none !important;
   }
   .studio-stage {
@@ -215,14 +222,18 @@ body.is-native-app .scroll-viewport {
   .phone-screen {
     border-radius: 0;
   }
-  .ios-status-bar {
-    display: none !important;
-  }
   .dynamic-island-wrap {
     top: max(10px, env(safe-area-inset-top));
   }
   .floating-topbar {
     top: max(10px, env(safe-area-inset-top));
+  }
+  .scroll-viewport {
+    padding-top: max(54px, calc(env(safe-area-inset-top) + 12px));
+    padding-bottom: calc(116px + env(safe-area-inset-bottom));
+  }
+  .bottom-dock-wrap {
+    bottom: calc(14px + env(safe-area-inset-bottom));
   }
 }
 
