@@ -45,8 +45,8 @@ button, input, textarea, select {
   gap: 12px;
   padding: 6px 10px 6px 14px;
   border-radius: 999px;
-  max-width: 760px;
-  width: min(100%, 660px);
+  max-width: 880px;
+  width: min(100%, 820px);
   z-index: 40;
 }
 
@@ -54,6 +54,7 @@ button, input, textarea, select {
 .studio-actions {
   position: relative;
   z-index: 1;
+  white-space: nowrap;
 }
 .studio-brand {
   display: flex;
@@ -96,6 +97,8 @@ button, input, textarea, select {
   display: inline-flex;
   align-items: center;
   gap: 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .studio-pill-btn.active {
   background: var(--hig-blue);
@@ -1214,6 +1217,10 @@ body.is-native-app .floating-topbar {
   justify-content: space-between;
   gap: 12px;
   border-bottom: 0.5px solid var(--hig-divider);
+}
+.setting-row > span {
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .setting-row:last-child {
   border-bottom: none;
