@@ -1559,6 +1559,81 @@ body.is-native-app .floating-topbar {
   color: var(--hig-text-2);
 }
 
+/* 手机真实图片上传条 & 举报面板 */
+.upload-photo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+.upload-photo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 13px;
+  border-radius: 12px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.uploaded-preview {
+  position: relative;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 0.5px solid var(--hig-border);
+  margin-bottom: 10px;
+}
+.uploaded-preview img {
+  width: 100%;
+  max-height: 180px;
+  object-fit: cover;
+  display: block;
+}
+.uploaded-preview-bar {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11.5px;
+}
+.report-box {
+  background: var(--hig-card);
+  border-radius: 16px;
+  padding: 12px;
+  border: 1px solid rgba(255, 59, 48, 0.25);
+  margin-bottom: 12px;
+}
+.report-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cloud-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.cloud-status-pill.online {
+  background: var(--hig-green-soft);
+  color: var(--hig-green);
+}
+.cloud-status-pill.local {
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+}
+
 /* ─── 评论与私信输入框 ────────────────────────────────────── */
 .comment-list {
   display: flex;

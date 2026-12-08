@@ -1,4 +1,4 @@
-const CACHE_NAME = 'campus-wall-v1.0.1';
+const CACHE_NAME = 'campus-wall-v1.1.0';
 const ASSETS = [
   './',
   './index.html',
@@ -6,6 +6,9 @@ const ASSETS = [
   './glass/liquid-glass.css',
   './glass/liquid-glass.js',
   './styles/app.css',
+  './js/config.js',
+  './js/moderation.js',
+  './js/supabase-client.js',
   './js/data.js',
   './js/app.js',
   './icons/icon-180.png',

@@ -227,7 +227,10 @@
             <div class="sheet-title-bar">
               <button type="button" class="sheet-text-btn cancel" data-close-sheet>关闭</button>
               <span class="sheet-title">帖子详情</span>
-              <button type="button" class="sheet-text-btn" id="detailShareBtn">分享</button>
+              <div style="display:flex;align-items:center;gap:2px;">
+                <button type="button" class="sheet-text-btn" style="color:var(--hig-red);font-size:13.5px" id="detailReportBtn">举报</button>
+                <button type="button" class="sheet-text-btn" id="detailShareBtn">分享</button>
+              </div>
             </div>
           </div>
           <div class="sheet-body" id="detailSheetBody"></div>
@@ -271,6 +274,19 @@
           <div class="sheet-body" id="searchSheetBody"></div>
         </aside>
 
+        <!-- ========== SHEET 5：Supabase 云端联机与校园账号 ========== -->
+        <aside class="ios-sheet" id="cloudSheet" aria-label="云端联机设置">
+          <div class="sheet-header">
+            <div class="sheet-grabber-zone" data-sheet-drag="cloudSheet"><div class="sheet-grabber"></div></div>
+            <div class="sheet-title-bar">
+              <button type="button" class="sheet-text-btn cancel" data-close-sheet>关闭</button>
+              <span class="sheet-title">Supabase 实时联机</span>
+              <span style="width:44px"></span>
+            </div>
+          </div>
+          <div class="sheet-body" id="cloudSheetBody"></div>
+        </aside>
+
         <!-- 图片灯箱 -->
         <div class="lightbox" id="lightbox" aria-label="图片预览">
           <img id="lightboxImg" src="" alt="放大预览" />
@@ -283,6 +299,9 @@
   </div>
 
   <script src="glass/liquid-glass.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/moderation.js"></script>
+  <script src="js/supabase-client.js"></script>
   <script src="js/data.js"></script>
   <script src="js/app.js"></script>
 </body>

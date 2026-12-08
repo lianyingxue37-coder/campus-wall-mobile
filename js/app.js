@@ -7,8 +7,11 @@
 
   const D = window.CampusData;
   const LG = window.LiquidGlass;
+  const Mod = window.CampusModeration;
+  const Cloud = window.CampusCloud;
 
   let appState = D.loadState();
+  if (!Array.isArray(appState.reportedIds)) appState.reportedIds = [];
 
   // 当前界面瞬时 UI 状态
   const ui = {
@@ -21,6 +24,7 @@
     profileTab: 'mine',
     activeSheet: null,
     detailPostId: null,
+    detailReporting: false,
     commentAnon: false,
     activeChatId: null,
     searchQuery: '',
@@ -28,6 +32,7 @@
       type: 'confess',
       isAnonymous: false,
       mediaId: '',
+      uploadedPhoto: null, // { dataUrl, blob, sizeKB }
       lostKind: 'lost',
       carpoolKind: '拼车出行',
       pollOptions: ['', '', ''],
@@ -426,7 +431,8 @@
 
   // ─── 渲染：校园广场 Feed ───────────────────────────────────
   function renderFeed() {
-    let list = appState.posts.slice();
+    const reportedSet = new Set(appState.reportedIds || []);
+    let list = appState.posts.filter((p) => !reportedSet.has(p.id));
     if (ui.feedCategory !== 'all') {
       list = list.filter((p) => p.type === ui.feedCategory);
     }
@@ -611,6 +617,28 @@
         </div>
       </div>
 
+      <div class="settings-group-title">云端联机与校园账号（Supabase）</div>
+      <div class="settings-group">
+        <div class="setting-row" style="cursor: pointer" id="openCloudSheetRow">
+          <div>
+            <div class="setting-label" style="display:flex;align-items:center;gap:8px;">
+              <span>多人实时联机后端</span>
+              <span class="cloud-status-pill ${Cloud && Cloud.getConfig().enabled ? 'online' : 'local'}">
+                ${Cloud && Cloud.getConfig().enabled ? '☁️ 已连接 Supabase' : '本地演示模式'}
+              </span>
+            </div>
+            <div class="setting-sub">
+              ${
+                Cloud && Cloud.getSession() && Cloud.getSession().user
+                  ? `已登录：${esc(Cloud.getSession().user.email)}`
+                  : '接入 Supabase 后支持全校实时发帖、评论、举报与真图存储'
+              }
+            </div>
+          </div>
+          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">配置 ›</span>
+        </div>
+      </div>
+
       <div class="settings-group-title">视觉与 Liquid Glass 光学引擎</div>
       <div class="settings-group">
         <div class="setting-row">
@@ -747,6 +775,7 @@
     ui.compose.type = presetType || 'confess';
     ui.compose.isAnonymous = ui.compose.type === 'secret' ? true : appState.user.defaultAnon;
     ui.compose.mediaId = '';
+    ui.compose.uploadedPhoto = null;
     renderComposeForm();
     openSheet('composeSheet');
   }
@@ -919,15 +948,33 @@
       </div>
 
       <div class="field-card">
-        <label class="field-label">附加校园实拍配图（可选）</label>
+        <label class="field-label">附加图片（支持手机相册真图压缩上传或校园内置配图）</label>
+        <div class="upload-photo-row">
+          <label class="upload-photo-btn lg-tactile" for="composeFileInput">
+            <span>📷 从相册选图 / 拍照</span>
+            <input type="file" id="composeFileInput" accept="image/*" hidden />
+          </label>
+          <span style="font-size:11.5px;color:var(--hig-text-3)">自动压缩 ≤ 1200px</span>
+        </div>
+        ${
+          ui.compose.uploadedPhoto
+            ? `<div class="uploaded-preview">
+                 <img src="${ui.compose.uploadedPhoto.dataUrl}" alt="已选实拍图" />
+                 <div class="uploaded-preview-bar">
+                   <span class="tabular-nums">实拍原图已压缩 · ${ui.compose.uploadedPhoto.sizeKB} KB</span>
+                   <button type="button" id="removeUploadedPhotoBtn" style="border:none;background:transparent;color:#ff453a;font-weight:700;cursor:pointer">移除 ✕</button>
+                 </div>
+               </div>`
+            : ''
+        }
         <div class="media-picker">
-          <div class="media-thumb ${ui.compose.mediaId === '' ? 'selected' : ''}" data-pick-media="">
+          <div class="media-thumb ${!ui.compose.uploadedPhoto && ui.compose.mediaId === '' ? 'selected' : ''}" data-pick-media="">
             <div style="height:52px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--hig-text-3)">无配图</div>
             <span>纯文字</span>
           </div>
           ${D.MEDIA_PRESETS.map(
             (m) => `
-            <div class="media-thumb ${ui.compose.mediaId === m.id ? 'selected' : ''}" data-pick-media="${m.id}">
+            <div class="media-thumb ${!ui.compose.uploadedPhoto && ui.compose.mediaId === m.id ? 'selected' : ''}" data-pick-media="${m.id}">
               <img src="${esc(m.url)}" alt="${esc(m.label)}" />
               <span>${esc(m.label)}</span>
             </div>
@@ -948,10 +995,16 @@
     `;
   }
 
-  function submitNewPost() {
+  async function submitNewPost() {
     const content = ($('#composeText') && $('#composeText').value || '').trim();
-    if (!content) {
-      notifyIsland('请先输入要发布的内容', 'orange');
+    const modCheck = Mod ? Mod.checkContent(content) : { ok: Boolean(content), reason: '请先输入要发布的内容' };
+    if (!modCheck.ok) {
+      notifyIsland(modCheck.reason, 'orange');
+      return;
+    }
+    const rate = Mod ? Mod.checkRateLimit('post', 4000) : { ok: true };
+    if (!rate.ok) {
+      notifyIsland(rate.reason, 'orange');
       return;
     }
 
@@ -1005,6 +1058,23 @@
       meta.options = opts.map((label, idx) => ({ id: `opt_${idx + 1}`, label, votes: 0 }));
     }
 
+    let mediaList = [];
+    if (ui.compose.uploadedPhoto) {
+      if (Cloud && Cloud.getConfig().enabled && ui.compose.uploadedPhoto.blob) {
+        try {
+          notifyIsland('正在上传实拍图至云端...', 'blue');
+          const url = await Cloud.uploadImage(ui.compose.uploadedPhoto.blob);
+          mediaList = [url];
+        } catch {
+          mediaList = [ui.compose.uploadedPhoto.dataUrl];
+        }
+      } else {
+        mediaList = [ui.compose.uploadedPhoto.dataUrl];
+      }
+    } else if (ui.compose.mediaId && D.MEDIA_MAP[ui.compose.mediaId]) {
+      mediaList = [D.MEDIA_MAP[ui.compose.mediaId]];
+    }
+
     const isAnon = ui.compose.isAnonymous;
     const newPost = {
       id: `post_${Date.now()}`,
@@ -1018,13 +1088,22 @@
       createdAt: Date.now(),
       content,
       tags,
-      media: ui.compose.mediaId && D.MEDIA_MAP[ui.compose.mediaId] ? [D.MEDIA_MAP[ui.compose.mediaId]] : [],
+      media: mediaList,
       meta,
       likes: 1,
       liked: true,
       bookmarked: false,
       comments: [],
     };
+
+    if (Cloud && Cloud.getConfig().enabled) {
+      try {
+        const savedRow = await Cloud.createPost(newPost);
+        if (savedRow && savedRow.id) newPost.id = savedRow.id;
+      } catch (err) {
+        notifyIsland(`云端同步失败（已存本地）：${err.message}`, 'orange');
+      }
+    }
 
     appState.posts.unshift(newPost);
     save();
@@ -1045,11 +1124,25 @@
     const post = appState.posts.find((p) => p.id === postId);
     if (!post) return;
     ui.detailPostId = postId;
+    ui.detailReporting = false;
     renderDetailSheet(post);
     openSheet('detailSheet');
   }
 
   function renderDetailSheet(post) {
+    const reportPanel = ui.detailReporting
+      ? `<div class="report-box">
+           <div style="font-size:13px;font-weight:700;color:var(--hig-red)">选择举报原因（提交后该帖将立刻为你折叠）</div>
+           <div class="report-grid">
+             ${(Mod ? Mod.REPORT_REASONS : [])
+               .map(
+                 (r) => `<button type="button" class="filter-chip lg-tactile" data-submit-report="${esc(r.label)}">${esc(r.label)}</button>`
+               )
+               .join('')}
+           </div>
+         </div>`
+      : '';
+
     const commentsHtml = post.comments.length
       ? post.comments
           .map(
@@ -1067,6 +1160,7 @@
       : `<div class="empty-box" style="padding: 22px">还没有评论，快来发表第一条温暖留言吧～</div>`;
 
     $('#detailSheetBody').innerHTML = `
+      ${reportPanel}
       ${renderPostCard(post)}
       <div style="margin-top: 16px; font-size: 13px; font-weight: 600; color: var(--hig-text-3); padding: 0 4px;">
         全部评论 (${post.comments.length})
@@ -1075,28 +1169,105 @@
     `;
   }
 
-  function submitComment(e) {
+  async function submitComment(e) {
     e.preventDefault();
     const input = $('#commentInput');
     const text = input.value.trim();
-    if (!text || !ui.detailPostId) return;
+    if (!ui.detailPostId) return;
+    const modCheck = Mod ? Mod.checkContent(text) : { ok: Boolean(text), reason: '请输入评论内容' };
+    if (!modCheck.ok) {
+      notifyIsland(modCheck.reason, 'orange');
+      return;
+    }
+    const rate = Mod ? Mod.checkRateLimit('comment', 2500) : { ok: true };
+    if (!rate.ok) {
+      notifyIsland(rate.reason, 'orange');
+      return;
+    }
 
     const post = appState.posts.find((p) => p.id === ui.detailPostId);
     if (!post) return;
 
-    post.comments.push({
+    const newComment = {
       id: `c_${Date.now()}`,
       author: ui.commentAnon ? appState.user.anonAlias : `${appState.user.name} · 计算机学院`,
       isAnonymous: ui.commentAnon,
       time: '刚刚',
       text,
       likes: 0,
-    });
+    };
+    post.comments.push(newComment);
     input.value = '';
     save();
     renderDetailSheet(post);
     refreshCurrentTab();
+
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.addComment(post.id, newComment).catch(() => {});
+    }
     notifyIsland('评论已送达', 'blue');
+  }
+
+  // ─── SHEET 5：Supabase 云端联机与校园账号 ──────────────────
+  function openCloudSheet() {
+    renderCloudSheet();
+    openSheet('cloudSheet');
+  }
+
+  function renderCloudSheet() {
+    const cfg = Cloud ? Cloud.getConfig() : { url: '', anonKey: '', requireEduEmail: false, enabled: false };
+    const sess = Cloud ? Cloud.getSession() : null;
+    $('#cloudSheetBody').innerHTML = `
+      <div class="field-card">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
+          <span style="font-size:14.5px;font-weight:700">Supabase 项目接入</span>
+          <span class="cloud-status-pill ${cfg.enabled ? 'online' : 'local'}">${cfg.enabled ? '☁️ 已配置' : '本地演示'}</span>
+        </div>
+        <div style="font-size:12px;color:var(--hig-text-3);line-height:1.5;margin-bottom:10px;">
+          在 Supabase SQL Editor 执行仓库内的 <code>supabase/schema.sql</code> 后，填入 Project URL 与 Anon Key 即可全校多人实时同步发帖、评论、举报与相册图片。
+        </div>
+        <label class="field-label">Supabase Project URL</label>
+        <input class="field-input" id="cloudUrlInput" value="${esc(cfg.url)}" placeholder="https://xxxx.supabase.co" style="margin-bottom:10px" />
+        <label class="field-label">Publishable / Anon Key</label>
+        <input class="field-input" id="cloudKeyInput" value="${esc(cfg.anonKey)}" placeholder="eyJhbGciOi..." style="margin-bottom:10px" />
+        <div style="display:flex;gap:8px;margin-top:4px;">
+          <button type="button" class="cta-chip blue lg-tactile" id="saveCloudCfgBtn" style="flex:1;justify-content:center;min-height:40px">测试并启用联机</button>
+          ${cfg.enabled ? `<button type="button" class="cta-chip muted lg-tactile" id="clearCloudCfgBtn" style="min-height:40px">切回本地</button>` : ''}
+        </div>
+      </div>
+
+      <div class="field-card">
+        <div style="font-size:14.5px;font-weight:700;margin-bottom:8px;">校园邮箱账号认证</div>
+        ${
+          sess && sess.user
+            ? `<div style="font-size:13px;color:var(--hig-green);margin-bottom:10px;">✓ 当前已登录：${esc(sess.user.email)}</div>
+               <button type="button" class="cta-chip muted lg-tactile" id="cloudSignOutBtn">退出校园账号</button>`
+            : `<input class="field-input" id="cloudEmailInput" type="email" placeholder="校园邮箱（如 name@school.edu.cn）" style="margin-bottom:8px" />
+               <input class="field-input" id="cloudPassInput" type="password" placeholder="密码（至少 6 位）" style="margin-bottom:10px" />
+               <div style="display:flex;gap:8px;">
+                 <button type="button" class="cta-chip blue lg-tactile" id="cloudSignInBtn" style="flex:1;justify-content:center;min-height:38px">登录</button>
+                 <button type="button" class="cta-chip muted lg-tactile" id="cloudSignUpBtn" style="flex:1;justify-content:center;min-height:38px">注册新账号</button>
+               </div>`
+        }
+      </div>
+    `;
+  }
+
+  async function syncFromCloud(silent = false) {
+    if (!Cloud || !Cloud.getConfig().enabled) return false;
+    try {
+      const cloudPosts = await Cloud.fetchPosts();
+      if (cloudPosts.length > 0) {
+        appState.posts = cloudPosts;
+        save();
+        refreshCurrentTab();
+      }
+      if (!silent) notifyIsland(`云端同步成功（${cloudPosts.length} 条帖子）`, 'green');
+      return true;
+    } catch (err) {
+      if (!silent) notifyIsland(`云端连接失败：${err.message}`, 'orange');
+      return false;
+    }
   }
 
   // ─── SHEET 3：校内私信实时聊天 ─────────────────────────────
@@ -1469,7 +1640,28 @@
     $('#detailShareBtn').addEventListener('click', () => {
       if (ui.detailPostId) handleAction('share', ui.detailPostId);
     });
+    $('#detailReportBtn').addEventListener('click', () => {
+      if (!ui.detailPostId) return;
+      ui.detailReporting = !ui.detailReporting;
+      const p = appState.posts.find((x) => x.id === ui.detailPostId);
+      if (p) renderDetailSheet(p);
+    });
     $('#chatForm').addEventListener('submit', submitChatMessage);
+
+    // 手机相册选图压缩事件
+    $('#composeSheetBody').addEventListener('change', async (e) => {
+      if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {
+        try {
+          const compressed = await Mod.compressImageFile(e.target.files[0]);
+          ui.compose.uploadedPhoto = compressed;
+          ui.compose.mediaId = '';
+          renderComposeForm();
+          notifyIsland(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
+        } catch (err) {
+          notifyIsland(err.message || '图片读取失败', 'orange');
+        }
+      }
+    });
 
     // 搜索实时输入
     $('#searchSheetBody').addEventListener('input', (e) => {
@@ -1543,9 +1735,91 @@
       const mThumb = e.target.closest('[data-pick-media]');
       if (mThumb) {
         ui.compose.mediaId = mThumb.dataset.pickMedia;
-        $('#composeSheetBody').querySelectorAll('.media-thumb').forEach((n) => {
-          n.classList.toggle('selected', n === mThumb);
-        });
+        ui.compose.uploadedPhoto = null;
+        renderComposeForm();
+        return;
+      }
+
+      if (e.target.closest('#removeUploadedPhotoBtn')) {
+        ui.compose.uploadedPhoto = null;
+        renderComposeForm();
+        return;
+      }
+
+      const reportBtn = e.target.closest('[data-submit-report]');
+      if (reportBtn && ui.detailPostId) {
+        const reason = reportBtn.dataset.submitReport;
+        if (!appState.reportedIds.includes(ui.detailPostId)) {
+          appState.reportedIds.push(ui.detailPostId);
+        }
+        save();
+        if (Cloud && Cloud.getConfig().enabled) {
+          Cloud.submitReport(ui.detailPostId, reason).catch(() => {});
+        }
+        closeAllSheets();
+        refreshCurrentTab();
+        notifyIsland(`已提交举报（${reason}），该帖已折叠`, 'orange');
+        return;
+      }
+
+      if (e.target.closest('#openCloudSheetRow')) {
+        openCloudSheet();
+        return;
+      }
+
+      if (e.target.closest('#saveCloudCfgBtn')) {
+        const url = ($('#cloudUrlInput')?.value || '').trim();
+        const key = ($('#cloudKeyInput')?.value || '').trim();
+        if (!url || !key) {
+          notifyIsland('请填写完整的 Supabase URL 和 Key', 'orange');
+          return;
+        }
+        Cloud.saveConfig({ supabaseUrl: url, supabaseAnonKey: key });
+        Cloud.testConnection()
+          .then(() => {
+            renderCloudSheet();
+            renderProfile();
+            syncFromCloud(false);
+          })
+          .catch((err) => {
+            notifyIsland(`连接检测失败：${err.message}`, 'orange');
+          });
+        return;
+      }
+
+      if (e.target.closest('#clearCloudCfgBtn')) {
+        Cloud.saveConfig({ supabaseUrl: '', supabaseAnonKey: '' });
+        Cloud.signOut();
+        renderCloudSheet();
+        renderProfile();
+        notifyIsland('已切回本地演示模式', 'blue');
+        return;
+      }
+
+      if (e.target.closest('#cloudSignInBtn') || e.target.closest('#cloudSignUpBtn')) {
+        const isSignUp = Boolean(e.target.closest('#cloudSignUpBtn'));
+        const email = ($('#cloudEmailInput')?.value || '').trim();
+        const pass = ($('#cloudPassInput')?.value || '').trim();
+        if (!email || pass.length < 6) {
+          notifyIsland('请输入有效邮箱及至少 6 位密码', 'orange');
+          return;
+        }
+        const fn = isSignUp ? Cloud.signUp : Cloud.signIn;
+        fn(email, pass)
+          .then(() => {
+            renderCloudSheet();
+            renderProfile();
+            notifyIsland(isSignUp ? '注册成功（请留意邮箱验证）' : '校园账号登录成功', 'green');
+          })
+          .catch((err) => notifyIsland(err.message, 'orange'));
+        return;
+      }
+
+      if (e.target.closest('#cloudSignOutBtn')) {
+        Cloud.signOut();
+        renderCloudSheet();
+        renderProfile();
+        notifyIsland('已退出校园账号', 'blue');
         return;
       }
 
@@ -1618,6 +1892,11 @@
     renderFeed();
     updateUnreadBadge();
     bindEvents();
+
+    // 若已配置 Supabase，启动后静默同步云端最新帖子
+    if (Cloud && Cloud.getConfig().enabled) {
+      syncFromCloud(true);
+    }
 
     // 启动欢迎灵动岛轻提示
     setTimeout(() => {
