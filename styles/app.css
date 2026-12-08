@@ -1,0 +1,1715 @@
+/* ==========================================================================
+   青柚校园墙（CampusWall Mobile）· Apple HIG × Liquid Glass 移动端样式
+   ========================================================================== */
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  background: var(--stage-bg);
+  color: var(--hig-text-1);
+  overflow: hidden;
+  transition: background-color 0.3s ease;
+}
+
+button, input, textarea, select {
+  font-family: inherit;
+  color: inherit;
+}
+
+/* ─── 桌面端演示舞台（移动端自动隐藏，进入 100% 原生全屏） ─── */
+.studio-stage {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  padding: 16px;
+}
+
+.studio-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 6px 10px 6px 14px;
+  border-radius: 999px;
+  max-width: 760px;
+  width: min(100%, 660px);
+  z-index: 40;
+}
+
+.studio-brand,
+.studio-actions {
+  position: relative;
+  z-index: 1;
+}
+.studio-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--hig-text-1);
+}
+.studio-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hig-blue);
+  box-shadow: 0 0 0 3px var(--hig-blue-soft);
+}
+.studio-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hig-text-2);
+  opacity: 0.72;
+}
+
+.studio-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio-pill-btn {
+  border: none;
+  background: var(--lg-pill-bg);
+  color: var(--hig-text-2);
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.studio-pill-btn.active {
+  background: var(--hig-blue);
+  color: #ffffff;
+}
+
+/* ─── iPhone 16 Pro 仿真机身框架（393 × 852pt） ───────────── */
+.phone-bezel {
+  position: relative;
+  width: 393px;
+  height: min(852px, calc(100vh - 82px));
+  max-height: 852px;
+  border-radius: 54px;
+  padding: 11px;
+  background: linear-gradient(145deg, #3a3a40 0%, #1c1c20 45%, #2b2b30 100%);
+  box-shadow:
+    0 34px 80px rgba(0, 0, 0, 0.26),
+    0 8px 24px rgba(0, 0, 0, 0.14),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.22);
+  transition: width 0.35s var(--lg-spring), height 0.35s var(--lg-spring), border-radius 0.35s var(--lg-spring);
+}
+
+body.theme-dark .phone-bezel {
+  box-shadow:
+    0 38px 90px rgba(0, 0, 0, 0.72),
+    0 0 0 1px rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.16);
+}
+
+.phone-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 44px;
+  overflow: hidden;
+  overflow: clip;
+  background: var(--hig-canvas);
+  isolation: isolate;
+}
+
+/* 全屏移动视图切换 / 真机移动端自动适配 */
+body.mode-fluid .studio-stage {
+  padding: 0;
+  gap: 0;
+}
+body.mode-fluid .studio-bar {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  width: auto;
+  padding: 5px 8px;
+}
+body.mode-fluid .studio-brand {
+  display: none;
+}
+body.mode-fluid .phone-bezel {
+  width: min(460px, 100vw);
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body.mode-fluid .phone-screen {
+  border-radius: 0;
+}
+
+/* 原生 App（Capacitor Android / iOS）或 PWA Standalone 模式自动全屏无边框 */
+body.is-native-app .studio-bar,
+body.is-native-app .ios-status-bar {
+  display: none !important;
+}
+body.is-native-app .studio-stage {
+  padding: 0;
+  gap: 0;
+}
+body.is-native-app .phone-bezel {
+  width: 100vw;
+  height: 100dvh;
+  max-height: none;
+  border-radius: 0;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body.is-native-app .phone-screen {
+  border-radius: 0;
+}
+body.is-native-app .dynamic-island-wrap {
+  top: max(10px, env(safe-area-inset-top));
+}
+body.is-native-app .floating-topbar {
+  top: max(10px, env(safe-area-inset-top));
+}
+body.is-native-app .scroll-viewport {
+  padding-top: max(54px, calc(env(safe-area-inset-top) + 12px));
+}
+
+@media (max-width: 540px) {
+  .studio-bar {
+    display: none !important;
+  }
+  .studio-stage {
+    padding: 0;
+    gap: 0;
+  }
+  .phone-bezel {
+    width: 100vw;
+    height: 100dvh;
+    max-height: none;
+    border-radius: 0;
+    padding: 0;
+    background: transparent;
+    box-shadow: none;
+  }
+  .phone-screen {
+    border-radius: 0;
+  }
+  .ios-status-bar {
+    display: none !important;
+  }
+  .dynamic-island-wrap {
+    top: max(10px, env(safe-area-inset-top));
+  }
+  .floating-topbar {
+    top: max(10px, env(safe-area-inset-top));
+  }
+}
+
+/* ─── iOS 状态栏 & 交互式灵动岛（Dynamic Island） ────────── */
+.ios-status-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 48px;
+  padding: 13px 26px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  color: var(--hig-text-1);
+  z-index: 60;
+  pointer-events: none;
+  transition: opacity 0.22s ease;
+}
+.phone-screen.island-expanded .ios-status-bar {
+  opacity: 0;
+}
+.status-icons {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.dynamic-island-wrap {
+  position: absolute;
+  top: 11px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  z-index: 80;
+  pointer-events: none;
+}
+
+.dynamic-island {
+  min-width: 114px;
+  height: 33px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: #000000;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  transition:
+    min-width 0.42s var(--lg-spring-bounce),
+    height 0.42s var(--lg-spring-bounce),
+    padding 0.36s var(--lg-spring),
+    transform 0.36s var(--lg-spring-bounce);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.dynamic-island.expanded {
+  min-width: 248px;
+  max-width: 330px;
+  height: 40px;
+  padding: 0 16px;
+}
+.island-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #30d158;
+  flex-shrink: 0;
+  opacity: 0;
+  transform: scale(0.4);
+  transition: opacity 0.2s ease, transform 0.3s var(--lg-spring-bounce);
+}
+.dynamic-island.expanded .island-dot {
+  opacity: 1;
+  transform: scale(1);
+}
+.island-text {
+  opacity: 0;
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: opacity 0.22s ease, max-width 0.36s var(--lg-spring);
+}
+.dynamic-island.expanded .island-text {
+  opacity: 1;
+  max-width: 260px;
+}
+
+/* ─── 主舞台（景深微缩目标） ──────────────────────────────── */
+.app-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* ─── 顶部悬浮 Liquid Glass 导航岛（滚动坍缩） ─────────────── */
+.floating-topbar {
+  position: absolute;
+  top: 52px;
+  left: 14px;
+  right: 14px;
+  height: 46px;
+  padding: 0 6px 0 14px;
+  border-radius: 999px;
+  background: var(--lg-bg-strong);
+  backdrop-filter: blur(30px) saturate(200%);
+  -webkit-backdrop-filter: blur(30px) saturate(200%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  z-index: 30;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-10px) scale(0.96);
+  pointer-events: none;
+  transition:
+    opacity 0.26s var(--lg-spring),
+    transform 0.34s var(--lg-spring),
+    visibility 0s linear 0.26s;
+}
+.floating-topbar.visible {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+  pointer-events: auto;
+  transition:
+    opacity 0.26s var(--lg-spring),
+    transform 0.34s var(--lg-spring),
+    visibility 0s linear 0s;
+}
+.topbar-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.topbar-title {
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  white-space: nowrap;
+}
+.topbar-campus {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hig-blue);
+  background: var(--hig-blue-soft);
+  padding: 3px 8px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ─── 可滚动主视图区 ──────────────────────────────────────── */
+.scroll-viewport {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  padding: 56px 0 116px;
+  scrollbar-width: none;
+}
+.scroll-viewport::-webkit-scrollbar {
+  display: none;
+}
+
+.tab-view {
+  display: none;
+  animation: viewFadeIn 0.28s var(--lg-spring) both;
+}
+.tab-view.active {
+  display: block;
+}
+@keyframes viewFadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ─── Apple HIG Large Title 头部 ──────────────────────────── */
+.large-header {
+  padding: 6px 18px 12px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px;
+}
+.large-kicker {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hig-blue);
+  letter-spacing: 0.01em;
+  margin-bottom: 2px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.large-title {
+  font-size: 31px;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.12;
+  color: var(--hig-text-1);
+}
+.header-icon-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* >= 44px Apple 触控圆形图标按钮 */
+.icon-orb-btn {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  border-radius: 999px;
+  border: none;
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.05), inset 0 0 0 0.5px var(--hig-border);
+  position: relative;
+}
+.floating-topbar .icon-orb-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  background: var(--lg-pill-bg);
+  box-shadow: none;
+}
+
+/* ─── 校园实时速报横滑条（实底轻量胶囊） ──────────────────── */
+.pulse-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 2px 18px 14px;
+  scrollbar-width: none;
+}
+.pulse-strip::-webkit-scrollbar {
+  display: none;
+}
+.pulse-card {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border-radius: 16px;
+  background: var(--hig-card);
+  border: 0.5px solid var(--hig-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  cursor: pointer;
+  font-size: 12.5px;
+  color: var(--hig-text-2);
+}
+.pulse-tag {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+.pulse-tag.blue { background: var(--hig-blue-soft); color: var(--hig-blue); }
+.pulse-tag.orange { background: var(--hig-orange-soft); color: var(--hig-orange); }
+.pulse-tag.pink { background: var(--hig-pink-soft); color: var(--hig-pink); }
+.pulse-tag.indigo { background: var(--hig-indigo-soft); color: var(--hig-indigo); }
+
+/* ─── 液态透镜分类频道栏（可横向滑动） ────────────────────── */
+.category-scroll {
+  overflow-x: auto;
+  padding: 0 18px 12px;
+  scrollbar-width: none;
+}
+.category-scroll::-webkit-scrollbar {
+  display: none;
+}
+.category-tabs {
+  display: inline-flex;
+  min-width: max-content;
+}
+.category-tabs .lg-tab {
+  padding: 7px 14px;
+  min-height: 34px;
+}
+
+/* ─── 排序控制行 ──────────────────────────────────────────── */
+.feed-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 18px 10px;
+  gap: 8px;
+}
+.feed-count {
+  font-size: 12px;
+  color: var(--hig-text-3);
+  font-weight: 500;
+}
+.sort-pills {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.sort-pill {
+  border: none;
+  background: transparent;
+  color: var(--hig-text-3);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.sort-pill.active {
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  font-weight: 600;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+/* ─── 校园墙帖子列表（铁律：高对比纯净实底卡片，绝不叠玻璃） ── */
+.feed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 0 14px;
+}
+
+.post-card {
+  background: var(--hig-card);
+  border-radius: 22px;
+  padding: 16px;
+  border: 0.5px solid var(--hig-border);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.032);
+  transition: transform 0.24s var(--lg-spring), background-color 0.2s ease;
+}
+
+.post-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 11px;
+}
+.post-author-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+  letter-spacing: -0.02em;
+}
+.post-author-meta {
+  min-width: 0;
+}
+.post-author-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--hig-text-1);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.anon-pill {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hig-purple-soft);
+  color: var(--hig-purple);
+}
+.post-submeta {
+  font-size: 12px;
+  color: var(--hig-text-3);
+  margin-top: 1px;
+}
+
+.type-badge {
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+.type-badge.confess { background: var(--hig-pink-soft); color: var(--hig-pink); }
+.type-badge.secret { background: var(--hig-purple-soft); color: var(--hig-purple); }
+.type-badge.lost { background: var(--hig-orange-soft); color: var(--hig-orange); }
+.type-badge.market { background: var(--hig-green-soft); color: var(--hig-green); }
+.type-badge.carpool { background: var(--hig-indigo-soft); color: var(--hig-indigo); }
+.type-badge.poll,
+.type-badge.study { background: var(--hig-blue-soft); color: var(--hig-blue); }
+
+.post-body {
+  font-size: 15px;
+  line-height: 1.58;
+  color: var(--hig-text-1);
+  word-break: break-word;
+  cursor: pointer;
+}
+
+.post-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+.tag-chip {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hig-blue);
+  background: var(--hig-blue-soft);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+
+/* 配图卡片 */
+.post-media {
+  margin-top: 12px;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 0.5px solid var(--hig-border);
+  cursor: zoom-in;
+}
+.post-media img {
+  display: block;
+  width: 100%;
+  height: auto;
+  object-fit: cover;
+  transition: transform 0.35s var(--lg-spring);
+}
+.post-media:active img {
+  transform: scale(0.985);
+}
+
+/* ─── 多功能结构化嵌入式模块（实底微区分） ────────────────── */
+.structured-box {
+  margin-top: 12px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--hig-card-subtle);
+  border: 0.5px solid var(--hig-border);
+}
+
+/* 表白目标条 */
+.confess-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  background: var(--hig-pink-soft);
+  border-color: transparent;
+}
+.confess-target {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--hig-pink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.confess-mood {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--hig-pink);
+  opacity: 0.85;
+}
+
+/* 失物招领卡片 */
+.lost-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.lost-info-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--hig-text-1);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.lost-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hig-orange);
+}
+.lost-status-dot.resolved {
+  background: var(--hig-green);
+}
+.lost-meta-line {
+  font-size: 12px;
+  color: var(--hig-text-3);
+  margin-top: 4px;
+}
+
+/* 闲置商品交易条 */
+.market-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.price-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.price-now {
+  font-size: 21px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--hig-red);
+}
+.price-orig {
+  font-size: 12.5px;
+  color: var(--hig-text-4);
+  text-decoration: line-through;
+}
+.market-meta {
+  font-size: 12px;
+  color: var(--hig-text-3);
+  margin-top: 2px;
+}
+
+/* 拼车搭子路线条 */
+.carpool-route {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--hig-text-1);
+}
+.route-arrow {
+  color: var(--hig-indigo);
+  font-weight: 600;
+}
+.carpool-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 9px;
+}
+.carpool-meta {
+  font-size: 12px;
+  color: var(--hig-text-3);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seat-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.seat-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hig-border-strong);
+}
+.seat-dot.taken {
+  background: var(--hig-indigo);
+}
+
+/* 投票组件 */
+.poll-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.poll-opt {
+  position: relative;
+  width: 100%;
+  min-height: 42px;
+  border-radius: 12px;
+  border: 1px solid var(--hig-border);
+  background: var(--hig-card);
+  padding: 9px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  text-align: left;
+}
+.poll-opt.selected {
+  border-color: var(--hig-blue);
+}
+.poll-fill {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  background: var(--hig-blue-soft);
+  border-radius: 11px;
+  transition: width 0.52s var(--lg-spring);
+  z-index: 0;
+}
+.poll-opt-label {
+  position: relative;
+  z-index: 1;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--hig-text-1);
+}
+.poll-opt-pct {
+  position: relative;
+  z-index: 1;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--hig-blue);
+  flex-shrink: 0;
+}
+.poll-foot {
+  margin-top: 8px;
+  display: flex;
+  justify-content: space-between;
+  font-size: 11.5px;
+  color: var(--hig-text-3);
+}
+
+/* 树洞抱抱条 */
+.secret-box {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--hig-purple-soft);
+  border-color: transparent;
+}
+.secret-mood {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hig-purple);
+}
+
+/* 卡片内主行动小胶囊按钮 */
+.cta-chip {
+  border: none;
+  min-height: 34px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.cta-chip.blue { background: var(--hig-blue); color: #fff; }
+.cta-chip.green { background: var(--hig-green); color: #fff; }
+.cta-chip.orange { background: var(--hig-orange); color: #fff; }
+.cta-chip.indigo { background: var(--hig-indigo); color: #fff; }
+.cta-chip.purple { background: var(--hig-purple); color: #fff; }
+.cta-chip.muted {
+  background: var(--hig-card);
+  color: var(--hig-text-2);
+  border: 0.5px solid var(--hig-border-strong);
+}
+
+/* ─── 帖子底部互动栏（44px 舒适触控） ──────────────────────── */
+.post-actions {
+  margin-top: 12px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--hig-divider);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.action-btn {
+  border: none;
+  background: transparent;
+  color: var(--hig-text-3);
+  height: 36px;
+  min-width: 56px;
+  padding: 0 8px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.action-btn.liked {
+  color: var(--hig-pink);
+  font-weight: 600;
+}
+.action-btn.bookmarked {
+  color: var(--hig-orange);
+  font-weight: 600;
+}
+
+/* ─── 集市与服务专区（Hub） ──────────────────────────────── */
+.hub-segment-wrap {
+  padding: 0 18px 14px;
+}
+.hub-segment {
+  width: 100%;
+  display: flex;
+}
+.hub-segment .lg-tab {
+  flex: 1;
+  padding: 8px 10px;
+  text-align: center;
+}
+
+.filter-chips {
+  display: flex;
+  gap: 7px;
+  padding: 0 18px 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.filter-chips::-webkit-scrollbar { display: none; }
+.filter-chip {
+  flex: 0 0 auto;
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-card);
+  color: var(--hig-text-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 6px 13px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.filter-chip.active {
+  background: var(--hig-text-1);
+  color: var(--hig-card);
+  border-color: transparent;
+  font-weight: 600;
+}
+
+.market-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  padding: 0 14px;
+}
+.market-tile {
+  background: var(--hig-card);
+  border-radius: 18px;
+  overflow: hidden;
+  border: 0.5px solid var(--hig-border);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
+  display: flex;
+  flex-direction: column;
+  cursor: pointer;
+}
+.market-tile-img {
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  display: block;
+}
+.market-tile-body {
+  padding: 10px 11px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1;
+}
+.market-tile-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: var(--hig-text-1);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.market-tile-price {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--hig-red);
+}
+.market-tile-meta {
+  font-size: 11px;
+  color: var(--hig-text-3);
+  display: flex;
+  justify-content: space-between;
+  margin-top: auto;
+}
+
+/* ─── 消息与私信列表 ──────────────────────────────────────── */
+.msg-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 0 14px;
+}
+.chat-row {
+  background: var(--hig-card);
+  border-radius: 18px;
+  padding: 13px 14px;
+  border: 0.5px solid var(--hig-border);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: pointer;
+}
+.chat-row-body {
+  flex: 1;
+  min-width: 0;
+}
+.chat-row-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chat-peer-name {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hig-text-1);
+}
+.chat-time {
+  font-size: 11.5px;
+  color: var(--hig-text-4);
+}
+.chat-context {
+  font-size: 11px;
+  color: var(--hig-blue);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chat-preview {
+  font-size: 13px;
+  color: var(--hig-text-3);
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.unread-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--hig-red);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* ─── 我的（个人中心 & Apple 设置组） ──────────────────────── */
+.profile-wrap {
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.profile-card {
+  background: var(--hig-card);
+  border-radius: 22px;
+  padding: 18px;
+  border: 0.5px solid var(--hig-border);
+}
+.profile-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.profile-avatar {
+  width: 58px;
+  height: 58px;
+  font-size: 22px;
+}
+.profile-name-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.profile-name {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.verified-chip {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--hig-green-soft);
+  color: var(--hig-green);
+}
+.profile-college {
+  font-size: 13px;
+  color: var(--hig-text-3);
+  margin-top: 3px;
+}
+.profile-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 0.5px solid var(--hig-divider);
+  text-align: center;
+}
+.stat-num {
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--hig-text-1);
+}
+.stat-lbl {
+  font-size: 11.5px;
+  color: var(--hig-text-3);
+  margin-top: 2px;
+}
+
+.settings-group-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hig-text-3);
+  padding: 0 6px;
+  letter-spacing: 0.02em;
+}
+.settings-group {
+  background: var(--hig-card);
+  border-radius: 20px;
+  border: 0.5px solid var(--hig-border);
+  overflow: hidden;
+}
+.setting-row {
+  min-height: 52px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border-bottom: 0.5px solid var(--hig-divider);
+}
+.setting-row:last-child {
+  border-bottom: none;
+}
+.setting-label {
+  font-size: 14.5px;
+  font-weight: 500;
+  color: var(--hig-text-1);
+}
+.setting-sub {
+  font-size: 12px;
+  color: var(--hig-text-3);
+  margin-top: 2px;
+}
+
+/* Apple 原生拨动开关 */
+.ios-switch {
+  position: relative;
+  width: 50px;
+  height: 30px;
+  border-radius: 999px;
+  border: none;
+  background: rgba(120, 120, 128, 0.24);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.28s var(--lg-spring);
+}
+.ios-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.2);
+  transition: transform 0.32s var(--lg-spring-bounce);
+}
+.ios-switch.on {
+  background: var(--hig-green);
+}
+.ios-switch.on::after {
+  transform: translateX(20px);
+}
+
+/* ─── 底部 iOS 26 悬浮 Liquid Glass Tab Bar + 独立水滴球 ───── */
+.bottom-dock-wrap {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  z-index: 35;
+  pointer-events: none;
+}
+.bottom-dock-wrap > * {
+  pointer-events: auto;
+}
+
+.dock-tabbar {
+  flex: 1;
+  height: 60px;
+  padding: 4px;
+  border-radius: 999px;
+  display: flex;
+  align-items: center;
+}
+.dock-tabbar .lg-tab-indicator {
+  top: 4px;
+  left: 4px;
+  height: calc(100% - 8px);
+}
+.dock-tab {
+  flex: 1;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--hig-text-3);
+  padding: 0 4px;
+}
+.dock-tab.active {
+  color: var(--hig-blue);
+  transform: scale(1.03);
+}
+.dock-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dock-badge {
+  position: absolute;
+  top: -4px;
+  right: -8px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--hig-red);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.dock-badge.hidden {
+  display: none;
+}
+
+/* Home Indicator */
+.home-indicator {
+  position: absolute;
+  bottom: 6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 132px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: var(--hig-text-1);
+  opacity: 0.22;
+  z-index: 70;
+  pointer-events: none;
+}
+
+/* ─── iOS 弹簧 Bottom Sheet 弹层体系 ──────────────────────── */
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--lg-scrim);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 50;
+  transition: opacity 0.34s ease;
+}
+.sheet-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.ios-sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  max-height: 90%;
+  border-radius: 30px 30px 0 0;
+  background: var(--hig-canvas);
+  border-top: 1px solid var(--lg-border);
+  box-shadow: 0 -16px 50px rgba(0, 0, 0, 0.22);
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(104%);
+  transition:
+    transform 0.44s var(--lg-spring-sheet),
+    visibility 0s linear 0.44s;
+  overflow: hidden;
+}
+.ios-sheet.open {
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0);
+  transition:
+    transform 0.44s var(--lg-spring-sheet),
+    visibility 0s linear 0s;
+}
+.ios-sheet.dragging {
+  transition: none;
+}
+
+.sheet-header {
+  flex-shrink: 0;
+  padding: 8px 16px 12px;
+  background: var(--lg-bg-sheet);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-bottom: 0.5px solid var(--hig-divider);
+}
+.sheet-grabber-zone {
+  padding: 2px 0 10px;
+  display: flex;
+  justify-content: center;
+  cursor: grab;
+  touch-action: none;
+}
+.sheet-grabber {
+  width: 38px;
+  height: 4.5px;
+  border-radius: 999px;
+  background: var(--hig-text-4);
+  opacity: 0.48;
+}
+.sheet-title-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sheet-title {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+.sheet-text-btn {
+  border: none;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hig-blue);
+  padding: 6px 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.sheet-text-btn.cancel {
+  color: var(--hig-text-3);
+  font-weight: 500;
+}
+
+.sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px 16px 26px;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.sheet-body::-webkit-scrollbar {
+  display: none;
+}
+
+/* ─── 发帖表单样式 ────────────────────────────────────────── */
+.compose-type-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.compose-type-btn {
+  border: 1px solid var(--hig-border);
+  background: var(--hig-card);
+  border-radius: 14px;
+  padding: 9px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hig-text-2);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.compose-type-btn.active {
+  border-color: var(--hig-blue);
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+}
+
+.field-card {
+  background: var(--hig-card);
+  border-radius: 18px;
+  padding: 12px 14px;
+  border: 0.5px solid var(--hig-border);
+  margin-bottom: 12px;
+}
+.field-textarea {
+  width: 100%;
+  min-height: 106px;
+  border: none;
+  background: transparent;
+  resize: none;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--hig-text-1);
+}
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.field-label {
+  display: block;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--hig-text-3);
+  margin-bottom: 5px;
+}
+.field-input {
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  border: 0.5px solid var(--hig-border-strong);
+  background: var(--hig-input);
+  padding: 0 12px;
+  font-size: 14px;
+  outline: none;
+}
+.field-input:focus {
+  border-color: var(--hig-blue);
+}
+
+.media-picker {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding: 4px 0 2px;
+  scrollbar-width: none;
+}
+.media-picker::-webkit-scrollbar { display: none; }
+.media-thumb {
+  flex: 0 0 84px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 2px solid transparent;
+  cursor: pointer;
+  background: var(--hig-card-subtle);
+  text-align: center;
+}
+.media-thumb.selected {
+  border-color: var(--hig-blue);
+}
+.media-thumb img {
+  width: 100%;
+  height: 52px;
+  object-fit: cover;
+  display: block;
+}
+.media-thumb span {
+  display: block;
+  font-size: 10.5px;
+  padding: 3px 2px;
+  color: var(--hig-text-2);
+}
+
+/* ─── 评论与私信输入框 ────────────────────────────────────── */
+.comment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 14px;
+}
+.comment-item {
+  background: var(--hig-card);
+  border-radius: 16px;
+  padding: 12px 13px;
+  border: 0.5px solid var(--hig-border);
+}
+.comment-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  margin-bottom: 5px;
+}
+.comment-author { font-weight: 600; color: var(--hig-text-1); }
+.comment-time { color: var(--hig-text-4); }
+.comment-text { font-size: 14px; line-height: 1.5; color: var(--hig-text-2); }
+
+.sheet-composer {
+  flex-shrink: 0;
+  padding: 10px 14px max(16px, env(safe-area-inset-bottom));
+  background: var(--lg-bg-sheet);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border-top: 0.5px solid var(--hig-divider);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.sheet-composer input {
+  flex: 1;
+  height: 40px;
+  border-radius: 999px;
+  border: 0.5px solid var(--hig-border-strong);
+  background: var(--hig-card);
+  padding: 0 14px;
+  font-size: 14px;
+  outline: none;
+}
+.send-circle-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: none;
+  background: var(--hig-blue);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* ─── 私信气泡 ────────────────────────────────────────────── */
+.chat-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.chat-context-banner {
+  padding: 9px 13px;
+  border-radius: 14px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+.bubble-row {
+  display: flex;
+  flex-direction: column;
+  max-width: 82%;
+}
+.bubble-row.me {
+  align-self: flex-end;
+  align-items: flex-end;
+}
+.bubble-row.peer {
+  align-self: flex-start;
+  align-items: flex-start;
+}
+.bubble {
+  padding: 10px 14px;
+  border-radius: 18px;
+  font-size: 14.5px;
+  line-height: 1.48;
+}
+.bubble-row.me .bubble {
+  background: var(--hig-blue);
+  color: #ffffff;
+  border-bottom-right-radius: 5px;
+}
+.bubble-row.peer .bubble {
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  border: 0.5px solid var(--hig-border);
+  border-bottom-left-radius: 5px;
+}
+.bubble-time {
+  font-size: 10.5px;
+  color: var(--hig-text-4);
+  margin-top: 3px;
+  padding: 0 4px;
+}
+
+/* ─── 搜索弹层 & 空状态 & 灯箱 ────────────────────────────── */
+.search-input-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--hig-card);
+  border: 0.5px solid var(--hig-border-strong);
+  padding: 0 12px;
+  margin-bottom: 14px;
+}
+.search-input-wrap input {
+  flex: 1;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-size: 15px;
+}
+.hot-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.empty-box {
+  background: var(--hig-card);
+  border-radius: 20px;
+  padding: 34px 18px;
+  text-align: center;
+  color: var(--hig-text-3);
+  font-size: 14px;
+  border: 0.5px solid var(--hig-border);
+}
+
+.lightbox {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.88);
+  z-index: 90;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  cursor: zoom-out;
+}
+.lightbox.open {
+  display: flex;
+}
+.lightbox img {
+  max-width: 100%;
+  border-radius: 18px;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
+}

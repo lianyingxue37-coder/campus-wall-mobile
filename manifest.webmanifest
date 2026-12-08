@@ -1,0 +1,26 @@
+{
+  "name": "青柚校园墙 · CampusWall",
+  "short_name": "青柚校园墙",
+  "description": "Apple HIG × Liquid Glass 移动端多功能校园墙（表白、树洞、失物招领、闲置集市、拼车搭子、校园投票、校内私信）",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f2f2f7",
+  "theme_color": "#007aff",
+  "lang": "zh-CN",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

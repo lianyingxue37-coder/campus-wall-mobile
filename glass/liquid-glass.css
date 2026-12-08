@@ -1,0 +1,339 @@
+/**
+ * Liquid Glass × Apple HIG 移动端设计系统 (Zero-Dependency)
+ *
+ * 严格遵循两条核心规范：
+ * 1. Liquid Glass UI：WebGL2 凸透镜真折射 + RGB 微色散 + 1px 镜面内高光边 + 液态透镜 Tabs + 水滴悬浮球 + 弹簧动力学
+ * 2. Apple HIG：
+ *    - 严禁玻璃叠玻璃：玻璃材质仅用于悬浮控制层（顶部折叠导航岛、底部悬浮 Tab Bar、独立水滴 FAB、液态分段器、弹出 Sheet）
+ *    - 内容阅读层保持高对比度纯净实底，确保长时间刷墙零疲劳
+ *    - 全触控目标 >= 44px，等宽数字防抖动，完整 Dark / Light 双物理材质与 prefers-reduced-motion 降级
+ */
+
+:root {
+  /* Apple HIG 纸感白（移动端校园墙默认浅色模式，更符合清爽校园感，可一键切深空暗黑） */
+  --hig-canvas: #f2f2f7;
+  --hig-canvas-subtle: #e9e9ef;
+  --hig-card: #ffffff;
+  --hig-card-subtle: #f7f7fa;
+  --hig-card-pressed: #efeff4;
+  --hig-input: #f2f2f7;
+  --hig-divider: rgba(60, 60, 67, 0.09);
+  --hig-border: rgba(0, 0, 0, 0.06);
+  --hig-border-strong: rgba(0, 0, 0, 0.12);
+
+  /* Apple 文字阶梯 */
+  --hig-text-1: #1c1c1e;
+  --hig-text-2: #3a3a3c;
+  --hig-text-3: #6c6c70;
+  --hig-text-4: #8e8e93;
+
+  /* Apple 语义色（克制点缀，无廉价霓虹） */
+  --hig-blue: #007aff;
+  --hig-blue-soft: rgba(0, 122, 255, 0.11);
+  --hig-pink: #ff2d55;
+  --hig-pink-soft: rgba(255, 45, 85, 0.11);
+  --hig-orange: #ff9500;
+  --hig-orange-soft: rgba(255, 149, 0, 0.13);
+  --hig-green: #34c759;
+  --hig-green-soft: rgba(52, 199, 89, 0.12);
+  --hig-indigo: #5856d6;
+  --hig-indigo-soft: rgba(88, 86, 214, 0.12);
+  --hig-purple: #af52de;
+  --hig-purple-soft: rgba(175, 82, 222, 0.12);
+  --hig-red: #ff3b30;
+
+  /* Liquid Glass 亮色霜白光学表面 */
+  --lg-bg: rgba(255, 255, 255, 0.62);
+  --lg-bg-strong: rgba(255, 255, 255, 0.78);
+  --lg-bg-sheet: rgba(250, 250, 252, 0.88);
+  --lg-pill-bg: rgba(118, 118, 128, 0.11);
+  --lg-lens-bg: rgba(255, 255, 255, 0.92);
+  --lg-rim-top: rgba(255, 255, 255, 0.96);
+  --lg-rim-bottom: rgba(0, 0, 0, 0.06);
+  --lg-border: rgba(255, 255, 255, 0.58);
+  --lg-outer-stroke: rgba(0, 0, 0, 0.06);
+  --lg-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.08),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+  --lg-shadow-fab:
+    0 14px 30px rgba(0, 122, 255, 0.34),
+    0 3px 10px rgba(0, 122, 255, 0.18);
+  --lg-specular: rgba(255, 255, 255, 0.85);
+  --lg-scrim: rgba(0, 0, 0, 0.34);
+
+  /* 物理弹簧曲线（ζ ≈ 0.42 阻尼弹性） */
+  --lg-spring: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-spring-bounce: cubic-bezier(0.28, 1.24, 0.48, 1);
+  --lg-spring-sheet: cubic-bezier(0.32, 0.72, 0, 1);
+
+  /* 设备外壳与舞台背景（桌面端展示用） */
+  --stage-bg: #e7e8ee;
+  --bezel-bg: #1c1c1e;
+  --bezel-ring: #38383c;
+}
+
+body.theme-dark {
+  /* Apple HIG 深空暗黑中性基底 */
+  --hig-canvas: #000000;
+  --hig-canvas-subtle: #0b0b0e;
+  --hig-card: #161619;
+  --hig-card-subtle: #1f1f24;
+  --hig-card-pressed: #26262c;
+  --hig-input: #1c1c21;
+  --hig-divider: rgba(255, 255, 255, 0.09);
+  --hig-border: rgba(255, 255, 255, 0.08);
+  --hig-border-strong: rgba(255, 255, 255, 0.16);
+
+  --hig-text-1: #f5f5f7;
+  --hig-text-2: #d1d1d6;
+  --hig-text-3: #8e8e93;
+  --hig-text-4: #636366;
+
+  --hig-blue: #0a84ff;
+  --hig-blue-soft: rgba(10, 132, 255, 0.18);
+  --hig-pink: #ff375f;
+  --hig-pink-soft: rgba(255, 55, 95, 0.18);
+  --hig-orange: #ff9f0a;
+  --hig-orange-soft: rgba(255, 159, 10, 0.18);
+  --hig-green: #30d158;
+  --hig-green-soft: rgba(48, 209, 88, 0.18);
+  --hig-indigo: #5e5ce6;
+  --hig-indigo-soft: rgba(94, 92, 230, 0.2);
+  --hig-purple: #bf5af2;
+  --hig-purple-soft: rgba(191, 90, 242, 0.18);
+  --hig-red: #ff453a;
+
+  /* Liquid Glass 深空黑光学表面 */
+  --lg-bg: rgba(28, 28, 34, 0.58);
+  --lg-bg-strong: rgba(34, 34, 42, 0.74);
+  --lg-bg-sheet: rgba(24, 24, 30, 0.88);
+  --lg-pill-bg: rgba(255, 255, 255, 0.08);
+  --lg-lens-bg: rgba(255, 255, 255, 0.16);
+  --lg-rim-top: rgba(255, 255, 255, 0.3);
+  --lg-rim-bottom: rgba(255, 255, 255, 0.05);
+  --lg-border: rgba(255, 255, 255, 0.16);
+  --lg-outer-stroke: rgba(0, 0, 0, 0.5);
+  --lg-shadow:
+    0 16px 40px rgba(0, 0, 0, 0.56),
+    0 2px 10px rgba(0, 0, 0, 0.34);
+  --lg-shadow-fab:
+    0 14px 32px rgba(10, 132, 255, 0.42),
+    0 3px 10px rgba(0, 0, 0, 0.35);
+  --lg-specular: rgba(255, 255, 255, 0.2);
+  --lg-scrim: rgba(0, 0, 0, 0.58);
+
+  --stage-bg: #0b0b0f;
+  --bezel-bg: #0f0f12;
+  --bezel-ring: #2d2d33;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── WebGL2 手机内光学环境画布（旗舰档启用，静止 0% GPU） ── */
+.lg-webgl-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 0;
+  transition: opacity 0.4s var(--lg-spring);
+}
+body.lg-tier-flagship .lg-webgl-canvas {
+  opacity: 1;
+}
+
+/* ─── Liquid Glass 悬浮玻璃材质表面 ──────────────────────── */
+.lg-surface {
+  position: relative;
+  background: var(--lg-bg);
+  backdrop-filter: blur(26px) saturate(190%);
+  -webkit-backdrop-filter: blur(26px) saturate(190%);
+  border: 1px solid var(--lg-border);
+  box-shadow:
+    inset 0 1px 0 0 var(--lg-rim-top),
+    inset 0 -0.5px 0 0 var(--lg-rim-bottom),
+    0 0 0 0.5px var(--lg-outer-stroke),
+    var(--lg-shadow);
+  transition:
+    transform 0.34s var(--lg-spring),
+    box-shadow 0.34s var(--lg-spring),
+    background-color 0.25s ease,
+    border-color 0.25s ease;
+}
+
+.lg-surface-strong {
+  background: var(--lg-bg-strong);
+}
+
+/* 指针/触控镜面折射高光 */
+[data-lg-specular] {
+  --lg-mx: 50%;
+  --lg-my: 15%;
+  overflow: hidden;
+}
+[data-lg-specular]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: radial-gradient(
+    180px circle at var(--lg-mx) var(--lg-my),
+    var(--lg-specular),
+    transparent 68%
+  );
+  opacity: 0;
+  transition: opacity 0.26s ease;
+  z-index: 0;
+}
+[data-lg-specular]:hover::before,
+[data-lg-specular]:active::before {
+  opacity: 1;
+}
+
+/* ─── 液态透镜分段器 / 底部 Tab Bar 滑块 ─────────────────── */
+.lg-tabs {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--lg-pill-bg);
+  border: 0.5px solid var(--hig-border);
+  isolation: isolate;
+}
+
+.lg-tab-indicator {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  height: calc(100% - 6px);
+  width: 0;
+  border-radius: 999px;
+  background: var(--lg-lens-bg);
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.06),
+    0 3px 10px rgba(0, 0, 0, 0.12);
+  transition:
+    transform 0.42s var(--lg-spring-bounce),
+    width 0.42s var(--lg-spring-bounce);
+  will-change: transform, width;
+  z-index: 0;
+  pointer-events: none;
+}
+
+body.theme-dark .lg-tab-indicator {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.34),
+    inset 0 -0.5px 0 rgba(0, 0, 0, 0.22),
+    0 4px 12px rgba(0, 0, 0, 0.38);
+}
+
+.lg-tab {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: var(--hig-text-3);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  -webkit-tap-highlight-color: transparent;
+  transition: color 0.2s ease, transform 0.22s var(--lg-spring-bounce);
+}
+.lg-tab.active {
+  color: var(--hig-text-1);
+  font-weight: 600;
+  transform: scale(1.03);
+}
+.lg-tab:active {
+  transform: scale(0.95);
+  transition-duration: 0.06s;
+}
+
+/* ─── Apple HIG 触觉按压反馈（即时微缩） ─────────────────── */
+.lg-tactile {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.28s var(--lg-spring),
+    background-color 0.18s ease,
+    opacity 0.18s ease,
+    box-shadow 0.24s var(--lg-spring);
+}
+.lg-tactile:active:not(:disabled) {
+  transform: scale(0.955);
+  transition-duration: 0.06s;
+}
+
+/* ─── 液态水滴融合按钮（主行动点 / 悬浮发帖球） ───────────── */
+.lg-droplet-fab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  background: linear-gradient(165deg, #2d96ff 0%, #007aff 58%, #0062d6 100%);
+  color: #ffffff;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.52),
+    inset 0 -2px 4px rgba(0, 42, 128, 0.25),
+    var(--lg-shadow-fab);
+  transition:
+    transform 0.36s var(--lg-spring-bounce),
+    box-shadow 0.34s var(--lg-spring);
+}
+.lg-droplet-fab:hover {
+  transform: scale(1.05) translateY(-1px);
+}
+.lg-droplet-fab:active {
+  transform: scale(0.9);
+  transition-duration: 0.07s;
+}
+.lg-droplet-fab svg {
+  transition: transform 0.34s var(--lg-spring-bounce);
+}
+.lg-droplet-fab:active svg {
+  transform: rotate(45deg) scale(0.86);
+}
+
+/* ─── iOS Sheet 空间景深联动（底层视口微缩 + 圆角） ──────── */
+.lg-depth-stage {
+  transition:
+    transform 0.44s var(--lg-spring-sheet),
+    border-radius 0.44s var(--lg-spring-sheet),
+    filter 0.36s ease;
+  transform-origin: center top;
+  will-change: transform;
+}
+.phone-screen.sheet-open .lg-depth-stage {
+  transform: scale(0.942) translateY(8px);
+  border-radius: 24px;
+  filter: brightness(0.92);
+}
+body.theme-dark .phone-screen.sheet-open .lg-depth-stage {
+  filter: brightness(0.76);
+}
+
+/* ─── 减少动态效果无障碍降级 ─────────────────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+  .lg-webgl-canvas {
+    display: none !important;
+  }
+}

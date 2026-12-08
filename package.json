@@ -1,0 +1,19 @@
+{
+  "name": "campus-wall-mobile",
+  "version": "1.0.0",
+  "description": "青柚校园墙 — Apple HIG × Liquid Glass 移动端多功能校园墙（Web PWA / Android APK / iOS IPA）",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "build:webclip": "node scripts/build-webclip.js",
+    "build:www": "node scripts/build-webclip.js && node scripts/prepare-www.js"
+  },
+  "dependencies": {
+    "@capacitor/core": "^7.4.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^7.4.4",
+    "@capacitor/cli": "^7.4.4",
+    "@capacitor/ios": "^7.4.4"
+  }
+}

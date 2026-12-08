@@ -1,0 +1,14 @@
+{
+  "appId": "com.qingyou.campuswall",
+  "appName": "青柚校园墙",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#f2f2f7",
+    "allowMixedContent": true
+  },
+  "ios": {
+    "backgroundColor": "#f2f2f7",
+    "contentInset": "never",
+    "scrollEnabled": false
+  }
+}
