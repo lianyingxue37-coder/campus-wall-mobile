@@ -2,6 +2,12 @@
   "appId": "com.qingyou.campuswall",
   "appName": "青柚校园墙",
   "webDir": "www",
+  "server": {
+    "allowNavigation": [
+      "duanliangame.github.io",
+      "*.supabase.co"
+    ]
+  },
   "android": {
     "backgroundColor": "#f2f2f7",
     "allowMixedContent": true

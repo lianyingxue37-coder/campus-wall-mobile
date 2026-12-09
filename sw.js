@@ -1,4 +1,4 @@
-const CACHE_NAME = 'campus-wall-v1.3.0';
+const CACHE_NAME = 'campus-wall-v1.4.0';
 const ASSETS = [
   './',
   './index.html',

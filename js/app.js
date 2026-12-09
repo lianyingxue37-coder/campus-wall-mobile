@@ -20,7 +20,7 @@
     (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
     window.navigator.standalone === true;
 
-  let appState = D.loadState();
+  let appState = D.loadState({ showcase: IN_SHOWCASE });
   if (!Array.isArray(appState.reportedIds)) appState.reportedIds = [];
 
   const ui = {
@@ -138,7 +138,7 @@
   }
 
   function save() {
-    D.saveState(appState);
+    D.saveState(appState, { showcase: IN_SHOWCASE });
   }
 
   // ─── 应用内原生悬浮液态轻提示（Toast，非灵动岛） ───────────
@@ -260,14 +260,22 @@
 
   // ─── 渲染：校园实时速报 + 液态分类频道 ─────────────────────
   function renderPulseAndCategories() {
-    $('#pulseStrip').innerHTML = D.CAMPUS_PULSE.map(
-      (p) => `
-      <button type="button" class="pulse-card lg-tactile" data-pulse-post="${p.actionPostId || ''}" data-pulse-cat="${p.actionCat || ''}">
-        <span class="pulse-tag ${p.tone}">${esc(p.tag)}</span>
-        <span>${esc(p.text)}</span>
-      </button>
-    `
-    ).join('');
+    const pulseEl = $('#pulseStrip');
+    if (IN_SHOWCASE) {
+      pulseEl.style.display = '';
+      pulseEl.innerHTML = D.CAMPUS_PULSE.map(
+        (p) => `
+        <button type="button" class="pulse-card lg-tactile" data-pulse-post="${p.actionPostId || ''}" data-pulse-cat="${p.actionCat || ''}">
+          <span class="pulse-tag ${p.tone}">${esc(p.tag)}</span>
+          <span>${esc(p.text)}</span>
+        </button>
+      `
+      ).join('');
+    } else {
+      // 真实应用不显示伪造的校园速报，保持纯粹真实空态
+      pulseEl.innerHTML = '';
+      pulseEl.style.display = 'none';
+    }
 
     const catEl = $('#categoryTabs');
     catEl.innerHTML = D.CATEGORIES.map(
@@ -614,6 +622,10 @@
   function renderMessages() {
     const listEl = $('#msgList');
     if (ui.msgTab === 'chats') {
+      if (!appState.chats.length) {
+        listEl.innerHTML = `<div class="empty-box">暂无私信会话，在闲置、失物或拼车中联系同学后会显示在这里。</div>`;
+        return;
+      }
       listEl.innerHTML = appState.chats
         .map((c) => {
           const last = c.messages[c.messages.length - 1] || { text: '点击开始对话', time: '' };
@@ -634,6 +646,10 @@
         })
         .join('');
     } else {
+      if (!appState.notifications.length) {
+        listEl.innerHTML = `<div class="empty-box">暂无赞与互动提醒。</div>`;
+        return;
+      }
       listEl.innerHTML = appState.notifications
         .map(
           (n) => `
@@ -1626,24 +1642,52 @@
   }
 
   async function syncFromCloud(silent = false) {
-    if (!Cloud || !Cloud.getConfig().enabled) return false;
+    if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
     try {
       const cloudPosts = await Cloud.fetchPosts();
-      if (cloudPosts.length > 0) {
-        const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
-        appState.posts = cloudPosts.map((cp) => {
-          const old = prevMap.get(cp.id);
-          return old ? { ...cp, liked: Boolean(old.liked), bookmarked: Boolean(old.bookmarked) } : cp;
-        });
-        save();
-        refreshCurrentTab();
-      }
+      const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
+      appState.posts = cloudPosts.map((cp) => {
+        const old = prevMap.get(cp.id);
+        return old ? { ...cp, liked: Boolean(old.liked), bookmarked: Boolean(old.bookmarked) } : cp;
+      });
+      save();
+      refreshCurrentTab();
       if (!silent) notifyToast('校园动态已同步', 'green');
       return true;
     } catch (err) {
       if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
       return false;
     }
+  }
+
+  // ─── 沉浸式小游戏独立窗口（内置《断链 · 1V1 格斗》） ───────
+  const GAME_DUANLIAN_URL = 'https://duanliangame.github.io/';
+  function openGameWindow(title, url) {
+    const modal = $('#gameModal');
+    const iframe = $('#gameIframe');
+    const tip = $('#gameLoadingTip');
+    if (!modal || !iframe) return;
+    $('#gameModalTitle').textContent = title || '断链 · 1V1 格斗';
+    $('#externalGameLink').href = url || GAME_DUANLIAN_URL;
+    tip.classList.remove('hidden');
+    iframe.src = url || GAME_DUANLIAN_URL;
+    modal.classList.add('open');
+    modal.setAttribute('aria-hidden', 'false');
+    LG.wake();
+  }
+
+  function closeGameWindow() {
+    const modal = $('#gameModal');
+    const iframe = $('#gameIframe');
+    if (!modal || !iframe) return;
+    modal.classList.remove('open');
+    modal.setAttribute('aria-hidden', 'true');
+    if (document.fullscreenElement === modal && document.exitFullscreen) {
+      document.exitFullscreen().catch(() => {});
+    }
+    setTimeout(() => {
+      if (!modal.classList.contains('open')) iframe.src = 'about:blank';
+    }, 320);
   }
 
   function refreshCurrentTab() {
@@ -1877,6 +1921,35 @@
       const tabBtn = e.target.closest('[data-tab]');
       if (tabBtn) switchTab(tabBtn.dataset.tab);
     });
+    $('#launchDuanlianBtn')?.addEventListener('click', () => {
+      openGameWindow('断链 · 1V1 格斗', GAME_DUANLIAN_URL);
+    });
+    $('#closeGameBtn')?.addEventListener('click', closeGameWindow);
+    $('#reloadGameBtn')?.addEventListener('click', () => {
+      const iframe = $('#gameIframe');
+      const tip = $('#gameLoadingTip');
+      if (!iframe) return;
+      tip?.classList.remove('hidden');
+      const cur = iframe.src && iframe.src !== 'about:blank' ? iframe.src : GAME_DUANLIAN_URL;
+      iframe.src = cur;
+    });
+    $('#fullscreenGameBtn')?.addEventListener('click', () => {
+      const modal = $('#gameModal');
+      if (!modal) return;
+      if (document.fullscreenElement) {
+        document.exitFullscreen().catch(() => {});
+      } else if (modal.requestFullscreen) {
+        modal.requestFullscreen().catch(() => toggleFullscreen());
+      } else {
+        toggleFullscreen();
+      }
+    });
+    $('#gameIframe')?.addEventListener('load', () => {
+      if ($('#gameIframe').src && $('#gameIframe').src !== 'about:blank') {
+        $('#gameLoadingTip')?.classList.add('hidden');
+      }
+    });
+
     $('#openComposeFab').addEventListener('click', () => openComposeSheet());
     $('#hubQuickPostBtn')?.addEventListener('click', () => openComposeSheet(ui.hubTab));
 
@@ -2320,7 +2393,8 @@
     updateUnreadBadge();
     bindEvents();
 
-    if (Cloud && Cloud.getConfig().enabled) {
+    // 真实应用启动后同步云端真实帖子（官网演示机只展示演示样本，不拉取真实空库）
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
       syncFromCloud(true);
     }
   }

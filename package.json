@@ -1,6 +1,6 @@
 {
   "name": "campus-wall-mobile",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "青柚校园墙 — Apple HIG × Liquid Glass 移动端多功能校园墙（Web PWA / Android APK / iOS IPA）",
   "private": true,
   "scripts": {

@@ -122,41 +122,4 @@ create policy "campus_media_public_read" on storage.objects for select using (bu
 drop policy if exists "campus_media_auth_upload" on storage.objects;
 create policy "campus_media_auth_upload" on storage.objects for insert with check (bucket_id = 'campus-media' and auth.role() = 'authenticated');
 
--- 7. 初始欢迎与精选校园墙种子数据（仅当表为空时插入）
-do $$
-begin
-  if not exists (select 1 from public.campus_posts limit 1) then
-    insert into public.campus_posts (type, author_id, author_name, college, avatar_bg, avatar_text, is_anonymous, content, tags, meta, likes_count)
-    values
-      ('poll', 'seed_official', '校园生活委员会', '官方服务号', '#007AFF', '委', false,
-       '【期末民意征集】二食堂三楼下个月准备焕新 2 个特色档口，大家最希望引入哪一类？欢迎投票并在评论区补充！',
-       array['二食堂', '校园投票', '干饭指南'],
-       '{"endsIn":"进行中","options":[{"id":"opt1","label":"现炒自选轻食 & 低卡健康餐","votes":18},{"id":"opt2","label":"地道潮汕牛肉粿条 / 砂锅粥","votes":24},{"id":"opt3","label":"深夜延营业（22:30）烤串与面档","votes":31},{"id":"opt4","label":"平价现磨精品咖啡与贝果吧","votes":12}]}'::jsonb,
-       26),
-      ('confess', 'seed_anon_1', '匿名小柚子 #207', '已校内认证 · 匿名', '#FF2D55', '匿', true,
-       '捞一下今天傍晚在西操场跑道内圈穿灰白卫衣、背黑色帆布包的男生！谢谢你帮我捡起校园卡，如果你刷到这条，可以请你喝南门手打柠檬茶吗？',
-       array['西操场', '捞人', '心动瞬间'],
-       '{"target":"西操场 · 灰白卫衣男生","mood":"心跳加速"}'::jsonb,
-       38),
-      ('lost', 'seed_user_1', '周屿白', '电子信息学院 · 大二', '#FF9500', '周', false,
-       '在二食堂二楼靠窗餐桌捡到一只 AirPods Pro 2 充电盒（盒内贴有小橘猫贴纸），已交到二食堂一楼服务台保管，失主可联系核对领取。',
-       array['失物招领', 'AirPods', '二食堂'],
-       '{"lostKind":"found","location":"二食堂二楼靠窗区","area":"食堂","itemName":"AirPods Pro 2 耳机","resolved":false}'::jsonb,
-       19),
-      ('market', 'seed_user_2', '沈清禾', '设计学院 · 大四', '#34C759', '沈', false,
-       '毕业清仓出 iPad Air 5（M1 / 256G / 星光色）带二代 Apple Pencil 与保护壳，电池健康 96%，支持校内当面验机！',
-       array['毕业清仓', '数码闲置', '校内自提'],
-       '{"price":3299,"originalPrice":5499,"condition":"95 新","category":"数码","campus":"东区宿舍楼下自提","sold":false}'::jsonb,
-       15),
-      ('carpool', 'seed_user_3', '顾明朗', '机械工程 · 研一', '#5856D6', '顾', false,
-       '本周五 17:30 从学校南门出发去虹桥高铁站，已约好商务车，人均 AA 约 ¥26，目前已有 2 人，再拼 2 位同学！',
-       array['周末拼车', '虹桥高铁站', 'AA出行'],
-       '{"carpoolKind":"拼车出行","from":"学校南门","to":"虹桥高铁站","departTime":"周五 17:30","cost":"约 ¥26/人","totalSeats":4,"takenSeats":2}'::jsonb,
-       11),
-      ('secret', 'seed_anon_2', '逸夫四楼窗 #904', '匿名树洞', '#AF52DE', '洞', true,
-       '在逸夫馆四楼靠窗坐到闭馆，窗外晚风很轻。想对同样在备考或赶 DDL 的同学说一句：慢一点没关系，一起加油吧。',
-       array['深夜树洞', '互道晚安'],
-       '{"mood":"自我治愈","hugs":24}'::jsonb,
-       42);
-  end if;
-end $$;
+-- 7. 生产库保持纯净空态，不预置演示假帖子（演示数据仅用于官网 showcase 展示机）

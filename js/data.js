@@ -7,7 +7,7 @@
 (function (global) {
   'use strict';
 
-  const STORAGE_KEY = 'campus_wall_lg_v1';
+  const STORAGE_KEY = 'campus_wall_lg_v2';
 
   // 内置精美矢量校园插画/实景卡片（Data URI SVG，高清自适应）
   function makeSvgCard(theme, title, subtitle, badge) {
@@ -96,7 +96,38 @@
     return `${base} #${code}`;
   }
 
-  function createDefaultData() {
+  /**
+   * 真实应用默认空态（app.html / PWA / Android APK / iOS IPA 专用）
+   * 绝不预置任何假帖子、假集市、假私信或假通知，所有数据来自真实云端与真实用户行为。
+   */
+  function createEmptyAppData() {
+    return {
+      user: {
+        id: null,
+        name: '',
+        college: '',
+        verified: false,
+        avatarBg: '#007AFF',
+        avatarText: '校',
+        defaultAnon: false,
+        anonAlias: pickAnonAlias(),
+      },
+      preferences: {
+        theme: 'light',
+        glassTier: null,
+        frameMode: 'device',
+      },
+      posts: [],
+      chats: [],
+      notifications: [],
+      reportedIds: [],
+    };
+  }
+
+  /**
+   * 官网演示机（index.html -> app.html?showcase=1）专属演示样本数据
+   */
+  function createShowcaseDemoData() {
     const now = Date.now();
     return {
       user: {
@@ -452,19 +483,23 @@
     };
   }
 
-  function loadState() {
+  function loadState(options = {}) {
+    if (options.showcase) {
+      return createShowcaseDemoData();
+    }
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return createDefaultData();
+      if (!raw) return createEmptyAppData();
       const parsed = JSON.parse(raw);
-      if (!parsed || !Array.isArray(parsed.posts)) return createDefaultData();
+      if (!parsed || !Array.isArray(parsed.posts)) return createEmptyAppData();
       return parsed;
     } catch {
-      return createDefaultData();
+      return createEmptyAppData();
     }
   }
 
-  function saveState(state) {
+  function saveState(state, options = {}) {
+    if (options.showcase) return; // 官网演示绝不污染真实应用本地存储
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -472,8 +507,9 @@
     }
   }
 
-  function resetState() {
-    const fresh = createDefaultData();
+  function resetState(options = {}) {
+    if (options.showcase) return createShowcaseDemoData();
+    const fresh = createEmptyAppData();
     saveState(fresh);
     return fresh;
   }

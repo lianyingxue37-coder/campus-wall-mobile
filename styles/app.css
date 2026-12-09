@@ -1744,3 +1744,191 @@ body.in-showcase .scroll-viewport {
 .lightbox.open img {
   transform: scale(1);
 }
+
+/* ─── 小游戏游乐场卡片 & 沉浸式独立游戏窗口 ────────────────── */
+.games-wrap {
+  padding: 0 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.game-hero-card {
+  background: var(--hig-card);
+  border-radius: 24px;
+  overflow: hidden;
+  border: 0.5px solid var(--hig-border);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.06);
+}
+.game-hero-cover {
+  position: relative;
+  min-height: 210px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background:
+    radial-gradient(circle at 82% 20%, rgba(255, 69, 58, 0.42), transparent 55%),
+    radial-gradient(circle at 18% 82%, rgba(94, 92, 230, 0.36), transparent 58%),
+    linear-gradient(145deg, #121218 0%, #1d1624 52%, #0e0e14 100%);
+  color: #ffffff;
+}
+.game-hero-badges {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.game-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  color: #ffffff;
+}
+.game-pill.featured {
+  background: rgba(255, 69, 58, 0.86);
+}
+.game-hero-title-block h2 {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  margin-bottom: 6px;
+}
+.game-hero-title-block p {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.8);
+}
+.game-hero-foot {
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.game-meta-tags {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--hig-text-3);
+}
+
+/* 沉浸式独立游戏窗口 */
+.game-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 88;
+  background: #08080c;
+  display: flex;
+  flex-direction: column;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transform: translateY(24px) scale(0.98);
+  transition:
+    opacity 0.28s var(--lg-spring),
+    transform 0.38s var(--lg-spring),
+    visibility 0s linear 0.3s;
+}
+.game-modal.open {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transform: translateY(0) scale(1);
+  transition:
+    opacity 0.28s var(--lg-spring),
+    transform 0.38s var(--lg-spring),
+    visibility 0s linear 0s;
+}
+.game-modal-bar {
+  flex-shrink: 0;
+  height: calc(48px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  border-radius: 0;
+  border-left: none;
+  border-right: none;
+  border-top: none;
+  background: rgba(18, 18, 24, 0.88);
+  color: #f5f5f7;
+  z-index: 3;
+}
+.game-bar-btn {
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.game-modal-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.game-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.game-bar-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.game-frame-wrap {
+  position: relative;
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  background: #000000;
+}
+.game-loading-tip {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: rgba(255, 255, 255, 0.82);
+  font-size: 13.5px;
+  font-weight: 500;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.game-loading-tip.hidden {
+  opacity: 0;
+}
+.game-iframe {
+  position: relative;
+  z-index: 2;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+  background: transparent;
+}

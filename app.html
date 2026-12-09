@@ -123,7 +123,42 @@
           <div id="hubContent"></div>
         </section>
 
-        <!-- ========== TAB 3：消息与私信（Messages） ========== -->
+        <!-- ========== TAB 3：小游戏游乐场（Games） ========== -->
+        <section class="tab-view" id="view-games" data-title="校园小游戏">
+          <div class="large-header">
+            <div>
+              <div class="large-kicker">课间放松 · 独立沉浸游戏窗口</div>
+              <h1 class="large-title">小游戏</h1>
+            </div>
+          </div>
+          <div class="games-wrap" id="gamesWrap">
+            <article class="game-hero-card">
+              <div class="game-hero-cover">
+                <div class="game-hero-badges">
+                  <span class="game-pill featured">开发者自研 · 主推</span>
+                  <span class="game-pill">1V1 格斗</span>
+                </div>
+                <div class="game-hero-title-block">
+                  <h2>断链 · 1V1 格斗</h2>
+                  <p>硬核连招与即时格斗对决，支持手机触控与全屏沉浸畅玩。</p>
+                </div>
+              </div>
+              <div class="game-hero-foot">
+                <div class="game-meta-tags">
+                  <span>🎮 即点即玩</span>
+                  <span>⚡ 独立游戏窗口</span>
+                </div>
+                <button type="button" class="cta-chip blue lg-tactile" id="launchDuanlianBtn" style="min-height:40px;padding:0 20px;font-size:14px">立即开玩</button>
+              </div>
+            </article>
+
+            <div class="empty-box" style="padding:20px 16px;font-size:13px;">
+              更多校园自研小游戏持续接入中 · 欢迎通过「我的 → 联系开发者」投稿作品
+            </div>
+          </div>
+        </section>
+
+        <!-- ========== TAB 4：消息与私信（Messages） ========== -->
         <section class="tab-view" id="view-messages" data-title="消息">
           <div class="large-header">
             <div>
@@ -166,9 +201,15 @@
           </button>
           <button type="button" class="lg-tab dock-tab" data-tab="hub" role="tab" aria-selected="false">
             <span class="dock-icon-wrap">
-              <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/></svg>
             </span>
             <span>集市</span>
+          </button>
+          <button type="button" class="lg-tab dock-tab" data-tab="games" role="tab" aria-selected="false">
+            <span class="dock-icon-wrap">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="6" y1="11" x2="10" y2="11"/><line x1="8" y1="9" x2="8" y2="13"/><line x1="15" y1="12" x2="15.01" y2="12"/><line x1="18" y1="10" x2="18.01" y2="10"/><path d="M17.32 5H6.68a4 4 0 0 0-3.978 3.59c-.006.052-.01.101-.017.152C2.604 9.416 2 14.456 2 16a3 3 0 0 0 3 3c1 0 1.5-.5 2-1l1.414-1.414A2 2 0 0 1 9.828 16h4.344a2 2 0 0 1 1.414.586L17 18c.5.5 1 1 2 1a3 3 0 0 0 3-3c0-1.545-.604-6.584-.685-7.258-.007-.05-.011-.1-.017-.151A4 4 0 0 0 17.32 5z"/></svg>
+            </span>
+            <span>游戏</span>
           </button>
           <button type="button" class="lg-tab dock-tab" data-tab="messages" role="tab" aria-selected="false">
             <span class="dock-icon-wrap">
@@ -292,6 +333,32 @@
       </div>
       <div class="sheet-body" id="editProfileSheetBody"></div>
     </aside>
+
+    <!-- 沉浸式小游戏独立窗口（懒加载，关闭自动释放内存） -->
+    <div class="game-modal" id="gameModal" aria-label="小游戏窗口" aria-hidden="true">
+      <header class="game-modal-bar lg-surface lg-surface-strong">
+        <button type="button" class="game-bar-btn lg-tactile" id="closeGameBtn">‹ 返回</button>
+        <span class="game-modal-title" id="gameModalTitle">断链 · 1V1 格斗</span>
+        <div class="game-bar-actions">
+          <button type="button" class="game-bar-icon lg-tactile" id="reloadGameBtn" aria-label="重新加载游戏" title="重新加载">↻</button>
+          <button type="button" class="game-bar-icon lg-tactile" id="fullscreenGameBtn" aria-label="全屏游玩" title="全屏游玩">⛶</button>
+          <a class="game-bar-icon lg-tactile" id="externalGameLink" href="https://duanliangame.github.io/" target="_blank" rel="noopener" aria-label="新窗口打开" title="新窗口打开">↗</a>
+        </div>
+      </header>
+      <div class="game-frame-wrap">
+        <div class="game-loading-tip" id="gameLoadingTip">
+          <span class="ptr-spinner"></span>
+          <span>正在加载《断链 · 1V1 格斗》...</span>
+        </div>
+        <iframe
+          id="gameIframe"
+          class="game-iframe"
+          title="断链 · 1V1 格斗"
+          allow="fullscreen; autoplay; gamepad; vibration; accelerometer; gyroscope"
+          allowfullscreen
+        ></iframe>
+      </div>
+    </div>
 
     <!-- 图片灯箱（平滑缩放展开） -->
     <div class="lightbox" id="lightbox" aria-label="图片预览">
