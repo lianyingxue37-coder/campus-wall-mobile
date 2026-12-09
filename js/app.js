@@ -448,6 +448,7 @@
 
     return `
       <article class="post-card" data-post-id="${post.id}">
+        ${post.meta && post.meta.pinned ? '<div style="margin-bottom:8px;"><span class="tag-chip" style="background:var(--hig-orange-soft);color:var(--hig-orange);font-weight:700">📌 置顶公告</span></div>' : ''}
         <div class="post-head">
           <div class="post-author-wrap">
             <div class="avatar" style="background: ${esc(post.avatarBg || '#007AFF')}">${esc(post.avatarText || '校')}</div>
@@ -509,9 +510,19 @@
       list = list.filter((p) => p.isAnonymous);
     }
     if (ui.feedSort === 'hot') {
-      list.sort((a, b) => b.likes + b.comments.length * 4 - (a.likes + a.comments.length * 4));
+      list.sort((a, b) => {
+        const pa = a.meta && a.meta.pinned ? 1 : 0;
+        const pb = b.meta && b.meta.pinned ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        return b.likes + b.comments.length * 4 - (a.likes + a.comments.length * 4);
+      });
     } else {
-      list.sort((a, b) => b.createdAt - a.createdAt);
+      list.sort((a, b) => {
+        const pa = a.meta && a.meta.pinned ? 1 : 0;
+        const pb = b.meta && b.meta.pinned ? 1 : 0;
+        if (pa !== pb) return pb - pa;
+        return b.createdAt - a.createdAt;
+      });
     }
 
     $('#feedCount').textContent = `共 ${list.length} 条校园动态`;
@@ -805,10 +816,17 @@
       <div class="settings-group">
         <div class="setting-row" style="cursor: pointer" id="copyDevContactRow">
           <div>
-            <div class="setting-label tabular-nums">开发者联系方式：18530993088</div>
-            <div class="setting-sub">点击复制号码，欢迎合作交流或反馈问题</div>
+            <div class="setting-label tabular-nums">开发者电话：18530993088</div>
+            <div class="setting-sub">点击复制电话，欢迎合作交流或反馈问题</div>
           </div>
           <a href="tel:18530993088" class="cta-chip blue lg-tactile" style="text-decoration:none;min-height:30px;padding:0 12px" data-stop-prop>拨打</a>
+        </div>
+        <div class="setting-row" style="cursor: pointer" id="copyDevQqRow">
+          <div>
+            <div class="setting-label tabular-nums">开发者 QQ：1139631444</div>
+            <div class="setting-sub">点击一键复制 QQ 号</div>
+          </div>
+          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">复制 ›</span>
         </div>
       </div>
 
@@ -1641,10 +1659,28 @@
     openSheet('editProfileSheet');
   }
 
+  async function syncAnnouncement() {
+    if (IN_SHOWCASE || !Cloud || !Cloud.fetchAnnouncement) return;
+    const ann = await Cloud.fetchAnnouncement();
+    const pulseEl = $('#pulseStrip');
+    if (!pulseEl) return;
+    if (ann && ann.enabled && ann.text) {
+      pulseEl.style.display = '';
+      pulseEl.innerHTML = `
+        <div class="pulse-card" style="width:100%;justify-content:flex-start;">
+          <span class="pulse-tag blue">${esc(ann.tag || '官方公告')}</span>
+          <span>${esc(ann.text)}</span>
+        </div>`;
+    } else {
+      pulseEl.innerHTML = '';
+      pulseEl.style.display = 'none';
+    }
+  }
+
   async function syncFromCloud(silent = false) {
     if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
     try {
-      const cloudPosts = await Cloud.fetchPosts();
+      const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement()]);
       const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
       appState.posts = cloudPosts.map((cp) => {
         const old = prevMap.get(cp.id);
@@ -2340,7 +2376,14 @@
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText('18530993088').catch(() => {});
         }
-        notifyToast('已复制开发者联系方式：18530993088', 'blue');
+        notifyToast('已复制开发者电话：18530993088', 'blue');
+        return;
+      }
+      if (e.target.closest('#copyDevQqRow')) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText('1139631444').catch(() => {});
+        }
+        notifyToast('已复制开发者 QQ：1139631444', 'blue');
         return;
       }
       if (e.target.closest('#iosPwaGuideRow')) {

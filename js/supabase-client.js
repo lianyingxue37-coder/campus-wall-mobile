@@ -284,6 +284,16 @@
     });
   }
 
+  async function fetchAnnouncement() {
+    try {
+      const rows = await requestJson('/rest/v1/campus_settings?key=eq.announcement&limit=1');
+      const v = Array.isArray(rows) && rows[0] ? rows[0].value : null;
+      return v && v.enabled && v.text ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
   async function submitReport(postId, reason) {
     const sess = getSession();
     await requestJson('/rest/v1/campus_reports', {
@@ -307,6 +317,7 @@
     signIn,
     signOut,
     fetchPosts,
+    fetchAnnouncement,
     uploadImage,
     createPost,
     deletePost,

@@ -5,7 +5,7 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'www');
 const IS_NATIVE = process.argv.includes('--native');
 
-const WEB_FILES = ['index.html', 'app.html', 'manifest.webmanifest', 'sw.js'];
+const WEB_FILES = ['index.html', 'app.html', 'admin.html', 'manifest.webmanifest', 'sw.js'];
 const DIRS = ['glass', 'styles', 'js', 'icons', 'profiles'];
 
 function copyRecursive(src, dest) {
@@ -14,7 +14,7 @@ function copyRecursive(src, dest) {
   if (stat.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src)) {
-      if (IS_NATIVE && (entry === 'landing.css' || entry === 'landing.js')) continue;
+      if (IS_NATIVE && (entry === 'landing.css' || entry === 'landing.js' || entry === 'admin.css' || entry === 'admin.js' || entry === 'poster-bg.png' || entry === 'campuswall-poster.png')) continue;
       copyRecursive(path.join(src, entry), path.join(dest, entry));
     }
   } else {

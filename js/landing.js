@@ -211,7 +211,8 @@
   $('#appUrlText').textContent = appUrl;
   $('#copyLinkBtn').addEventListener('click', () => copy(siteUrl, '已复制网址，发到 iPhone 用 Safari 打开'));
   $('#copyAppUrlBtn').addEventListener('click', () => copy(appUrl, '已复制应用网址'));
-  $('#copyDevPhoneBtn')?.addEventListener('click', () => copy('18530993088', '已复制开发者联系方式：18530993088'));
+  $('#copyDevPhoneBtn')?.addEventListener('click', () => copy('18530993088', '已复制开发者电话：18530993088'));
+  $('#copyDevQqBtn')?.addEventListener('click', () => copy('1139631444', '已复制开发者 QQ：1139631444'));
 
   // ─── 读取最新 Release 版本号 ───────────────────────────────
   fetch('https://api.github.com/repos/lianyingxue37-coder/campus-wall-mobile/releases/latest')

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#f2f2f7" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <title>青柚校园墙 · 冷启动运营管理后台</title>
+  <link rel="stylesheet" href="glass/liquid-glass.css" />
+  <link rel="stylesheet" href="styles/admin.css" />
+</head>
+<body class="admin-body">
+  <!-- 悬浮提示 Toast -->
+  <div class="admin-toast-wrap" aria-live="polite">
+    <div class="admin-toast lg-surface lg-surface-strong" id="adminToast">
+      <span class="toast-dot" id="adminToastDot"></span>
+      <span id="adminToastText"></span>
+    </div>
+  </div>
+
+  <!-- ========== 未登录：管理员安全鉴权门禁 ========== -->
+  <main class="auth-gate" id="authGate">
+    <div class="auth-card">
+      <div class="auth-logo">
+        <img src="icons/icon-192.png" alt="青柚校园墙" width="56" height="56" />
+        <div>
+          <h1>青柚校园墙 · 运营后台</h1>
+          <p>仅限白名单管理员账号安全登录（Supabase RLS 保护）</p>
+        </div>
+      </div>
+
+      <div class="lg-tabs auth-tabs" id="adminAuthTabs">
+        <button type="button" class="lg-tab active" data-amode="login">管理员登录</button>
+        <button type="button" class="lg-tab" data-amode="activate">首次激活设密</button>
+      </div>
+
+      <form id="adminAuthForm" class="auth-form">
+        <label class="field-label">管理员邮箱</label>
+        <input class="field-input" id="adminEmail" type="email" value="lianyingxue37@gmail.com" required />
+
+        <label class="field-label">登录密码</label>
+        <input class="field-input" id="adminPass" type="password" placeholder="至少 6 位密码" required />
+
+        <p class="auth-hint" id="adminAuthHint">
+          首次使用该邮箱请切至「首次激活设密」设置密码，系统将自动核验超级管理员白名单。
+        </p>
+
+        <button type="submit" class="btn-primary lg-tactile" id="adminAuthSubmit">登录运营后台</button>
+      </form>
+
+      <div class="auth-footer">
+        <a href="app.html">‹ 返回校园墙应用</a>
+        <a href="index.html">官网首页</a>
+      </div>
+    </div>
+  </main>
+
+  <!-- ========== 已登录：冷启动运营控制台 ========== -->
+  <div class="admin-app hidden" id="adminApp">
+    <header class="admin-topbar lg-surface lg-surface-strong" data-lg-specular>
+      <div class="topbar-left">
+        <img src="icons/icon-192.png" alt="" width="28" height="28" />
+        <div>
+          <div class="topbar-brand">青柚运营后台</div>
+          <div class="topbar-email" id="adminCurrentEmail"></div>
+        </div>
+      </div>
+
+      <nav class="lg-tabs admin-nav-tabs" id="adminNavTabs" role="tablist">
+        <button type="button" class="lg-tab active" data-panel="overview">总览</button>
+        <button type="button" class="lg-tab" data-panel="coldstart">冷启动发帖</button>
+        <button type="button" class="lg-tab" data-panel="posts">帖子审核</button>
+        <button type="button" class="lg-tab" data-panel="reports">举报 <span class="mini-badge hidden" id="reportCountBadge">0</span></button>
+        <button type="button" class="lg-tab" data-panel="poster">推广海报</button>
+        <button type="button" class="lg-tab" data-panel="users">用户</button>
+      </nav>
+
+      <div class="topbar-right">
+        <a class="pill-btn lg-tactile" href="app.html" target="_blank" rel="noopener">预览前台 ↗</a>
+        <button type="button" class="pill-btn lg-tactile" id="adminRefreshBtn">↻ 刷新</button>
+        <button type="button" class="pill-btn lg-tactile" id="adminThemeBtn">🌙</button>
+        <button type="button" class="pill-btn danger lg-tactile" id="adminLogoutBtn">退出</button>
+      </div>
+    </header>
+
+    <main class="admin-main">
+      <!-- PANEL 1：数据总览与全站公告 -->
+      <section class="admin-panel active" id="panel-overview">
+        <div class="stat-grid tabular-nums" id="statGrid"></div>
+
+        <div class="card-box">
+          <div class="card-head">
+            <div>
+              <h2>全站顶部实时公告</h2>
+              <p>开启后立即同步显示在前台校园墙首页顶部，关闭或清空即隐藏。</p>
+            </div>
+            <button type="button" class="ios-switch" id="annEnabledSwitch" aria-label="开启公告"></button>
+          </div>
+          <div class="form-row-2">
+            <div>
+              <label class="field-label">公告标签</label>
+              <input class="field-input" id="annTagInput" value="官方公告" placeholder="如：开站福利 / 校园通知" />
+            </div>
+            <div>
+              <label class="field-label">公告内容</label>
+              <input class="field-input" id="annTextInput" placeholder="如：青柚校园墙公测开启！发帖即可参与首周置顶推荐" />
+            </div>
+          </div>
+          <div class="card-actions">
+            <button type="button" class="btn-primary lg-tactile" id="saveAnnBtn">保存并实时生效</button>
+          </div>
+        </div>
+
+        <div class="card-box">
+          <div class="card-head">
+            <div>
+              <h2>冷启动快捷操作</h2>
+              <p>新校园开站推荐顺序：发一条置顶欢迎帖 → 导入 3-5 条暖场互动帖 → 导出推广海报发群拉新。</p>
+            </div>
+          </div>
+          <div class="quick-links">
+            <button type="button" class="btn-primary lg-tactile" data-jump-panel="coldstart">🚀 去冷启动发帖</button>
+            <button type="button" class="btn-ghost lg-tactile" data-jump-panel="poster">🎨 导出推广海报 PNG</button>
+            <a class="btn-ghost lg-tactile" href="app.html" target="_blank" rel="noopener">📱 打开前台验证效果</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 2：冷启动内容运营台 -->
+      <section class="admin-panel" id="panel-coldstart">
+        <div class="split-grid">
+          <!-- 左侧：自定义身份单条精发 -->
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>自定义身份发布（单条精发）</h2>
+                <p>支持以官方号、匿名花名或运营马甲直接写入云端，支持置顶与真图上传。</p>
+              </div>
+            </div>
+
+            <div class="form-row-2" style="margin-bottom:10px;">
+              <div>
+                <label class="field-label">快捷身份预设</label>
+                <select class="field-input" id="csIdentityPreset">
+                  <option value="official">校园墙官方小助手</option>
+                  <option value="council">校园生活委员会</option>
+                  <option value="anon">随机匿名花名</option>
+                  <option value="custom">自定义学生马甲</option>
+                </select>
+              </div>
+              <div>
+                <label class="field-label">帖子频道类型</label>
+                <select class="field-input" id="csType">
+                  <option value="study">互助 / 公告</option>
+                  <option value="poll">校园投票</option>
+                  <option value="confess">表白墙</option>
+                  <option value="secret">匿名树洞</option>
+                  <option value="lost">失物招领</option>
+                  <option value="market">闲置集市</option>
+                  <option value="carpool">拼车搭子</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="form-row-2" id="csCustomIdentityRow" style="margin-bottom:10px;">
+              <div>
+                <label class="field-label">发布昵称</label>
+                <input class="field-input" id="csAuthorName" value="青柚小助手" />
+              </div>
+              <div>
+                <label class="field-label">展示学院/认证标签</label>
+                <input class="field-input" id="csCollege" value="官方运营认证" />
+              </div>
+            </div>
+
+            <label class="field-label">正文内容</label>
+            <textarea class="field-textarea" id="csContent" placeholder="写下你的冷启动运营内容、校园公告或互动话题..."></textarea>
+
+            <div id="csExtraFields"></div>
+
+            <div class="form-row-2" style="margin-top:10px;">
+              <div>
+                <label class="field-label">话题标签（空格分隔）</label>
+                <input class="field-input" id="csTags" placeholder="青柚开站 校园日常" />
+              </div>
+              <div>
+                <label class="field-label">上传实拍图（可选）</label>
+                <input class="field-input" id="csPhotoInput" type="file" accept="image/*" style="padding-top:7px" />
+              </div>
+            </div>
+
+            <div class="inline-toggle-row">
+              <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;font-weight:600;cursor:pointer;">
+                <input type="checkbox" id="csPinnedCheck" />
+                <span>设为首页「📌 置顶帖」</span>
+              </label>
+              <button type="button" class="btn-primary lg-tactile" id="csPublishBtn">立即发布到全校</button>
+            </div>
+          </div>
+
+          <!-- 右侧：一键暖场冷启动模板包 -->
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>一键暖场模板包</h2>
+                <p>勾选需要的暖场帖，点击批量发布即可 3 秒完成开站冷启动；后续可随时在「帖子审核」删除。</p>
+              </div>
+            </div>
+            <div class="pack-list" id="coldStartPackList"></div>
+            <div class="card-actions" style="justify-content:space-between;">
+              <button type="button" class="btn-ghost lg-tactile" id="selectAllPackBtn">全选 / 反选</button>
+              <button type="button" class="btn-primary lg-tactile" id="publishPackBtn">批量发布选中模板</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 3：帖子与评论审核管理 -->
+      <section class="admin-panel" id="panel-posts">
+        <div class="toolbar-row">
+          <div class="lg-tabs" id="postFilterTabs">
+            <button type="button" class="lg-tab active" data-pfilter="all">全部</button>
+            <button type="button" class="lg-tab" data-pfilter="active">展示中</button>
+            <button type="button" class="lg-tab" data-pfilter="review">待审核</button>
+            <button type="button" class="lg-tab" data-pfilter="pinned">已置顶</button>
+          </div>
+          <input class="field-input search-mini" id="postSearchInput" type="search" placeholder="搜索正文、作者、标签..." />
+        </div>
+        <div class="admin-list" id="adminPostList"></div>
+      </section>
+
+      <!-- PANEL 4：举报审核队列 -->
+      <section class="admin-panel" id="panel-reports">
+        <div class="admin-list" id="adminReportList"></div>
+      </section>
+
+      <!-- PANEL 5：冷启动推广海报生成器（含电话 18530993088 & QQ 1139631444） -->
+      <section class="admin-panel" id="panel-poster">
+        <div class="split-grid poster-grid">
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>冷启动推广海报生成器</h2>
+                <p>自动合成高清 9:16 手机竖屏海报（1080×1920），内置网址与开发者电话 / QQ，一键保存发校园群或朋友圈。</p>
+              </div>
+            </div>
+
+            <label class="field-label">海报主标题</label>
+            <input class="field-input" id="posterTitleInput" value="青柚校园墙" style="margin-bottom:10px" />
+
+            <label class="field-label">副标题标语</label>
+            <input class="field-input" id="posterSubInput" value="表白 · 树洞 · 失物 · 闲置 · 拼车 · 内置《断链》小游戏" style="margin-bottom:10px" />
+
+            <div class="form-row-2" style="margin-bottom:10px">
+              <div>
+                <label class="field-label">开发者电话</label>
+                <input class="field-input tabular-nums" id="posterPhoneInput" value="18530993088" />
+              </div>
+              <div>
+                <label class="field-label">开发者 QQ</label>
+                <input class="field-input tabular-nums" id="posterQqInput" value="1139631444" />
+              </div>
+            </div>
+
+            <label class="field-label">推广访问网址</label>
+            <input class="field-input" id="posterUrlInput" value="https://lianyingxue37-coder.github.io/campus-wall-mobile/" style="margin-bottom:14px" />
+
+            <div class="card-actions">
+              <button type="button" class="btn-primary lg-tactile" id="downloadPosterBtn">⬇️ 导出高清海报 PNG</button>
+              <button type="button" class="btn-ghost lg-tactile" id="redrawPosterBtn">↻ 重新渲染</button>
+            </div>
+          </div>
+
+          <div class="poster-preview-wrap">
+            <canvas id="posterCanvas" width="1080" height="1920"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- PANEL 6：注册用户列表 -->
+      <section class="admin-panel" id="panel-users">
+        <div class="admin-list" id="adminUserList"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="glass/liquid-glass.js"></script>
+  <script src="js/config.js"></script>
+  <script src="js/moderation.js"></script>
+  <script src="js/supabase-client.js"></script>
+  <script src="js/data.js"></script>
+  <script src="js/admin.js"></script>
+</body>
+</html>
