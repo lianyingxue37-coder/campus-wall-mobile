@@ -3,7 +3,7 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v1.6.0';
+const CACHE_NAME = 'campus-wall-v1.6.1';
 const ASSETS = [
   './',
   './index.html',

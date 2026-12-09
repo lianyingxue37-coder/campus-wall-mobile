@@ -4,7 +4,7 @@
  * 1. 同源请求完全消除浏览器 CORS OPTIONS 预检（每次写操作直接省掉 1 次跨国往返！）
  * 2. 复用 Cloudflare 边缘到亚洲节点的持久骨干连接，大幅降低国内直连丢包与握手延迟
  */
-const DEFAULT_UPSTREAM = 'https://wrybcmfmxugsjfmphmmd.supabase.co';
+const DEFAULT_UPSTREAM = 'https://aqwzuowsamushbyqclnx.supabase.co';
 
 export async function onRequest(context) {
   const { request, env, params } = context;
