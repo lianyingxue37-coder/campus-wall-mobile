@@ -62,6 +62,52 @@
     );
   }
 
+  const PHONE_DOMAIN = '@phone.qingyou.app';
+
+  function normalizeAccount(rawInput, channel) {
+    const val = String(rawInput || '').trim();
+    const isPhone = channel === 'phone' || /^1[3-9]\d{9}$/.test(val);
+    if (isPhone) {
+      const digits = val.replace(/\D/g, '');
+      if (!/^1[3-9]\d{9}$/.test(digits)) {
+        throw new Error('请输入正确的 11 位中国大陆手机号');
+      }
+      return {
+        channel: 'phone',
+        authEmail: `u${digits}${PHONE_DOMAIN}`,
+        displayAccount: digits,
+        maskedAccount: `${digits.slice(0, 3)}****${digits.slice(-4)}`,
+      };
+    }
+    const lower = val.toLowerCase();
+    if (!lower || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(lower)) {
+      throw new Error('请输入有效的邮箱地址');
+    }
+    return {
+      channel: 'email',
+      authEmail: lower,
+      displayAccount: lower,
+      maskedAccount: lower,
+    };
+  }
+
+  function formatDisplayAccount(raw) {
+    const s = String(raw || '').trim();
+    const m = s.match(/^u(1[3-9]\d{9})@phone\.qingyou\.app$/i);
+    if (m) return `${m[1].slice(0, 3)}****${m[1].slice(-4)}`;
+    if (/^1[3-9]\d{9}$/.test(s)) return `${s.slice(0, 3)}****${s.slice(-4)}`;
+    return s;
+  }
+
+  function friendlyAuthError(msg) {
+    const m = String(msg || '');
+    if (/invalid login credentials/i.test(m)) return '账号或密码不正确，请检查后重试';
+    if (/user already registered/i.test(m)) return '该手机号/邮箱已注册，请直接切换登录';
+    if (/password should be at least/i.test(m)) return '密码长度至少需要 6 位';
+    if (/rate limit/i.test(m)) return '操作过于频繁，请稍后再试';
+    return m || '验证失败，请稍后重试';
+  }
+
   async function requestJson(endpoint, options = {}) {
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
@@ -78,7 +124,7 @@
     }
     if (!res.ok) {
       const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
-      throw new Error(msg);
+      throw new Error(friendlyAuthError(msg));
     }
     return data;
   }
@@ -114,15 +160,16 @@
     return saved;
   }
 
-  async function signUp({ email, password, nickname, college, anonAlias }) {
-    const cleanEmail = email.trim().toLowerCase();
+  async function signUp({ email, account, channel, password, nickname, college, anonAlias }) {
+    const norm = normalizeAccount(account || email, channel);
+    const defaultNick = norm.channel === 'phone' ? `同学${norm.displayAccount.slice(-4)}` : norm.displayAccount.split('@')[0];
     const data = await requestJson('/auth/v1/signup', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        email: cleanEmail,
+        email: norm.authEmail,
         password,
-        data: { nickname, college },
+        data: { nickname: nickname || defaultNick, college: college || '本校同学', contact: norm.displayAccount, channel: norm.channel },
       }),
     });
     if (data && data.access_token) {
@@ -133,8 +180,8 @@
         const avatarBg = colors[Math.floor(Math.random() * colors.length)];
         await upsertProfile({
           id: userId,
-          email: cleanEmail,
-          nickname: nickname || cleanEmail.split('@')[0],
+          email: norm.displayAccount,
+          nickname: nickname || defaultNick,
           college: college || '本校同学',
           avatar_bg: avatarBg,
           anon_alias: anonAlias || '三教晚风 #409',
@@ -144,12 +191,12 @@
     return data;
   }
 
-  async function signIn(email, password) {
-    const cleanEmail = email.trim().toLowerCase();
+  async function signIn(accountOrEmail, password, channel) {
+    const norm = normalizeAccount(accountOrEmail, channel);
     const data = await requestJson('/auth/v1/token?grant_type=password', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ email: cleanEmail, password }),
+      body: JSON.stringify({ email: norm.authEmail, password }),
     });
     if (data && data.access_token) {
       setSession(data);
@@ -158,10 +205,11 @@
         let p = await fetchProfile(userId).catch(() => null);
         if (!p) {
           const meta = (data.user && data.user.user_metadata) || {};
+          const fallbackNick = norm.channel === 'phone' ? `同学${norm.displayAccount.slice(-4)}` : norm.displayAccount.split('@')[0];
           p = await upsertProfile({
             id: userId,
-            email: cleanEmail,
-            nickname: meta.nickname || cleanEmail.split('@')[0],
+            email: norm.displayAccount,
+            nickname: meta.nickname || fallbackNick,
             college: meta.college || '本校同学',
             avatar_bg: '#007AFF',
             anon_alias: global.CampusData ? global.CampusData.pickAnonAlias() : '三教晚风 #409',
@@ -311,6 +359,7 @@
     getConfig,
     getSession,
     getCachedProfile,
+    formatDisplayAccount,
     fetchProfile,
     upsertProfile,
     signUp,

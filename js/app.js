@@ -31,7 +31,8 @@
     hubFilter: '全部',
     msgTab: 'chats',
     profileTab: 'mine',
-    authMode: 'login', // 'login' | 'register'
+    authMode: 'login',       // 'login' | 'register'
+    authChannel: 'phone',    // 'phone' | 'email'
     activeSheet: null,
     detailPostId: null,
     detailReporting: false,
@@ -52,14 +53,16 @@
     const sess = Cloud && Cloud.getSession();
     if (!sess || !sess.user) return null;
     const p = Cloud.getCachedProfile() || {};
-    const email = sess.user.email || p.email || '';
-    const name = p.nickname || (sess.user.user_metadata && sess.user.user_metadata.nickname) || email.split('@')[0] || '校园同学';
+    const rawContact = p.email || (sess.user.user_metadata && sess.user.user_metadata.contact) || sess.user.email || '';
+    const displayContact = Cloud.formatDisplayAccount ? Cloud.formatDisplayAccount(rawContact) : rawContact;
+    const name = p.nickname || (sess.user.user_metadata && sess.user.user_metadata.nickname) || displayContact.split('@')[0] || '校园同学';
     const college = p.college || (sess.user.user_metadata && sess.user.user_metadata.college) || '本校同学';
     const avatarBg = p.avatar_bg || '#007AFF';
     const anonAlias = p.anon_alias || appState.user.anonAlias || D.pickAnonAlias();
     return {
       id: sess.user.id,
-      email,
+      email: displayContact,
+      rawContact,
       name,
       college,
       avatarBg,
@@ -1611,8 +1614,9 @@
 
   function renderAuthSheet() {
     const isReg = ui.authMode === 'register';
+    const isPhone = ui.authChannel === 'phone';
     $('#authSheetBody').innerHTML = `
-      <div class="hub-segment-wrap" style="padding: 0 0 14px;">
+      <div class="hub-segment-wrap" style="padding: 0 0 12px;">
         <div class="lg-tabs hub-segment" id="authModeTabs">
           <button type="button" class="lg-tab ${!isReg ? 'active' : ''}" data-auth-mode="login">登录账号</button>
           <button type="button" class="lg-tab ${isReg ? 'active' : ''}" data-auth-mode="register">注册新账号</button>
@@ -1620,16 +1624,36 @@
       </div>
 
       <div class="field-card">
-        <label class="field-label">邮箱地址</label>
-        <input class="field-input" id="authEmailInput" type="email" placeholder="输入你的邮箱（如 you@school.edu.cn）" autocomplete="email" style="margin-bottom:10px" />
-        <label class="field-label">密码</label>
+        <div class="auth-channel-row">
+          <span class="field-label" style="margin-bottom:0">账号方式</span>
+          <div class="auth-channel-pills">
+            <button type="button" class="filter-chip lg-tactile ${isPhone ? 'active' : ''}" data-auth-channel="phone">📱 手机号</button>
+            <button type="button" class="filter-chip lg-tactile ${!isPhone ? 'active' : ''}" data-auth-channel="email">✉️ 邮箱</button>
+          </div>
+        </div>
+
+        ${
+          isPhone
+            ? `
+          <label class="field-label">手机号码</label>
+          <div class="phone-input-row">
+            <span class="phone-prefix tabular-nums">+86</span>
+            <input class="field-input tabular-nums" id="authAccountInput" type="tel" inputmode="numeric" maxlength="11" placeholder="输入 11 位中国大陆手机号" autocomplete="tel" />
+          </div>`
+            : `
+          <label class="field-label">邮箱地址</label>
+          <input class="field-input" id="authAccountInput" type="email" placeholder="输入邮箱地址（如 you@school.edu.cn）" autocomplete="email" style="margin-bottom:10px" />`
+        }
+
+        <label class="field-label">登录密码</label>
         <input class="field-input" id="authPassInput" type="password" placeholder="至少 6 位密码" autocomplete="${isReg ? 'new-password' : 'current-password'}" style="margin-bottom:${isReg ? '10px' : '4px'}" />
+
         ${
           isReg
             ? `
           <label class="field-label">昵称</label>
           <input class="field-input" id="authNickInput" placeholder="如：小陈 / 晚风" style="margin-bottom:10px" />
-          <label class="field-label">学院与年级</label>
+          <label class="field-label">学院与年级（可选）</label>
           <input class="field-input" id="authCollegeInput" placeholder="如：计算机学院 · 大二" />
         `
             : ''
@@ -1637,8 +1661,11 @@
       </div>
 
       <button type="button" class="cta-chip blue lg-tactile" id="authSubmitBtn" style="width:100%;justify-content:center;min-height:46px;font-size:15px">
-        ${isReg ? '立即注册并登录' : '登录青柚校园墙'}
+        ${isReg ? (isPhone ? '手机号注册并登录' : '邮箱注册并登录') : '立即登录'}
       </button>
+      <p style="text-align:center;font-size:12px;color:var(--hig-text-4);margin-top:10px;">
+        支持手机号或邮箱双通道注册登录，跨设备自动同步你的发帖与资料
+      </p>
     `;
     LG.bindTabs($('#authSheetBody'));
     requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
@@ -2089,7 +2116,7 @@
       try {
         await Cloud.upsertProfile({
           id: me.id,
-          email: me.email,
+          email: me.rawContact || me.email,
           nickname,
           college: college || '本校同学',
           avatar_bg: me.avatarBg,
@@ -2263,7 +2290,7 @@
         if (me && Cloud) {
           Cloud.upsertProfile({
             id: me.id,
-            email: me.email,
+            email: me.rawContact || me.email,
             nickname: me.name,
             college: me.college,
             avatar_bg: me.avatarBg,
@@ -2298,10 +2325,24 @@
         return;
       }
 
+      const channelBtn = e.target.closest('[data-auth-channel]');
+      if (channelBtn) {
+        ui.authChannel = channelBtn.dataset.authChannel;
+        renderAuthSheet();
+        return;
+      }
+
       if (e.target.closest('#authSubmitBtn')) {
-        const email = ($('#authEmailInput')?.value || '').trim();
+        const account = ($('#authAccountInput')?.value || '').trim();
         const password = ($('#authPassInput')?.value || '').trim();
-        if (!email || !email.includes('@')) {
+        const channel = ui.authChannel;
+
+        if (channel === 'phone') {
+          if (!/^1[3-9]\d{9}$/.test(account.replace(/\D/g, ''))) {
+            notifyToast('请输入正确的 11 位中国大陆手机号', 'orange');
+            return;
+          }
+        } else if (!account || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) {
           notifyToast('请输入有效的邮箱地址', 'orange');
           return;
         }
@@ -2309,6 +2350,7 @@
           notifyToast('密码长度至少需要 6 位', 'orange');
           return;
         }
+
         const btn = $('#authSubmitBtn');
         btn.disabled = true;
         btn.textContent = ui.authMode === 'register' ? '正在注册...' : '正在登录...';
@@ -2316,13 +2358,14 @@
         const task =
           ui.authMode === 'register'
             ? Cloud.signUp({
-                email,
+                account,
+                channel,
                 password,
-                nickname: ($('#authNickInput')?.value || '').trim() || email.split('@')[0],
+                nickname: ($('#authNickInput')?.value || '').trim(),
                 college: ($('#authCollegeInput')?.value || '').trim() || '本校同学',
                 anonAlias: D.pickAnonAlias(),
               })
-            : Cloud.signIn(email, password);
+            : Cloud.signIn(account, password, channel);
 
         task
           .then(() => {
@@ -2338,7 +2381,12 @@
           })
           .catch((err) => {
             btn.disabled = false;
-            btn.textContent = ui.authMode === 'register' ? '立即注册并登录' : '登录青柚校园墙';
+            btn.textContent =
+              ui.authMode === 'register'
+                ? channel === 'phone'
+                  ? '手机号注册并登录'
+                  : '邮箱注册并登录'
+                : '立即登录';
             notifyToast(err.message || '账号验证失败', 'orange');
           });
         return;

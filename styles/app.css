@@ -95,6 +95,36 @@ body.is-web-fullscreen .ios-sheet {
   color: var(--hig-text-3);
   margin-bottom: 16px;
 }
+.auth-channel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.auth-channel-pills {
+  display: inline-flex;
+  gap: 6px;
+}
+.phone-input-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.phone-prefix {
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--hig-input);
+  border: 0.5px solid var(--hig-border-strong);
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--hig-text-2);
+  flex-shrink: 0;
+}
 
 @media (max-width: 540px) {
   body.app-standalone {
