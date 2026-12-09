@@ -65,12 +65,13 @@ jobs:
           set -euo pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleRelease
+          ./gradlew assembleRelease --no-daemon
 
           UNSIGNED_APK="app/build/outputs/apk/release/app-release-unsigned.apk"
           mkdir -p ../dist
 
-          BUILD_TOOLS_DIR=$(ls -d "$ANDROID_SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          BUILD_TOOLS_DIR=$(ls -d "$SDK_ROOT/build-tools/"* | sort -V | tail -n 1)
           echo "Using Android build-tools: $BUILD_TOOLS_DIR"
 
           if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ]; then
@@ -129,7 +130,8 @@ jobs:
             ## 青柚校园墙 · Apple HIG × Liquid Glass 手机版（`${{ steps.tag.outputs.name }}`）
 
             ### 🌐 在线网页版 & 苹果 iPhone 推荐安装方式（PWA）
-            - **直接访问**：https://lianyingxue37-coder.github.io/campus-wall-mobile/
+            - **高速主力站（Cloudflare Pages + 东京后端）**：https://campus-wall-mobile.pages.dev/
+            - **备用镜像站（GitHub Pages）**：https://lianyingxue37-coder.github.io/campus-wall-mobile/
             - **iPhone 推荐安装**：使用 Safari 打开上方链接 → 点击底部「分享」→ 选择 **「添加到主屏幕」**，即可获得无「未验证」警告、完整适配底部安全区（`safe-area-inset-bottom`）与离线缓存的原生全屏体验。
 
             ### 🤖 安卓安装包（Android）
