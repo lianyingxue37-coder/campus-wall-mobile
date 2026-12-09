@@ -31,6 +31,7 @@
     hubFilter: '全部',
     msgTab: 'chats',
     profileTab: 'mine',
+    authMode: 'login', // 'login' | 'register'
     activeSheet: null,
     detailPostId: null,
     detailReporting: false,
@@ -42,8 +43,68 @@
       isAnonymous: false,
       mediaId: '',
       uploadedPhoto: null,
+      draftText: '',
+      draftTags: '',
     },
   };
+
+  function getActiveUser() {
+    const sess = Cloud && Cloud.getSession();
+    if (!sess || !sess.user) return null;
+    const p = Cloud.getCachedProfile() || {};
+    const email = sess.user.email || p.email || '';
+    const name = p.nickname || (sess.user.user_metadata && sess.user.user_metadata.nickname) || email.split('@')[0] || '校园同学';
+    const college = p.college || (sess.user.user_metadata && sess.user.user_metadata.college) || '本校同学';
+    const avatarBg = p.avatar_bg || '#007AFF';
+    const anonAlias = p.anon_alias || appState.user.anonAlias || D.pickAnonAlias();
+    return {
+      id: sess.user.id,
+      email,
+      name,
+      college,
+      avatarBg,
+      avatarText: name.slice(0, 1).toUpperCase(),
+      anonAlias,
+      defaultAnon: Boolean(appState.user.defaultAnon),
+    };
+  }
+
+  function requireAuth(actionLabel) {
+    if (IN_SHOWCASE) return true;
+    if (getActiveUser()) return true;
+    openAuthSheet('login');
+    notifyToast(`请先登录校园账号后再${actionLabel}`, 'blue');
+    return false;
+  }
+
+  function updateFullscreenIcons() {
+    const isFull = document.body.classList.contains('is-web-fullscreen') || Boolean(document.fullscreenElement);
+    const enterSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>';
+    const exitSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3v3a2 2 0 0 1-2 2H3m18 0h-3a2 2 0 0 1-2-2V3m0 18v-3a2 2 0 0 1 2-2h3M3 16h3a2 2 0 0 1 2 2v3"/></svg>';
+    document.querySelectorAll('[data-toggle-fullscreen]').forEach((btn) => {
+      btn.innerHTML = isFull ? exitSvg : enterSvg;
+      btn.title = isFull ? '退出全屏' : '全屏模式';
+    });
+  }
+
+  function toggleFullscreen() {
+    const currentlyFull = document.body.classList.contains('is-web-fullscreen') || Boolean(document.fullscreenElement);
+    if (!currentlyFull) {
+      document.body.classList.add('is-web-fullscreen');
+      if (document.documentElement.requestFullscreen) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      }
+      notifyToast('已进入全屏模式', 'blue');
+    } else {
+      document.body.classList.remove('is-web-fullscreen');
+      if (document.fullscreenElement && document.exitFullscreen) {
+        document.exitFullscreen().catch(() => {});
+      }
+      notifyToast('已退出全屏模式', 'blue');
+    }
+    updateFullscreenIcons();
+    requestAnimationFrame(() => LG.syncTabs());
+  }
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const phoneScreen = $('#phoneScreen');
@@ -223,7 +284,8 @@
   // ─── 渲染：结构化业务模块（区分本人/他人权限合理性） ────────
   function renderStructuredModule(post) {
     const m = post.meta || {};
-    const isMine = post.authorId === appState.user.id;
+    const me = getActiveUser();
+    const isMine = Boolean(me && post.authorId === me.id);
 
     if (post.type === 'confess') {
       return `
@@ -372,7 +434,8 @@
         ? `<div class="post-tags">${post.tags.map((t) => `<span class="tag-chip">#${esc(t)}</span>`).join('')}</div>`
         : '';
 
-    const canDelete = options.allowDelete && post.authorId === appState.user.id;
+    const me = getActiveUser();
+    const canDelete = Boolean(options.allowDelete && me && post.authorId === me.id);
     const canUnreport = Boolean(options.allowUnreport);
 
     return `
@@ -590,15 +653,15 @@
     }
   }
 
-  // ─── 渲染：我的 & Apple 设置分组 ───────────────────────────
+  // ─── 渲染：我的 & 真实个人账号管理 ─────────────────────────
   function renderProfile() {
-    const u = appState.user;
+    const me = getActiveUser();
     const reportedSet = new Set(appState.reportedIds || []);
-    const myPosts = appState.posts.filter((p) => p.authorId === u.id);
+    const myPosts = me ? appState.posts.filter((p) => p.authorId === me.id) : [];
     const savedPosts = appState.posts.filter((p) => p.bookmarked && !reportedSet.has(p.id));
     const likedPosts = appState.posts.filter((p) => p.liked && !reportedSet.has(p.id));
     const reportedPosts = appState.posts.filter((p) => reportedSet.has(p.id));
-    const totalLikesReceived = myPosts.reduce((s, p) => s + p.likes, 0) + 86;
+    const totalLikesReceived = myPosts.reduce((s, p) => s + p.likes, 0);
 
     const currentList =
       ui.profileTab === 'mine'
@@ -609,23 +672,27 @@
         ? likedPosts
         : reportedPosts;
 
-    // 原生 APK/IPA 与演示 iframe 内自动隐藏网页下载入口，符合真实 App 合理性
     const showInstallGroup = !IS_CAPACITOR && !IN_SHOWCASE;
 
-    $('#profileWrap').innerHTML = `
+    const accountCardHtml = me
+      ? `
       <div class="profile-card">
         <div class="profile-top">
-          <div class="avatar profile-avatar" style="background: ${esc(u.avatarBg)}">${esc(u.avatarText)}</div>
-          <div>
+          <div class="avatar profile-avatar" style="background: ${esc(me.avatarBg)}">${esc(me.avatarText)}</div>
+          <div style="flex:1;min-width:0;">
             <div class="profile-name-row">
-              <span class="profile-name">${esc(u.name)}</span>
-              <span class="verified-chip">✓ 校园卡已认证</span>
+              <span class="profile-name">${esc(me.name)}</span>
+              <span class="verified-chip">✓ 已登录</span>
             </div>
-            <div class="profile-college">${esc(u.college)}</div>
-            <button type="button" class="alias-refresh-btn lg-tactile" id="refreshAliasBtn">
-              <span>匿名花名：${esc(u.anonAlias)}</span>
-              <span>↻</span>
-            </button>
+            <div class="profile-college">${esc(me.college)}</div>
+            <div class="profile-college" style="font-size:11.5px;color:var(--hig-text-4)">${esc(me.email)}</div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
+              <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0" id="refreshAliasBtn">
+                <span>匿名花名：${esc(me.anonAlias)}</span>
+                <span>↻</span>
+              </button>
+              <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0;background:var(--hig-blue-soft);color:var(--hig-blue)" id="openEditProfileBtn">编辑资料</button>
+            </div>
           </div>
         </div>
         <div class="profile-stats tabular-nums">
@@ -642,29 +709,20 @@
             <div class="stat-lbl">累计获赞</div>
           </div>
         </div>
-      </div>
-
-      <div class="settings-group-title">云端联机与校园账号（Supabase）</div>
-      <div class="settings-group">
-        <div class="setting-row" style="cursor: pointer" id="openCloudSheetRow">
-          <div>
-            <div class="setting-label" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-              <span>多人实时联机后端</span>
-              <span class="cloud-status-pill ${Cloud && Cloud.getConfig().enabled ? 'online' : 'local'}">
-                ${Cloud && Cloud.getConfig().enabled ? '☁️ 已连接 Supabase' : '本地演示模式'}
-              </span>
-            </div>
-            <div class="setting-sub">
-              ${
-                Cloud && Cloud.getSession() && Cloud.getSession().user
-                  ? `已登录：${esc(Cloud.getSession().user.email)}`
-                  : '接入 Supabase 后支持全校实时发帖、评论、举报与真图存储'
-              }
-            </div>
-          </div>
-          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">配置 ›</span>
+      </div>`
+      : `
+      <div class="guest-card">
+        <div class="avatar profile-avatar" style="background:var(--hig-blue);margin:0 auto 12px;">校</div>
+        <h2>登录你的校园账号</h2>
+        <p>游客可直接浏览全校动态；登录后可同步发布表白、闲置、失物、拼车、上传实拍图与发表评论。</p>
+        <div style="display:flex;gap:10px;justify-content:center;">
+          <button type="button" class="cta-chip blue lg-tactile" id="openLoginBtn" style="min-height:40px;padding:0 22px;font-size:14px">登录</button>
+          <button type="button" class="cta-chip muted lg-tactile" id="openRegisterBtn" style="min-height:40px;padding:0 20px;font-size:14px">注册新账号</button>
         </div>
-      </div>
+      </div>`;
+
+    $('#profileWrap').innerHTML = `
+      ${accountCardHtml}
 
       <div class="settings-group-title">外观与光学偏好</div>
       <div class="settings-group">
@@ -682,20 +740,25 @@
           </div>
           <button type="button" class="ios-switch ${resolveGlassTier() === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
         </div>
-        <div class="setting-row">
-          <div>
-            <div class="setting-label">发帖默认启用匿名马甲</div>
-            <div class="setting-sub">自动以「${esc(u.anonAlias)}」发帖保护隐私</div>
+        ${
+          me
+            ? `
+          <div class="setting-row">
+            <div>
+              <div class="setting-label">发帖默认启用匿名马甲</div>
+              <div class="setting-sub">自动以「${esc(me.anonAlias)}」发帖保护隐私</div>
+            </div>
+            <button type="button" class="ios-switch ${me.defaultAnon ? 'on' : ''}" id="prefAnonSwitch" aria-label="默认匿名开关"></button>
           </div>
-          <button type="button" class="ios-switch ${u.defaultAnon ? 'on' : ''}" id="prefAnonSwitch" aria-label="默认匿名开关"></button>
-        </div>
-        <div class="setting-row" style="cursor: pointer" id="prefResetRow">
-          <div>
-            <div class="setting-label" style="color: var(--hig-red)">重置本地演示数据</div>
-            <div class="setting-sub">恢复默认校园帖子、投票、拼车与私信</div>
-          </div>
-          <span style="font-size: 13px; color: var(--hig-text-3)">恢复 ›</span>
-        </div>
+          <div class="setting-row" style="cursor: pointer" id="signOutRow">
+            <div>
+              <div class="setting-label" style="color: var(--hig-red)">退出当前账号</div>
+              <div class="setting-sub">退出后仍可以游客身份浏览校园墙</div>
+            </div>
+            <span style="font-size: 13px; color: var(--hig-text-3)">退出 ›</span>
+          </div>`
+            : ''
+        }
       </div>
 
       ${
@@ -754,7 +817,9 @@
                 .join('')
             : `<div class="empty-box">${
                 ui.profileTab === 'mine'
-                  ? '还没有发布过内容，点右下角「+」发一条吧！'
+                  ? me
+                    ? '还没有发布过内容，点右下角「+」发一条吧！'
+                    : '登录后即可查看和管理你发布的校园动态。'
                   : ui.profileTab === 'reported'
                   ? '暂无已屏蔽或举报的帖子。'
                   : '这里暂时空空如也。'
@@ -887,10 +952,14 @@
 
   // ─── SHEET 1：多功能动态表单发帖中心 ───────────────────────
   function openComposeSheet(presetType) {
+    if (!requireAuth('发布校园动态')) return;
+    const me = getActiveUser();
     ui.compose.type = presetType || 'confess';
-    ui.compose.isAnonymous = ui.compose.type === 'secret' ? true : appState.user.defaultAnon;
+    ui.compose.isAnonymous = ui.compose.type === 'secret' ? true : Boolean(me && me.defaultAnon);
     ui.compose.mediaId = '';
     ui.compose.uploadedPhoto = null;
+    ui.compose.draftText = '';
+    ui.compose.draftTags = '';
     renderComposeForm();
     openSheet('composeSheet');
   }
@@ -1052,14 +1121,14 @@
       </div>
 
       <div class="field-card">
-        <textarea class="field-textarea" id="composeText" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}"></textarea>
+        <textarea class="field-textarea" id="composeText" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
       </div>
 
       ${extraFields}
 
       <div class="field-card">
         <label class="field-label">话题标签（空格分隔）</label>
-        <input class="field-input" id="composeTags" placeholder="校园日常 期末冲刺" />
+        <input class="field-input" id="composeTags" value="${esc(ui.compose.draftTags || '')}" placeholder="校园日常 期末冲刺" />
       </div>
 
       <div class="field-card">
@@ -1102,7 +1171,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
-            <div class="setting-sub">将以「${esc(appState.user.anonAlias)}」展示，不暴露真实院系</div>
+            <div class="setting-sub">将以「${esc((getActiveUser() && getActiveUser().anonAlias) || appState.user.anonAlias)}」展示，不暴露真实院系</div>
           </div>
           <button type="button" class="ios-switch ${ui.compose.isAnonymous ? 'on' : ''}" id="composeAnonSwitch" aria-label="匿名发布"></button>
         </div>
@@ -1188,15 +1257,21 @@
       mediaList = [D.MEDIA_MAP[ui.compose.mediaId]];
     }
 
+    const me = getActiveUser();
+    if (!me) {
+      openAuthSheet('login');
+      notifyToast('请先登录校园账号后再发布', 'blue');
+      return;
+    }
     const isAnon = ui.compose.isAnonymous;
     const newPost = {
       id: `post_${Date.now()}`,
       type: t,
-      authorId: appState.user.id,
-      author: isAnon ? appState.user.anonAlias : appState.user.name,
-      college: isAnon ? '已校内认证 · 匿名' : appState.user.college,
-      avatarBg: isAnon ? '#AF52DE' : appState.user.avatarBg,
-      avatarText: isAnon ? '匿' : appState.user.avatarText,
+      authorId: me.id,
+      author: isAnon ? me.anonAlias : me.name,
+      college: isAnon ? '已认证 · 匿名' : me.college,
+      avatarBg: isAnon ? '#AF52DE' : me.avatarBg,
+      avatarText: isAnon ? '匿' : me.avatarText,
       isAnonymous: isAnon,
       createdAt: Date.now(),
       content,
@@ -1214,7 +1289,8 @@
         const savedRow = await Cloud.createPost(newPost);
         if (savedRow && savedRow.id) newPost.id = savedRow.id;
       } catch (err) {
-        notifyToast(`云端同步失败（已存本地）：${err.message}`, 'orange');
+        notifyToast(`发布失败：${err.message}`, 'orange');
+        return;
       }
     }
 
@@ -1238,9 +1314,10 @@
     if (!post) return;
     ui.detailPostId = postId;
     ui.detailReporting = false;
+    const me = getActiveUser();
     const ownerOrReportBtn = $('#detailOwnerOrReportBtn');
     if (ownerOrReportBtn) {
-      ownerOrReportBtn.textContent = post.authorId === appState.user.id ? '删除' : '举报';
+      ownerOrReportBtn.textContent = me && post.authorId === me.id ? '删除' : '举报';
     }
     renderDetailSheet(post);
     openSheet('detailSheet');
@@ -1294,6 +1371,8 @@
 
   async function submitComment(e) {
     e.preventDefault();
+    if (!requireAuth('发表评论')) return;
+    const me = getActiveUser();
     const input = $('#commentInput');
     const text = input.value.trim();
     if (!ui.detailPostId) return;
@@ -1313,7 +1392,7 @@
 
     const newComment = {
       id: `c_${Date.now()}`,
-      author: ui.commentAnon ? appState.user.anonAlias : `${appState.user.name} · 计算机学院`,
+      author: ui.commentAnon ? me.anonAlias : `${me.name} · ${me.college}`,
       isAnonymous: ui.commentAnon,
       time: '刚刚',
       text,
@@ -1327,7 +1406,7 @@
     refreshCurrentTab();
 
     if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.addComment(post.id, newComment).catch(() => {});
+      Cloud.addComment(post.id, newComment).catch((err) => notifyToast(`评论同步失败：${err.message}`, 'orange'));
     }
     notifyToast('评论已送达', 'blue');
   }
@@ -1489,49 +1568,61 @@
     `;
   }
 
-  // ─── SHEET 5：Supabase 云端联机与校园账号 ──────────────────
-  function openCloudSheet() {
-    renderCloudSheet();
-    openSheet('cloudSheet');
+  // ─── SHEET 5：校园个人账号登录 / 注册 ──────────────────────
+  function openAuthSheet(mode = 'login') {
+    ui.authMode = mode;
+    renderAuthSheet();
+    openSheet('authSheet');
   }
 
-  function renderCloudSheet() {
-    const cfg = Cloud ? Cloud.getConfig() : { url: '', anonKey: '', enabled: false };
-    const sess = Cloud ? Cloud.getSession() : null;
-    $('#cloudSheetBody').innerHTML = `
-      <div class="field-card">
-        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;">
-          <span style="font-size:14.5px;font-weight:700">Supabase 项目接入</span>
-          <span class="cloud-status-pill ${cfg.enabled ? 'online' : 'local'}">${cfg.enabled ? '☁️ 已配置' : '本地演示'}</span>
-        </div>
-        <div style="font-size:12px;color:var(--hig-text-3);line-height:1.5;margin-bottom:10px;">
-          在 Supabase SQL Editor 执行仓库内的 <code>supabase/schema.sql</code> 后，填入 Project URL 与 Anon Key 即可全校多人实时同步发帖、评论、举报与相册图片。
-        </div>
-        <label class="field-label">Supabase Project URL</label>
-        <input class="field-input" id="cloudUrlInput" value="${esc(cfg.url)}" placeholder="https://xxxx.supabase.co" style="margin-bottom:10px" />
-        <label class="field-label">Publishable / Anon Key</label>
-        <input class="field-input" id="cloudKeyInput" value="${esc(cfg.anonKey)}" placeholder="eyJhbGciOi..." style="margin-bottom:10px" />
-        <div style="display:flex;gap:8px;margin-top:4px;">
-          <button type="button" class="cta-chip blue lg-tactile" id="saveCloudCfgBtn" style="flex:1;justify-content:center;min-height:40px">测试并启用联机</button>
-          ${cfg.enabled ? `<button type="button" class="cta-chip muted lg-tactile" id="clearCloudCfgBtn" style="min-height:40px">切回本地</button>` : ''}
+  function renderAuthSheet() {
+    const isReg = ui.authMode === 'register';
+    $('#authSheetBody').innerHTML = `
+      <div class="hub-segment-wrap" style="padding: 0 0 14px;">
+        <div class="lg-tabs hub-segment" id="authModeTabs">
+          <button type="button" class="lg-tab ${!isReg ? 'active' : ''}" data-auth-mode="login">登录账号</button>
+          <button type="button" class="lg-tab ${isReg ? 'active' : ''}" data-auth-mode="register">注册新账号</button>
         </div>
       </div>
 
       <div class="field-card">
-        <div style="font-size:14.5px;font-weight:700;margin-bottom:8px;">校园邮箱账号认证</div>
+        <label class="field-label">邮箱地址</label>
+        <input class="field-input" id="authEmailInput" type="email" placeholder="输入你的邮箱（如 you@school.edu.cn）" autocomplete="email" style="margin-bottom:10px" />
+        <label class="field-label">密码</label>
+        <input class="field-input" id="authPassInput" type="password" placeholder="至少 6 位密码" autocomplete="${isReg ? 'new-password' : 'current-password'}" style="margin-bottom:${isReg ? '10px' : '4px'}" />
         ${
-          sess && sess.user
-            ? `<div style="font-size:13px;color:var(--hig-green);margin-bottom:10px;">✓ 当前已登录：${esc(sess.user.email)}</div>
-               <button type="button" class="cta-chip muted lg-tactile" id="cloudSignOutBtn">退出校园账号</button>`
-            : `<input class="field-input" id="cloudEmailInput" type="email" placeholder="校园邮箱（如 name@school.edu.cn）" style="margin-bottom:8px" />
-               <input class="field-input" id="cloudPassInput" type="password" placeholder="密码（至少 6 位）" style="margin-bottom:10px" />
-               <div style="display:flex;gap:8px;">
-                 <button type="button" class="cta-chip blue lg-tactile" id="cloudSignInBtn" style="flex:1;justify-content:center;min-height:38px">登录</button>
-                 <button type="button" class="cta-chip muted lg-tactile" id="cloudSignUpBtn" style="flex:1;justify-content:center;min-height:38px">注册新账号</button>
-               </div>`
+          isReg
+            ? `
+          <label class="field-label">昵称</label>
+          <input class="field-input" id="authNickInput" placeholder="如：小陈 / 晚风" style="margin-bottom:10px" />
+          <label class="field-label">学院与年级</label>
+          <input class="field-input" id="authCollegeInput" placeholder="如：计算机学院 · 大二" />
+        `
+            : ''
         }
       </div>
+
+      <button type="button" class="cta-chip blue lg-tactile" id="authSubmitBtn" style="width:100%;justify-content:center;min-height:46px;font-size:15px">
+        ${isReg ? '立即注册并登录' : '登录青柚校园墙'}
+      </button>
     `;
+    LG.bindTabs($('#authSheetBody'));
+    requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
+  }
+
+  // ─── SHEET 6：编辑个人资料 ─────────────────────────────────
+  function openEditProfileSheet() {
+    const me = getActiveUser();
+    if (!me) return openAuthSheet('login');
+    $('#editProfileSheetBody').innerHTML = `
+      <div class="field-card">
+        <label class="field-label">个人昵称</label>
+        <input class="field-input" id="editNickInput" value="${esc(me.name)}" placeholder="输入昵称" style="margin-bottom:10px" />
+        <label class="field-label">学院与年级</label>
+        <input class="field-input" id="editCollegeInput" value="${esc(me.college)}" placeholder="如：电子信息学院 · 大三" />
+      </div>
+    `;
+    openSheet('editProfileSheet');
   }
 
   async function syncFromCloud(silent = false) {
@@ -1539,14 +1630,18 @@
     try {
       const cloudPosts = await Cloud.fetchPosts();
       if (cloudPosts.length > 0) {
-        appState.posts = cloudPosts;
+        const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
+        appState.posts = cloudPosts.map((cp) => {
+          const old = prevMap.get(cp.id);
+          return old ? { ...cp, liked: Boolean(old.liked), bookmarked: Boolean(old.bookmarked) } : cp;
+        });
         save();
         refreshCurrentTab();
       }
-      if (!silent) notifyToast(`云端同步成功（${cloudPosts.length} 条帖子）`, 'green');
+      if (!silent) notifyToast('校园动态已同步', 'green');
       return true;
     } catch (err) {
-      if (!silent) notifyToast(`云端连接失败：${err.message}`, 'orange');
+      if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
       return false;
     }
   }
@@ -1570,9 +1665,12 @@
 
     if (action === 'like') {
       post.liked = !post.liked;
-      post.likes += post.liked ? 1 : -1;
+      post.likes = Math.max(0, post.likes + (post.liked ? 1 : -1));
       save();
       refreshCurrentTab();
+      if (Cloud && Cloud.getConfig().enabled) {
+        Cloud.updatePostInteraction(post.id, { likes_count: post.likes }).catch(() => {});
+      }
       if (post.liked) notifyToast('已赞 · 为同学助力', 'pink');
       return;
     }
@@ -1606,11 +1704,17 @@
       post.meta.votedOptionId = optId;
       save();
       refreshCurrentTab();
+      if (Cloud && Cloud.getConfig().enabled) {
+        const cleanMeta = { ...post.meta };
+        delete cleanMeta.votedOptionId;
+        Cloud.updatePostInteraction(post.id, { meta: cleanMeta }).catch(() => {});
+      }
       notifyToast(`投票成功：${opt.label.slice(0, 12)}`, 'blue');
       return;
     }
 
     if (action === 'carpool') {
+      if (!requireAuth('申请拼车')) return;
       if (post.meta.joined) {
         post.meta.joined = false;
         post.meta.takenSeats = Math.max(1, post.meta.takenSeats - 1);
@@ -1618,7 +1722,6 @@
       } else if (post.meta.takenSeats < post.meta.totalSeats) {
         post.meta.joined = true;
         post.meta.takenSeats += 1;
-        // 自动在私信中建立联系会话，方便核对车牌与集合点
         openOrCreateChat(
           post.author,
           post.college,
@@ -1632,6 +1735,11 @@
       }
       save();
       refreshCurrentTab();
+      if (Cloud && Cloud.getConfig().enabled) {
+        const cleanMeta = { ...post.meta };
+        delete cleanMeta.joined;
+        Cloud.updatePostInteraction(post.id, { meta: cleanMeta }).catch(() => {});
+      }
       return;
     }
 
@@ -1639,6 +1747,9 @@
       post.meta.sold = !post.meta.sold;
       save();
       refreshCurrentTab();
+      if (Cloud && Cloud.getConfig().enabled) {
+        Cloud.updatePostInteraction(post.id, { meta: post.meta }).catch(() => {});
+      }
       notifyToast(post.meta.sold ? '已标记为「已出」' : '已重新上架该闲置', 'green');
       return;
     }
@@ -1647,11 +1758,15 @@
       post.meta.resolved = !post.meta.resolved;
       save();
       refreshCurrentTab();
+      if (Cloud && Cloud.getConfig().enabled) {
+        Cloud.updatePostInteraction(post.id, { meta: post.meta }).catch(() => {});
+      }
       notifyToast(post.meta.resolved ? '已标记为「已找回」' : '已重新开启招领状态', 'green');
       return;
     }
 
     if (action === 'inquire') {
+      if (!requireAuth('发起私信')) return;
       openOrCreateChat(
         post.author,
         post.college,
@@ -1664,6 +1779,7 @@
     }
 
     if (action === 'claim') {
+      if (!requireAuth('联系认领')) return;
       openOrCreateChat(
         post.author,
         post.college,
@@ -1687,6 +1803,9 @@
     if (action === 'delete') {
       appState.posts = appState.posts.filter((p) => p.id !== postId);
       save();
+      if (Cloud && Cloud.getConfig().enabled) {
+        Cloud.deletePost(postId).catch(() => {});
+      }
       if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) closeAllSheets();
       refreshCurrentTab();
       notifyToast('已删除该条发布', 'orange');
@@ -1840,12 +1959,47 @@
       if (!ui.detailPostId) return;
       const p = appState.posts.find((x) => x.id === ui.detailPostId);
       if (!p) return;
-      if (p.authorId === appState.user.id) {
+      const me = getActiveUser();
+      if (me && p.authorId === me.id) {
         handleAction('delete', p.id);
       } else {
         ui.detailReporting = !ui.detailReporting;
         renderDetailSheet(p);
       }
+    });
+
+    $('#saveProfileBtn')?.addEventListener('click', async () => {
+      const me = getActiveUser();
+      if (!me) return;
+      const nickname = ($('#editNickInput')?.value || '').trim();
+      const college = ($('#editCollegeInput')?.value || '').trim();
+      if (!nickname) {
+        notifyToast('昵称不能为空', 'orange');
+        return;
+      }
+      try {
+        await Cloud.upsertProfile({
+          id: me.id,
+          email: me.email,
+          nickname,
+          college: college || '本校同学',
+          avatar_bg: me.avatarBg,
+          anon_alias: me.anonAlias,
+        });
+        closeAllSheets();
+        renderProfile();
+        notifyToast('个人资料已保存', 'green');
+      } catch (err) {
+        notifyToast(`保存失败：${err.message}`, 'orange');
+      }
+    });
+
+    document.addEventListener('fullscreenchange', () => {
+      if (!document.fullscreenElement) {
+        document.body.classList.remove('is-web-fullscreen');
+      }
+      updateFullscreenIcons();
+      requestAnimationFrame(() => LG.syncTabs());
     });
 
     $('#quickReplyBar').addEventListener('click', (e) => {
@@ -1888,6 +2042,10 @@
     $('#lightbox').addEventListener('click', () => $('#lightbox').classList.remove('open'));
 
     phoneScreen.addEventListener('click', (e) => {
+      if (e.target.closest('[data-toggle-fullscreen]')) {
+        toggleFullscreen();
+        return;
+      }
       if (e.target.closest('[data-open-search]')) {
         openSearchSheet();
         return;
@@ -1949,6 +2107,9 @@
 
       const cType = e.target.closest('[data-compose-type]');
       if (cType) {
+        // 切换帖子类型时保留用户已输入的正文和标签草稿
+        ui.compose.draftText = ($('#composeText') && $('#composeText').value) || '';
+        ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
         ui.compose.type = cType.dataset.composeType;
         if (ui.compose.type === 'secret') ui.compose.isAnonymous = true;
         renderComposeForm();
@@ -1986,69 +2147,98 @@
       }
 
       if (e.target.closest('#refreshAliasBtn')) {
-        appState.user.anonAlias = D.pickAnonAlias();
+        const me = getActiveUser();
+        const nextAlias = D.pickAnonAlias();
+        appState.user.anonAlias = nextAlias;
         save();
-        renderProfile();
-        notifyToast(`已换新花名：${appState.user.anonAlias}`, 'purple');
+        if (me && Cloud) {
+          Cloud.upsertProfile({
+            id: me.id,
+            email: me.email,
+            nickname: me.name,
+            college: me.college,
+            avatar_bg: me.avatarBg,
+            anon_alias: nextAlias,
+          })
+            .then(() => renderProfile())
+            .catch(() => renderProfile());
+        } else {
+          renderProfile();
+        }
+        notifyToast(`已换新花名：${nextAlias}`, 'purple');
         return;
       }
 
-      if (e.target.closest('#openCloudSheetRow')) {
-        openCloudSheet();
+      if (e.target.closest('#openLoginBtn')) {
+        openAuthSheet('login');
+        return;
+      }
+      if (e.target.closest('#openRegisterBtn')) {
+        openAuthSheet('register');
+        return;
+      }
+      if (e.target.closest('#openEditProfileBtn')) {
+        openEditProfileSheet();
         return;
       }
 
-      if (e.target.closest('#saveCloudCfgBtn')) {
-        const url = ($('#cloudUrlInput')?.value || '').trim();
-        const key = ($('#cloudKeyInput')?.value || '').trim();
-        if (!url || !key) {
-          notifyToast('请填写完整的 Supabase URL 和 Key', 'orange');
+      const authTab = e.target.closest('[data-auth-mode]');
+      if (authTab) {
+        ui.authMode = authTab.dataset.authMode;
+        renderAuthSheet();
+        return;
+      }
+
+      if (e.target.closest('#authSubmitBtn')) {
+        const email = ($('#authEmailInput')?.value || '').trim();
+        const password = ($('#authPassInput')?.value || '').trim();
+        if (!email || !email.includes('@')) {
+          notifyToast('请输入有效的邮箱地址', 'orange');
           return;
         }
-        Cloud.saveConfig({ supabaseUrl: url, supabaseAnonKey: key });
-        Cloud.testConnection()
-          .then(() => {
-            renderCloudSheet();
-            renderProfile();
-            syncFromCloud(false);
-          })
-          .catch((err) => notifyToast(`连接检测失败：${err.message}`, 'orange'));
-        return;
-      }
-
-      if (e.target.closest('#clearCloudCfgBtn')) {
-        Cloud.saveConfig({ supabaseUrl: '', supabaseAnonKey: '' });
-        Cloud.signOut();
-        renderCloudSheet();
-        renderProfile();
-        notifyToast('已切回本地演示模式', 'blue');
-        return;
-      }
-
-      if (e.target.closest('#cloudSignInBtn') || e.target.closest('#cloudSignUpBtn')) {
-        const isSignUp = Boolean(e.target.closest('#cloudSignUpBtn'));
-        const email = ($('#cloudEmailInput')?.value || '').trim();
-        const pass = ($('#cloudPassInput')?.value || '').trim();
-        if (!email || pass.length < 6) {
-          notifyToast('请输入有效邮箱及至少 6 位密码', 'orange');
+        if (password.length < 6) {
+          notifyToast('密码长度至少需要 6 位', 'orange');
           return;
         }
-        const fn = isSignUp ? Cloud.signUp : Cloud.signIn;
-        fn(email, pass)
+        const btn = $('#authSubmitBtn');
+        btn.disabled = true;
+        btn.textContent = ui.authMode === 'register' ? '正在注册...' : '正在登录...';
+
+        const task =
+          ui.authMode === 'register'
+            ? Cloud.signUp({
+                email,
+                password,
+                nickname: ($('#authNickInput')?.value || '').trim() || email.split('@')[0],
+                college: ($('#authCollegeInput')?.value || '').trim() || '本校同学',
+                anonAlias: D.pickAnonAlias(),
+              })
+            : Cloud.signIn(email, password);
+
+        task
           .then(() => {
-            renderCloudSheet();
-            renderProfile();
-            notifyToast(isSignUp ? '注册成功（请留意邮箱验证）' : '校园账号登录成功', 'green');
+            closeAllSheets();
+            refreshCurrentTab();
+            const meNow = getActiveUser();
+            notifyToast(
+              ui.authMode === 'register'
+                ? `注册成功，欢迎 ${meNow ? meNow.name : ''}`
+                : `欢迎回来，${meNow ? meNow.name : ''}`,
+              'green'
+            );
           })
-          .catch((err) => notifyToast(err.message, 'orange'));
+          .catch((err) => {
+            btn.disabled = false;
+            btn.textContent = ui.authMode === 'register' ? '立即注册并登录' : '登录青柚校园墙';
+            notifyToast(err.message || '账号验证失败', 'orange');
+          });
         return;
       }
 
-      if (e.target.closest('#cloudSignOutBtn')) {
+      if (e.target.closest('#signOutRow')) {
         Cloud.signOut();
-        renderCloudSheet();
-        renderProfile();
-        notifyToast('已退出校园账号', 'blue');
+        refreshCurrentTab();
+        notifyToast('已退出登录', 'blue');
         return;
       }
 

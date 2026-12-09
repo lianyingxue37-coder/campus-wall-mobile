@@ -48,13 +48,52 @@ body.app-standalone {
 }
 
 body.in-showcase,
-body.is-native-app {
+body.is-native-app,
+body.is-web-fullscreen {
   background: var(--hig-canvas);
 }
 body.in-showcase .app-shell,
-body.is-native-app .app-shell {
+body.is-native-app .app-shell,
+body.is-web-fullscreen .app-shell {
   max-width: none;
   box-shadow: none;
+}
+body.in-showcase .fullscreen-btn,
+body.is-native-app .fullscreen-btn {
+  display: none !important;
+}
+body.is-web-fullscreen .tab-view {
+  max-width: 720px;
+  margin: 0 auto;
+}
+body.is-web-fullscreen .floating-topbar,
+body.is-web-fullscreen .bottom-dock-wrap {
+  max-width: 680px;
+  margin: 0 auto;
+}
+body.is-web-fullscreen .ios-sheet {
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.guest-card {
+  background: var(--hig-card);
+  border-radius: 22px;
+  padding: 22px 18px;
+  border: 0.5px solid var(--hig-border);
+  text-align: center;
+}
+.guest-card h2 {
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin-bottom: 6px;
+}
+.guest-card p {
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--hig-text-3);
+  margin-bottom: 16px;
 }
 
 @media (max-width: 540px) {

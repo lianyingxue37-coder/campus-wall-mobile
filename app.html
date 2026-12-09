@@ -34,6 +34,9 @@
           <span class="topbar-campus">青柚大学 · 本部</span>
         </div>
         <div class="topbar-actions">
+          <button type="button" class="icon-orb-btn lg-tactile fullscreen-btn" data-toggle-fullscreen aria-label="全屏模式" title="全屏模式">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+          </button>
           <button type="button" class="icon-orb-btn lg-tactile" data-open-search aria-label="搜索">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           </button>
@@ -62,6 +65,9 @@
               <h1 class="large-title">校园墙</h1>
             </div>
             <div class="header-icon-row">
+              <button type="button" class="icon-orb-btn lg-tactile fullscreen-btn" data-toggle-fullscreen aria-label="全屏模式" title="全屏模式">
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+              </button>
               <button type="button" class="icon-orb-btn lg-tactile" data-open-search aria-label="搜索全校内容">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
               </button>
@@ -261,17 +267,30 @@
       <div class="sheet-body" id="searchSheetBody"></div>
     </aside>
 
-    <!-- ========== SHEET 5：Supabase 云端联机与校园账号 ========== -->
-    <aside class="ios-sheet" id="cloudSheet" aria-label="云端联机设置">
+    <!-- ========== SHEET 5：校园个人账号登录 / 注册 ========== -->
+    <aside class="ios-sheet" id="authSheet" aria-label="登录或注册校园账号">
       <div class="sheet-header">
-        <div class="sheet-grabber-zone" data-sheet-drag="cloudSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-grabber-zone" data-sheet-drag="authSheet"><div class="sheet-grabber"></div></div>
         <div class="sheet-title-bar">
-          <button type="button" class="sheet-text-btn cancel" data-close-sheet>关闭</button>
-          <span class="sheet-title">Supabase 实时联机</span>
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>取消</button>
+          <span class="sheet-title">校园账号</span>
           <span style="width:44px"></span>
         </div>
       </div>
-      <div class="sheet-body" id="cloudSheetBody"></div>
+      <div class="sheet-body" id="authSheetBody"></div>
+    </aside>
+
+    <!-- ========== SHEET 6：编辑个人资料 ========== -->
+    <aside class="ios-sheet" id="editProfileSheet" aria-label="编辑个人资料">
+      <div class="sheet-header">
+        <div class="sheet-grabber-zone" data-sheet-drag="editProfileSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>取消</button>
+          <span class="sheet-title">编辑资料</span>
+          <button type="button" class="sheet-text-btn" id="saveProfileBtn">保存</button>
+        </div>
+      </div>
+      <div class="sheet-body" id="editProfileSheetBody"></div>
     </aside>
 
     <!-- 图片灯箱（平滑缩放展开） -->
