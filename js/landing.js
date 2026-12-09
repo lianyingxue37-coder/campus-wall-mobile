@@ -211,6 +211,7 @@
   $('#appUrlText').textContent = appUrl;
   $('#copyLinkBtn').addEventListener('click', () => copy(siteUrl, '已复制网址，发到 iPhone 用 Safari 打开'));
   $('#copyAppUrlBtn').addEventListener('click', () => copy(appUrl, '已复制应用网址'));
+  $('#copyDevPhoneBtn')?.addEventListener('click', () => copy('18530993088', '已复制开发者联系方式：18530993088'));
 
   // ─── 读取最新 Release 版本号 ───────────────────────────────
   fetch('https://api.github.com/repos/lianyingxue37-coder/campus-wall-mobile/releases/latest')
@@ -242,7 +243,10 @@
     },
     { threshold: 0.45 }
   );
-  ['demo', 'features', 'download'].forEach((id) => navIo.observe(document.getElementById(id)));
+  ['demo', 'features', 'download', 'contact'].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el) navIo.observe(el);
+  });
 
   // 演示机状态栏时钟
   function tick() {

@@ -722,6 +722,17 @@
           : ''
       }
 
+      <div class="settings-group-title">联系开发者与反馈</div>
+      <div class="settings-group">
+        <div class="setting-row" style="cursor: pointer" id="copyDevContactRow">
+          <div>
+            <div class="setting-label tabular-nums">开发者联系方式：18530993088</div>
+            <div class="setting-sub">点击复制号码，欢迎合作交流或反馈问题</div>
+          </div>
+          <a href="tel:18530993088" class="cta-chip blue lg-tactile" style="text-decoration:none;min-height:30px;padding:0 12px" data-stop-prop>拨打</a>
+        </div>
+      </div>
+
       <div class="settings-group-title">我的校园墙足迹</div>
       <div class="lg-tabs hub-segment" id="profileTabs">
         <button type="button" class="lg-tab ${ui.profileTab === 'mine' ? 'active' : ''}" data-ptab="mine">发布 (${myPosts.length})</button>
@@ -2060,6 +2071,13 @@
         save();
         renderProfile();
         notifyToast(appState.user.defaultAnon ? '已开启默认匿名发帖' : '已切换默认实名发帖', 'purple');
+        return;
+      }
+      if (e.target.closest('#copyDevContactRow') && !e.target.closest('[data-stop-prop]')) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText('18530993088').catch(() => {});
+        }
+        notifyToast('已复制开发者联系方式：18530993088', 'blue');
         return;
       }
       if (e.target.closest('#iosPwaGuideRow')) {
