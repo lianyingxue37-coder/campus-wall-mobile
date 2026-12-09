@@ -478,11 +478,11 @@
     ctx.lineTo(cardX + cardW - 48, cardY + 216);
     ctx.stroke();
 
-    // 联系方式：电话（微信同号）+ QQ 并排清晰展示
+    // 联系方式：电话（微信同号）+ 官方 QQ 群 并排清晰展示
     ctx.fillStyle = '#6c6c70';
     ctx.font = '600 24px -apple-system, "PingFang SC", sans-serif';
     ctx.fillText('开发者电话（微信同号，可搜号添加）', cardX + 48, cardY + 266);
-    ctx.fillText('开发者 QQ 联系', cardX + 540, cardY + 266);
+    ctx.fillText('官方 QQ 交流群', cardX + 540, cardY + 266);
 
     ctx.fillStyle = '#1c1c1e';
     ctx.font = '800 38px -apple-system, "SF Pro Display", sans-serif';

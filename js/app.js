@@ -827,8 +827,8 @@
         </div>
         <div class="setting-row" style="cursor: pointer" id="copyDevQqRow">
           <div>
-            <div class="setting-label tabular-nums">开发者 QQ：1139631444</div>
-            <div class="setting-sub">点击一键复制 QQ 号</div>
+            <div class="setting-label tabular-nums">官方 QQ 群：1139631444</div>
+            <div class="setting-sub">点击一键复制群号，欢迎加入青柚官方交流群</div>
           </div>
           <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">复制 ›</span>
         </div>
@@ -2439,7 +2439,7 @@
         if (navigator.clipboard && navigator.clipboard.writeText) {
           navigator.clipboard.writeText('1139631444').catch(() => {});
         }
-        notifyToast('已复制开发者 QQ：1139631444', 'blue');
+        notifyToast('已复制官方 QQ 群号：1139631444', 'blue');
         return;
       }
       if (e.target.closest('#iosPwaGuideRow')) {
