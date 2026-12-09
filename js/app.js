@@ -816,8 +816,8 @@
       <div class="settings-group">
         <div class="setting-row" style="cursor: pointer" id="copyDevContactRow">
           <div>
-            <div class="setting-label tabular-nums">开发者电话：18530993088</div>
-            <div class="setting-sub">点击复制电话，欢迎合作交流或反馈问题</div>
+            <div class="setting-label tabular-nums">开发者电话：18530993088 <span style="font-size:11px;font-weight:600;padding:2px 7px;border-radius:999px;background:var(--hig-green-soft);color:var(--hig-green);margin-left:4px;">微信同号</span></div>
+            <div class="setting-sub">点击复制号码，可直接搜手机号加微信或拨打</div>
           </div>
           <a href="tel:18530993088" class="cta-chip blue lg-tactile" style="text-decoration:none;min-height:30px;padding:0 12px" data-stop-prop>拨打</a>
         </div>

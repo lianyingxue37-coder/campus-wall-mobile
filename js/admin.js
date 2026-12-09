@@ -478,16 +478,22 @@
     ctx.lineTo(cardX + cardW - 48, cardY + 216);
     ctx.stroke();
 
-    // 联系方式：电话 + QQ 并排清晰展示
+    // 联系方式：电话（微信同号）+ QQ 并排清晰展示
     ctx.fillStyle = '#6c6c70';
     ctx.font = '600 24px -apple-system, "PingFang SC", sans-serif';
-    ctx.fillText('开发者电话 / 合作定制', cardX + 48, cardY + 266);
-    ctx.fillText('开发者 QQ 联系', cardX + 510, cardY + 266);
+    ctx.fillText('开发者电话（微信同号，可搜号添加）', cardX + 48, cardY + 266);
+    ctx.fillText('开发者 QQ 联系', cardX + 540, cardY + 266);
 
     ctx.fillStyle = '#1c1c1e';
-    ctx.font = '800 40px -apple-system, "SF Pro Display", sans-serif';
+    ctx.font = '800 38px -apple-system, "SF Pro Display", sans-serif';
     ctx.fillText(phone, cardX + 48, cardY + 324);
-    ctx.fillText(qq, cardX + 510, cardY + 324);
+    ctx.fillStyle = '#248a3d';
+    ctx.font = '700 22px -apple-system, "PingFang SC", sans-serif';
+    ctx.fillText('微信同号', cardX + 332, cardY + 321);
+
+    ctx.fillStyle = '#1c1c1e';
+    ctx.font = '800 38px -apple-system, "SF Pro Display", sans-serif';
+    ctx.fillText(qq, cardX + 540, cardY + 324);
   }
 
   function roundRectPath(ctx, x, y, w, h, r) {
