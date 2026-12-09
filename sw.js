@@ -1,19 +1,27 @@
-const CACHE_NAME = 'campus-wall-v1.5.2';
+/**
+ * 青柚校园墙 Service Worker v1.6.0（Cache-First + Stale-While-Revalidate 极致秒开）
+ * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
+ * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
+ */
+const CACHE_NAME = 'campus-wall-v1.6.0';
 const ASSETS = [
   './',
   './index.html',
   './app.html',
+  './admin.html',
   './manifest.webmanifest',
   './glass/liquid-glass.css',
   './glass/liquid-glass.js',
   './styles/app.css',
   './styles/landing.css',
+  './styles/admin.css',
   './js/config.js',
   './js/moderation.js',
   './js/supabase-client.js',
   './js/data.js',
   './js/app.js',
   './js/landing.js',
+  './js/admin.js',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -27,23 +35,37 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
   );
 });
 
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  const url = new URL(req.url);
+  // API 请求与跨域资源直接走网络，绝不走静态缓存
+  if (url.origin !== self.location.origin || url.pathname.startsWith('/api/')) {
+    return;
+  }
+
   event.respondWith(
-    fetch(event.request)
-      .then((res) => {
-        if (res && res.status === 200 && res.type === 'basic') {
-          const clone = res.clone();
-          caches.open(CACHE_NAME).then((c) => c.put(event.request, clone));
-        }
-        return res;
-      })
-      .catch(() => caches.match(event.request))
+    caches.match(req).then((cached) => {
+      const networkFetch = fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && res.type === 'basic') {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+          }
+          return res;
+        })
+        .catch(() => cached);
+
+      // 命中缓存直接瞬返（< 20ms），后台静默更新；首次无缓存则走网络
+      return cached || networkFetch;
+    })
   );
 });

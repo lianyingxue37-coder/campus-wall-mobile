@@ -11,9 +11,13 @@
 
   function getConfig() {
     const cfg = global.CAMPUS_BACKEND_CONFIG || {};
-    const url = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
+    const directUrl = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
     const anonKey = (cfg.supabaseAnonKey || '').trim();
-    return { url, anonKey, enabled: Boolean(url && anonKey) };
+    // 部署在 Cloudflare Pages 时自动启用同源 /api/sb 边缘加速代理（免 CORS 预检 + 骨干网提速）
+    const host = (global.location && global.location.hostname) || '';
+    const useEdgeProxy = Boolean(cfg.edgeProxy !== false && /\.pages\.dev$/i.test(host));
+    const url = useEdgeProxy ? `${global.location.origin}/api/sb` : directUrl;
+    return { url, directUrl, anonKey, useEdgeProxy, enabled: Boolean(directUrl && anonKey) };
   }
 
   function getSession() {
@@ -178,14 +182,17 @@
       if (userId) {
         const colors = ['#007AFF', '#34C759', '#5856D6', '#FF9500', '#FF2D55', '#AF52DE'];
         const avatarBg = colors[Math.floor(Math.random() * colors.length)];
-        await upsertProfile({
+        const profilePayload = {
           id: userId,
           email: norm.displayAccount,
           nickname: nickname || defaultNick,
           college: college || '本校同学',
           avatar_bg: avatarBg,
           anon_alias: anonAlias || '三教晚风 #409',
-        });
+        };
+        // 先本地落盘秒开，后台静默写入资料表（注册从 2 次串行往返降为 1 次）
+        setCachedProfile(profilePayload);
+        upsertProfile(profilePayload).catch(() => {});
       }
     }
     return data;
@@ -202,19 +209,18 @@
       setSession(data);
       const userId = data.user && data.user.id;
       if (userId) {
-        let p = await fetchProfile(userId).catch(() => null);
-        if (!p) {
-          const meta = (data.user && data.user.user_metadata) || {};
-          const fallbackNick = norm.channel === 'phone' ? `同学${norm.displayAccount.slice(-4)}` : norm.displayAccount.split('@')[0];
-          p = await upsertProfile({
-            id: userId,
-            email: norm.displayAccount,
-            nickname: meta.nickname || fallbackNick,
-            college: meta.college || '本校同学',
-            avatar_bg: '#007AFF',
-            anon_alias: global.CampusData ? global.CampusData.pickAnonAlias() : '三教晚风 #409',
-          }).catch(() => null);
-        }
+        const meta = (data.user && data.user.user_metadata) || {};
+        const fallbackNick = norm.channel === 'phone' ? `同学${norm.displayAccount.slice(-4)}` : norm.displayAccount.split('@')[0];
+        setCachedProfile({
+          id: userId,
+          email: norm.displayAccount,
+          nickname: meta.nickname || fallbackNick,
+          college: meta.college || '本校同学',
+          avatar_bg: '#007AFF',
+          anon_alias: global.CampusData ? global.CampusData.pickAnonAlias() : '三教晚风 #409',
+        });
+        // 后台静默同步最新完整资料，登录零额外阻塞
+        fetchProfile(userId).catch(() => {});
       }
     }
     return data;
@@ -273,7 +279,7 @@
       body: blob,
     });
     if (!res.ok) throw new Error('云端图片上传失败');
-    return `${cfg.url}/storage/v1/object/public/campus-media/${filename}`;
+    return `${cfg.directUrl}/storage/v1/object/public/campus-media/${filename}`;
   }
 
   async function createPost(post) {

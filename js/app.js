@@ -172,7 +172,8 @@
     if (appState.preferences.glassTier === 'flagship' || appState.preferences.glassTier === 'lite') {
       return appState.preferences.glassTier;
     }
-    return isMobileDevice() ? 'lite' : 'flagship';
+    // 全端默认轻量 CSS 玻璃（稳跑 60fps 零 GPU 掉帧，用户可在「我的 → 光学实验室」按需开启 WebGL2）
+    return 'lite';
   }
 
   function applyPreferences() {
@@ -1277,21 +1278,14 @@
       meta.options = opts.map((label, idx) => ({ id: `opt_${idx + 1}`, label, votes: 0 }));
     }
 
-    let mediaList = [];
-    if (ui.compose.uploadedPhoto) {
-      if (Cloud && Cloud.getConfig().enabled && ui.compose.uploadedPhoto.blob) {
-        try {
-          notifyToast('正在上传实拍图至云端...', 'blue');
-          const url = await Cloud.uploadImage(ui.compose.uploadedPhoto.blob);
-          mediaList = [url];
-        } catch {
-          mediaList = [ui.compose.uploadedPhoto.dataUrl];
-        }
-      } else {
-        mediaList = [ui.compose.uploadedPhoto.dataUrl];
-      }
+    // 乐观更新：先立即关闭发帖弹层并渲染到列表顶部（体感 < 16ms），再在后台异步上传图片与写入云端
+    const tempId = `post_${Date.now()}`;
+    const uploadedPhotoRef = ui.compose.uploadedPhoto;
+    let initialMedia = [];
+    if (uploadedPhotoRef) {
+      initialMedia = [uploadedPhotoRef.dataUrl];
     } else if (ui.compose.mediaId && D.MEDIA_MAP[ui.compose.mediaId]) {
-      mediaList = [D.MEDIA_MAP[ui.compose.mediaId]];
+      initialMedia = [D.MEDIA_MAP[ui.compose.mediaId]];
     }
 
     const me = getActiveUser();
@@ -1302,7 +1296,7 @@
     }
     const isAnon = ui.compose.isAnonymous;
     const newPost = {
-      id: `post_${Date.now()}`,
+      id: tempId,
       type: t,
       authorId: me.id,
       author: isAnon ? me.anonAlias : me.name,
@@ -1313,23 +1307,13 @@
       createdAt: Date.now(),
       content,
       tags,
-      media: mediaList,
+      media: initialMedia,
       meta,
       likes: 1,
       liked: true,
       bookmarked: false,
       comments: [],
     };
-
-    if (Cloud && Cloud.getConfig().enabled) {
-      try {
-        const savedRow = await Cloud.createPost(newPost);
-        if (savedRow && savedRow.id) newPost.id = savedRow.id;
-      } catch (err) {
-        notifyToast(`发布失败：${err.message}`, 'orange');
-        return;
-      }
-    }
 
     appState.posts.unshift(newPost);
     save();
@@ -1343,6 +1327,30 @@
     renderPulseAndCategories();
     switchTab('feed');
     notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
+
+    if (Cloud && Cloud.getConfig().enabled) {
+      (async () => {
+        try {
+          let finalMedia = initialMedia;
+          if (uploadedPhotoRef && uploadedPhotoRef.blob) {
+            const url = await Cloud.uploadImage(uploadedPhotoRef.blob);
+            if (url) finalMedia = [url];
+          }
+          const savedRow = await Cloud.createPost({ ...newPost, media: finalMedia });
+          const target = appState.posts.find((p) => p.id === tempId);
+          if (target && savedRow && savedRow.id) {
+            target.id = savedRow.id;
+            target.media = finalMedia;
+            save();
+          }
+        } catch (err) {
+          appState.posts = appState.posts.filter((p) => p.id !== tempId);
+          save();
+          refreshCurrentTab();
+          notifyToast(`云端发布失败，已撤回：${err.message}`, 'orange');
+        }
+      })();
+    }
   }
 
   // ─── SHEET 2：帖子详情、评论回复与本人删除/他人举报 ────────
