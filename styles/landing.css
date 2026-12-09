@@ -291,6 +291,7 @@ body.demo-paused .chapter-item.active .chapter-progress { animation-play-state: 
   z-index: 5;
   pointer-events: none;
   color: var(--hig-text-1);
+  background: linear-gradient(180deg, var(--hig-canvas) 62%, transparent 100%);
 }
 .device-status-icons { display: flex; align-items: center; gap: 5px; }
 .device-island {
@@ -337,6 +338,7 @@ body.demo-paused .chapter-item.active .chapter-progress { animation-play-state: 
   max-width: 1100px;
   margin: 0 auto;
   padding: 100px 28px;
+  scroll-margin-top: 76px;
 }
 .section-head { text-align: center; margin-bottom: 48px; }
 .section-head h2 {

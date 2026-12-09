@@ -175,6 +175,7 @@
 
     scrollViewport.scrollTop = 0;
     floatingTopbar.classList.remove('visible');
+    LG.notifyScroll(0);
 
     if (tabName === 'feed') renderFeed();
     if (tabName === 'hub') renderHub();
