@@ -2,7 +2,7 @@
   "name": "青柚校园墙 · CampusWall",
   "short_name": "青柚校园墙",
   "description": "Apple HIG × Liquid Glass 移动端多功能校园墙（表白、树洞、失物招领、闲置集市、拼车搭子、校园投票、校内私信）",
-  "start_url": "./index.html",
+  "start_url": "./app.html",
   "scope": "./",
   "display": "standalone",
   "orientation": "portrait",

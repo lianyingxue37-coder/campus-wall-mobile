@@ -318,12 +318,14 @@ body.theme-dark .lg-tab-indicator {
   transform-origin: center top;
   will-change: transform;
 }
-.phone-screen.sheet-open .lg-depth-stage {
-  transform: scale(0.942) translateY(8px);
+.phone-screen.sheet-open .lg-depth-stage,
+.app-shell.sheet-open .lg-depth-stage {
+  transform: scale(0.946) translateY(6px);
   border-radius: 24px;
   filter: brightness(0.92);
 }
-body.theme-dark .phone-screen.sheet-open .lg-depth-stage {
+body.theme-dark .phone-screen.sheet-open .lg-depth-stage,
+body.theme-dark .app-shell.sheet-open .lg-depth-stage {
   filter: brightness(0.76);
 }
 

@@ -7,7 +7,7 @@ const outDir = path.join(ROOT, 'profiles');
 const outPath = path.join(outDir, 'CampusWall-iOS-WebClip.mobileconfig');
 
 const iconBase64 = fs.readFileSync(iconPath).toString('base64');
-const targetUrl = 'https://lianyingxue37-coder.github.io/campus-wall-mobile/';
+const targetUrl = 'https://lianyingxue37-coder.github.io/campus-wall-mobile/app.html';
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

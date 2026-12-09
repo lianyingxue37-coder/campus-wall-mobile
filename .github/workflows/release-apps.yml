@@ -42,10 +42,10 @@ jobs:
             echo "name=${{ inputs.tag || 'v1.0.1' }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install dependencies & prepare web bundle
+      - name: Install dependencies & prepare native web bundle
         run: |
           npm install
-          npm run build:www
+          npm run build:www:native
 
       - name: Generate Capacitor Android project & sync version
         run: |
@@ -159,10 +159,10 @@ jobs:
             echo "name=${{ inputs.tag || 'v1.0.1' }}" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Install dependencies & prepare web bundle
+      - name: Install dependencies & prepare native web bundle
         run: |
           npm install
-          npm run build:www
+          npm run build:www:native
 
       - name: Generate Capacitor iOS project (SPM)
         run: |

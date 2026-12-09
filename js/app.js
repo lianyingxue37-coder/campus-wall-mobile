@@ -1,6 +1,9 @@
 /**
- * 青柚校园墙（CampusWall Mobile）主交互控制器
- * Apple HIG × Liquid Glass 全功能闭环实现
+ * 青柚校园墙（CampusWall Mobile）主交互控制器 v1.2
+ * - 彻底剥离应用内伪装灵动岛，改用原生悬浮 Liquid Glass 轻提示 Toast
+ * - 合理性全面升级：本人帖子状态管理（已出/已找回/删除）、评论回复与点赞、
+ *   私信快捷回复、集市上下文定向发布、下拉刷新、撤销举报、匿名花名一键刷新
+ * - 支持官网演示舞台（?showcase=1）通过 postMessage 驱动自动化交互动画
  */
 (function () {
   'use strict';
@@ -10,10 +13,16 @@
   const Mod = window.CampusModeration;
   const Cloud = window.CampusCloud;
 
+  const urlParams = new URLSearchParams(window.location.search);
+  const IN_SHOWCASE = urlParams.get('showcase') === '1' || window.self !== window.top;
+  const IS_CAPACITOR = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+  const IS_STANDALONE =
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+    window.navigator.standalone === true;
+
   let appState = D.loadState();
   if (!Array.isArray(appState.reportedIds)) appState.reportedIds = [];
 
-  // 当前界面瞬时 UI 状态
   const ui = {
     activeTab: 'feed',
     feedCategory: 'all',
@@ -32,23 +41,21 @@
       type: 'confess',
       isAnonymous: false,
       mediaId: '',
-      uploadedPhoto: null, // { dataUrl, blob, sizeKB }
-      lostKind: 'lost',
-      carpoolKind: '拼车出行',
-      pollOptions: ['', '', ''],
+      uploadedPhoto: null,
     },
   };
 
-  // DOM 缓存
   const $ = (sel, root = document) => root.querySelector(sel);
   const phoneScreen = $('#phoneScreen');
   const scrollViewport = $('#scrollViewport');
   const floatingTopbar = $('#floatingTopbar');
   const topbarTitle = $('#topbarTitle');
   const sheetBackdrop = $('#sheetBackdrop');
-  const dynamicIsland = $('#dynamicIsland');
-  const islandDot = $('#islandDot');
-  const islandText = $('#islandText');
+  const appToast = $('#appToast');
+  const toastDot = $('#toastDot');
+  const toastText = $('#toastText');
+  const ptrIndicator = $('#ptrIndicator');
+  const ptrLabel = $('#ptrLabel');
 
   const TYPE_LABELS = {
     confess: '表白墙',
@@ -73,9 +80,9 @@
     D.saveState(appState);
   }
 
-  // ─── 交互式灵动岛通知（Dynamic Island Feedback） ────────────
-  let islandTimer = 0;
-  function notifyIsland(text, tone = 'green') {
+  // ─── 应用内原生悬浮液态轻提示（Toast，非灵动岛） ───────────
+  let toastTimer = 0;
+  function notifyToast(text, tone = 'green') {
     const colorMap = {
       green: '#30D158',
       blue: '#0A84FF',
@@ -83,70 +90,55 @@
       orange: '#FF9F0A',
       purple: '#BF5AF2',
     };
-    islandDot.style.background = colorMap[tone] || colorMap.green;
-    islandText.textContent = text;
-    dynamicIsland.classList.add('expanded');
-    phoneScreen.classList.add('island-expanded');
-    clearTimeout(islandTimer);
-    islandTimer = setTimeout(() => {
-      dynamicIsland.classList.remove('expanded');
-      phoneScreen.classList.remove('island-expanded');
-    }, 2400);
+    toastDot.style.background = colorMap[tone] || colorMap.green;
+    toastText.textContent = text;
+    appToast.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => {
+      appToast.classList.remove('show');
+    }, 2300);
   }
 
   function isMobileDevice() {
     const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-    const isCap = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-    return Boolean(coarse || isCap || window.innerWidth <= 540);
+    return Boolean(coarse || IS_CAPACITOR || (!IN_SHOWCASE && window.innerWidth <= 540));
   }
 
   function resolveGlassTier() {
     if (appState.preferences.glassTier === 'flagship' || appState.preferences.glassTier === 'lite') {
       return appState.preferences.glassTier;
     }
-    // 移动端默认 CSS 轻量档，规避 iOS 回弹滚动错位与低端 WebView 掉帧；桌面预览默认 WebGL2 旗舰档
     return isMobileDevice() ? 'lite' : 'flagship';
   }
 
-  // ─── 主题、光学档位与预览机壳同步 ──────────────────────────
   function applyPreferences() {
-    const { theme, frameMode } = appState.preferences;
-    const targetTier = resolveGlassTier();
+    const { theme } = appState.preferences;
     document.body.classList.toggle('theme-dark', theme === 'dark');
-    document.body.classList.toggle('mode-fluid', frameMode === 'fluid');
     const metaTheme = $('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
 
-    const actualTier = LG.setTier(targetTier);
-    const studioThemeBtn = $('#studioThemeBtn');
-    const studioTierBtn = $('#studioTierBtn');
-    const studioFrameBtn = $('#studioFrameBtn');
+    LG.setTier(resolveGlassTier());
 
     const moonIcon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
     const sunIcon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
     document.querySelectorAll('[data-toggle-theme]').forEach((btn) => {
       btn.innerHTML = theme === 'dark' ? sunIcon : moonIcon;
     });
-
-    if (studioThemeBtn) {
-      studioThemeBtn.textContent = theme === 'dark' ? '☀️ 浅色' : '🌙 深色';
-    }
-    if (studioTierBtn) {
-      studioTierBtn.classList.toggle('active', actualTier === 'flagship');
-      studioTierBtn.textContent = actualTier === 'flagship' ? '✨ WebGL2 折射' : '🪶 轻量档';
-    }
-    if (studioFrameBtn) {
-      studioFrameBtn.textContent = frameMode === 'fluid' ? '📱 恢复 iPhone 机壳' : '📱 切换全屏流';
-    }
     requestAnimationFrame(() => LG.syncTabs());
   }
 
-  function toggleTheme() {
-    appState.preferences.theme = appState.preferences.theme === 'dark' ? 'light' : 'dark';
+  function setTheme(nextTheme, silent = false) {
+    appState.preferences.theme = nextTheme === 'dark' ? 'dark' : 'light';
     save();
     applyPreferences();
     if (ui.activeTab === 'profile') renderProfile();
-    notifyIsland(appState.preferences.theme === 'dark' ? '已切换深空暗黑材质' : '已切换霜白浅色材质', 'blue');
+    if (!silent) {
+      notifyToast(appState.preferences.theme === 'dark' ? '已切换深空暗黑外观' : '已切换霜白浅色外观', 'blue');
+    }
+  }
+
+  function toggleTheme() {
+    setTheme(appState.preferences.theme === 'dark' ? 'light' : 'dark');
   }
 
   function toggleGlassTier() {
@@ -155,20 +147,10 @@
     save();
     applyPreferences();
     if (ui.activeTab === 'profile') renderProfile();
-    notifyIsland(
-      appState.preferences.glassTier === 'flagship' ? 'WebGL2 光学真折射已开启' : '已切换低功耗轻量档',
+    notifyToast(
+      appState.preferences.glassTier === 'flagship' ? 'WebGL2 光学折射已开启' : '已切换低功耗轻量档',
       'purple'
     );
-  }
-
-  // ─── 顶部折叠导航岛 & 实时时钟 ─────────────────────────────
-  function updateClock() {
-    const el = $('#iosClock');
-    if (!el) return;
-    const d = new Date();
-    const hh = String(d.getHours()).padStart(2, '0');
-    const mm = String(d.getMinutes()).padStart(2, '0');
-    el.textContent = `${hh}:${mm}`;
   }
 
   function onViewportScroll() {
@@ -216,8 +198,7 @@
 
   // ─── 渲染：校园实时速报 + 液态分类频道 ─────────────────────
   function renderPulseAndCategories() {
-    const pulseEl = $('#pulseStrip');
-    pulseEl.innerHTML = D.CAMPUS_PULSE.map(
+    $('#pulseStrip').innerHTML = D.CAMPUS_PULSE.map(
       (p) => `
       <button type="button" class="pulse-card lg-tactile" data-pulse-post="${p.actionPostId || ''}" data-pulse-cat="${p.actionCat || ''}">
         <span class="pulse-tag ${p.tone}">${esc(p.tag)}</span>
@@ -238,9 +219,11 @@
     requestAnimationFrame(() => LG.syncTabGroup(catEl));
   }
 
-  // ─── 渲染：单条多功能结构化帖子卡片 ────────────────────────
+  // ─── 渲染：结构化业务模块（区分本人/他人权限合理性） ────────
   function renderStructuredModule(post) {
     const m = post.meta || {};
+    const isMine = post.authorId === appState.user.id;
+
     if (post.type === 'confess') {
       return `
         <div class="structured-box confess-box">
@@ -264,6 +247,10 @@
     if (post.type === 'lost') {
       const isFound = m.lostKind === 'found';
       const label = m.resolved ? '已找回' : isFound ? '拾到招领' : '急寻失物';
+      const ctaText = isMine
+        ? m.resolved ? '重新开启' : '标记已找回'
+        : m.resolved ? '已完结' : isFound ? '联系认领' : '提供线索';
+      const ctaAction = isMine ? 'toggle-resolved' : m.resolved ? 'detail' : 'claim';
       return `
         <div class="structured-box">
           <div class="lost-row">
@@ -275,8 +262,8 @@
               <div class="lost-meta-line">📍 ${esc(m.location || '校内')}</div>
             </div>
             <button type="button" class="cta-chip ${m.resolved ? 'muted' : 'orange'} lg-tactile"
-              data-action="${m.resolved ? 'detail' : 'claim'}" data-id="${post.id}">
-              ${m.resolved ? '已完结' : isFound ? '联系认领' : '提供线索'}
+              data-action="${ctaAction}" data-id="${post.id}">
+              ${ctaText}
             </button>
           </div>
         </div>
@@ -284,6 +271,10 @@
     }
 
     if (post.type === 'market') {
+      const ctaText = isMine
+        ? m.sold ? '重新上架' : '标记已出'
+        : m.sold ? '已出' : '想要 · 私聊';
+      const ctaAction = isMine ? 'toggle-sold' : 'inquire';
       return `
         <div class="structured-box">
           <div class="market-row">
@@ -295,8 +286,8 @@
               <div class="market-meta">${esc(m.condition || '成色良好')} · ${esc(m.campus || '校内面交')}</div>
             </div>
             <button type="button" class="cta-chip ${m.sold ? 'muted' : 'green'} lg-tactile"
-              data-action="inquire" data-id="${post.id}" ${m.sold ? 'disabled' : ''}>
-              ${m.sold ? '已出' : '想要 · 私聊'}
+              data-action="${ctaAction}" data-id="${post.id}" ${!isMine && m.sold ? 'disabled' : ''}>
+              ${ctaText}
             </button>
           </div>
         </div>
@@ -311,6 +302,9 @@
       for (let i = 0; i < total; i++) {
         dots += `<span class="seat-dot ${i < taken ? 'taken' : ''}"></span>`;
       }
+      const ctaLabel = isMine
+        ? full ? '已满员' : '我的行程 · 招募中'
+        : m.joined ? '已上车 · 退出' : full ? '已满员' : '申请上车';
       return `
         <div class="structured-box">
           <div class="carpool-route">
@@ -324,9 +318,9 @@
               <span>${esc(m.cost || 'AA')}</span>
               <span class="seat-dots">${dots} ${taken}/${total}</span>
             </div>
-            <button type="button" class="cta-chip ${m.joined ? 'muted' : 'indigo'} lg-tactile"
-              data-action="carpool" data-id="${post.id}" ${full ? 'disabled' : ''}>
-              ${m.joined ? '已上车 · 退出' : full ? '已满员' : '申请上车'}
+            <button type="button" class="cta-chip ${isMine || m.joined ? 'muted' : 'indigo'} lg-tactile"
+              data-action="${isMine ? 'detail' : 'carpool'}" data-id="${post.id}" ${!isMine && full ? 'disabled' : ''}>
+              ${ctaLabel}
             </button>
           </div>
         </div>
@@ -378,6 +372,7 @@
         : '';
 
     const canDelete = options.allowDelete && post.authorId === appState.user.id;
+    const canUnreport = Boolean(options.allowUnreport);
 
     return `
       <article class="post-card" data-post-id="${post.id}">
@@ -417,7 +412,9 @@
           </button>
 
           ${
-            canDelete
+            canUnreport
+              ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-blue)" data-action="unreport" data-id="${post.id}">恢复显示</button>`
+              : canDelete
               ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-red)" data-action="delete" data-id="${post.id}">删除</button>`
               : `<button type="button" class="action-btn lg-tactile" data-action="share" data-id="${post.id}">
                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>
@@ -456,9 +453,23 @@
 
   // ─── 渲染：集市与校园服务（Hub） ───────────────────────────
   function renderHub() {
+    const reportedSet = new Set(appState.reportedIds || []);
+    const visible = appState.posts.filter((p) => !reportedSet.has(p.id));
+    const marketCount = visible.filter((p) => p.type === 'market' && !(p.meta && p.meta.sold)).length;
+    const lostCount = visible.filter((p) => p.type === 'lost' && !(p.meta && p.meta.resolved)).length;
+    const carCount = visible.filter((p) => p.type === 'carpool' && (p.meta.takenSeats || 0) < (p.meta.totalSeats || 4)).length;
+
+    const kicker = $('#hubSummaryKicker');
+    if (kicker) {
+      kicker.textContent = `在售 ${marketCount} 件 · 待认领 ${lostCount} 件 · 可拼行程 ${carCount} 趟`;
+    }
+    const quickBtn = $('#hubQuickPostBtn');
+    if (quickBtn) {
+      quickBtn.textContent = ui.hubTab === 'market' ? '+ 出闲置' : ui.hubTab === 'lost' ? '+ 发失物' : '+ 约拼车';
+    }
+
     const filterEl = $('#hubFilterChips');
     const contentEl = $('#hubContent');
-
     const chipSets = {
       market: ['全部', '数码', '教材', '代步', '日用'],
       lost: ['全部', '寻物启事', '拾到招领', '食堂', '教学楼'],
@@ -476,12 +487,12 @@
       .join('');
 
     if (ui.hubTab === 'market') {
-      let items = appState.posts.filter((p) => p.type === 'market');
+      let items = visible.filter((p) => p.type === 'market');
       if (ui.hubFilter !== '全部') {
         items = items.filter((p) => (p.meta && p.meta.category) === ui.hubFilter);
       }
       if (!items.length) {
-        contentEl.innerHTML = `<div style="padding: 0 14px"><div class="empty-box">暂无该分类闲置物品，点击「+」发布你的校内闲置吧。</div></div>`;
+        contentEl.innerHTML = `<div style="padding: 0 14px"><div class="empty-box">暂无该分类闲置物品，点击右上角「+ 出闲置」发布吧。</div></div>`;
         return;
       }
       contentEl.innerHTML = `
@@ -491,11 +502,11 @@
               const m = p.meta || {};
               const img = (p.media && p.media[0]) || D.MEDIA_MAP.ipad;
               return `
-                <article class="market-tile lg-tactile" data-action="detail" data-id="${p.id}">
+                <article class="market-tile lg-tactile ${m.sold ? 'sold' : ''}" data-action="detail" data-id="${p.id}">
                   <img class="market-tile-img" src="${esc(img)}" alt="闲置实拍" />
                   <div class="market-tile-body">
                     <div class="market-tile-title">${esc(p.content)}</div>
-                    <div class="market-tile-price tabular-nums">¥${Number(m.price || 0).toLocaleString()}</div>
+                    <div class="market-tile-price tabular-nums">${m.sold ? '已售出' : `¥${Number(m.price || 0).toLocaleString()}`}</div>
                     <div class="market-tile-meta">
                       <span>${esc(m.condition || '9成新')}</span>
                       <span>${esc(p.author)}</span>
@@ -511,7 +522,7 @@
     }
 
     if (ui.hubTab === 'lost') {
-      let items = appState.posts.filter((p) => p.type === 'lost');
+      let items = visible.filter((p) => p.type === 'lost');
       if (ui.hubFilter === '寻物启事') items = items.filter((p) => p.meta.lostKind === 'lost');
       else if (ui.hubFilter === '拾到招领') items = items.filter((p) => p.meta.lostKind === 'found');
       else if (ui.hubFilter !== '全部') items = items.filter((p) => p.meta.area === ui.hubFilter);
@@ -523,7 +534,7 @@
     }
 
     if (ui.hubTab === 'carpool') {
-      let items = appState.posts.filter((p) => p.type === 'carpool');
+      let items = visible.filter((p) => p.type === 'carpool');
       if (ui.hubFilter === '仅看有座') {
         items = items.filter((p) => (p.meta.takenSeats || 0) < (p.meta.totalSeats || 4));
       } else if (ui.hubFilter !== '全部') {
@@ -531,7 +542,7 @@
       }
       contentEl.innerHTML = items.length
         ? `<div class="feed-list">${items.map((p) => renderPostCard(p)).join('')}</div>`
-        : `<div style="padding: 0 14px"><div class="empty-box">暂无匹配的拼车或搭子行程，点击「+」发起一趟吧！</div></div>`;
+        : `<div style="padding: 0 14px"><div class="empty-box">暂无匹配的拼车或搭子行程，点击「+ 约拼车」发起一趟吧！</div></div>`;
     }
   }
 
@@ -578,15 +589,27 @@
     }
   }
 
-  // ─── 渲染：我的 & Apple HIG 偏好设置 ───────────────────────
+  // ─── 渲染：我的 & Apple 设置分组 ───────────────────────────
   function renderProfile() {
     const u = appState.user;
+    const reportedSet = new Set(appState.reportedIds || []);
     const myPosts = appState.posts.filter((p) => p.authorId === u.id);
-    const savedPosts = appState.posts.filter((p) => p.bookmarked);
-    const likedPosts = appState.posts.filter((p) => p.liked);
+    const savedPosts = appState.posts.filter((p) => p.bookmarked && !reportedSet.has(p.id));
+    const likedPosts = appState.posts.filter((p) => p.liked && !reportedSet.has(p.id));
+    const reportedPosts = appState.posts.filter((p) => reportedSet.has(p.id));
     const totalLikesReceived = myPosts.reduce((s, p) => s + p.likes, 0) + 86;
 
-    const currentList = ui.profileTab === 'mine' ? myPosts : ui.profileTab === 'saved' ? savedPosts : likedPosts;
+    const currentList =
+      ui.profileTab === 'mine'
+        ? myPosts
+        : ui.profileTab === 'saved'
+        ? savedPosts
+        : ui.profileTab === 'liked'
+        ? likedPosts
+        : reportedPosts;
+
+    // 原生 APK/IPA 与演示 iframe 内自动隐藏网页下载入口，符合真实 App 合理性
+    const showInstallGroup = !IS_CAPACITOR && !IN_SHOWCASE;
 
     $('#profileWrap').innerHTML = `
       <div class="profile-card">
@@ -598,7 +621,10 @@
               <span class="verified-chip">✓ 校园卡已认证</span>
             </div>
             <div class="profile-college">${esc(u.college)}</div>
-            <div class="profile-college" style="font-size: 12px; color: var(--hig-purple);">当前匿名花名：${esc(u.anonAlias)}</div>
+            <button type="button" class="alias-refresh-btn lg-tactile" id="refreshAliasBtn">
+              <span>匿名花名：${esc(u.anonAlias)}</span>
+              <span>↻</span>
+            </button>
           </div>
         </div>
         <div class="profile-stats tabular-nums">
@@ -621,7 +647,7 @@
       <div class="settings-group">
         <div class="setting-row" style="cursor: pointer" id="openCloudSheetRow">
           <div>
-            <div class="setting-label" style="display:flex;align-items:center;gap:8px;">
+            <div class="setting-label" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <span>多人实时联机后端</span>
               <span class="cloud-status-pill ${Cloud && Cloud.getConfig().enabled ? 'online' : 'local'}">
                 ${Cloud && Cloud.getConfig().enabled ? '☁️ 已连接 Supabase' : '本地演示模式'}
@@ -639,68 +665,88 @@
         </div>
       </div>
 
-      <div class="settings-group-title">视觉与 Liquid Glass 光学引擎</div>
+      <div class="settings-group-title">外观与光学偏好</div>
       <div class="settings-group">
         <div class="setting-row">
           <div>
             <div class="setting-label">深空暗黑外观</div>
-            <div class="setting-sub">Apple HIG 纸感白 / 深空黑双物理材质</div>
+            <div class="setting-sub">纸感白 / 深空黑双物理材质</div>
           </div>
           <button type="button" class="ios-switch ${appState.preferences.theme === 'dark' ? 'on' : ''}" id="prefThemeSwitch" aria-label="切换深色模式"></button>
         </div>
         <div class="setting-row">
           <div>
             <div class="setting-label">WebGL2 真折射（光学实验室）</div>
-            <div class="setting-sub">移动端默认轻量 CSS 保障丝滑，可在此按需开启 WebGL2</div>
+            <div class="setting-sub">移动端默认轻量 CSS 保障丝滑，可按需开启</div>
           </div>
           <button type="button" class="ios-switch ${resolveGlassTier() === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
         </div>
         <div class="setting-row">
           <div>
             <div class="setting-label">发帖默认启用匿名马甲</div>
-            <div class="setting-sub">自动使用「${esc(u.anonAlias)}」保护个人隐私</div>
+            <div class="setting-sub">自动以「${esc(u.anonAlias)}」发帖保护隐私</div>
           </div>
           <button type="button" class="ios-switch ${u.defaultAnon ? 'on' : ''}" id="prefAnonSwitch" aria-label="默认匿名开关"></button>
         </div>
         <div class="setting-row" style="cursor: pointer" id="prefResetRow">
           <div>
-            <div class="setting-label" style="color: var(--hig-red)">重置校园墙演示数据</div>
-            <div class="setting-sub">恢复默认帖子、投票、拼车与私信记录</div>
+            <div class="setting-label" style="color: var(--hig-red)">重置本地演示数据</div>
+            <div class="setting-sub">恢复默认校园帖子、投票、拼车与私信</div>
           </div>
           <span style="font-size: 13px; color: var(--hig-text-3)">恢复 ›</span>
         </div>
       </div>
 
-      <div class="settings-group-title">安装到手机（推荐 PWA / 安卓 APK）</div>
-      <div class="settings-group">
-        <div class="setting-row" style="cursor: pointer" id="iosPwaGuideRow">
-          <div>
-            <div class="setting-label">iPhone 添加到主屏幕（推荐）</div>
-            <div class="setting-sub">Safari 底部「分享」→「添加到主屏幕」，免签名无警告、全屏安全区适配</div>
+      ${
+        showInstallGroup
+          ? `
+        <div class="settings-group-title">官网与多端安装</div>
+        <div class="settings-group">
+          <div class="setting-row" style="cursor: pointer" id="iosPwaGuideRow">
+            <div>
+              <div class="setting-label">iPhone 添加到主屏幕（推荐）</div>
+              <div class="setting-sub">Safari 底部「分享」→「添加到主屏幕」，免签名永久全屏</div>
+            </div>
+            <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">指引 ›</span>
           </div>
-          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">指引 ›</span>
+          <a class="setting-row" style="text-decoration:none" href="./index.html">
+            <div>
+              <div class="setting-label">返回官网下载中心（APK / 演示）</div>
+              <div class="setting-sub">查看安卓安装包下载与交互演示</div>
+            </div>
+            <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">前往 ›</span>
+          </a>
         </div>
-        <a class="setting-row" style="text-decoration:none" href="https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest" target="_blank" rel="noopener">
-          <div>
-            <div class="setting-label">下载安卓 APK / 原生安装包</div>
-            <div class="setting-sub">前往 GitHub Releases 获取最新构建产物</div>
-          </div>
-          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">前往 ›</span>
-        </a>
-      </div>
+      `
+          : ''
+      }
 
       <div class="settings-group-title">我的校园墙足迹</div>
       <div class="lg-tabs hub-segment" id="profileTabs">
-        <button type="button" class="lg-tab ${ui.profileTab === 'mine' ? 'active' : ''}" data-ptab="mine">我的发布 (${myPosts.length})</button>
+        <button type="button" class="lg-tab ${ui.profileTab === 'mine' ? 'active' : ''}" data-ptab="mine">发布 (${myPosts.length})</button>
         <button type="button" class="lg-tab ${ui.profileTab === 'saved' ? 'active' : ''}" data-ptab="saved">收藏 (${savedPosts.length})</button>
         <button type="button" class="lg-tab ${ui.profileTab === 'liked' ? 'active' : ''}" data-ptab="liked">赞过 (${likedPosts.length})</button>
+        <button type="button" class="lg-tab ${ui.profileTab === 'reported' ? 'active' : ''}" data-ptab="reported">屏蔽 (${reportedPosts.length})</button>
       </div>
 
       <div style="display: flex; flex-direction: column; gap: 10px;">
         ${
           currentList.length
-            ? currentList.map((p) => renderPostCard(p, { allowDelete: ui.profileTab === 'mine' })).join('')
-            : `<div class="empty-box">${ui.profileTab === 'mine' ? '还没有发布过内容，点右下角蓝色水滴球发一条吧！' : '这里暂时空空如也。'}</div>`
+            ? currentList
+                .map((p) =>
+                  renderPostCard(p, {
+                    allowDelete: ui.profileTab === 'mine',
+                    allowUnreport: ui.profileTab === 'reported',
+                  })
+                )
+                .join('')
+            : `<div class="empty-box">${
+                ui.profileTab === 'mine'
+                  ? '还没有发布过内容，点右下角「+」发一条吧！'
+                  : ui.profileTab === 'reported'
+                  ? '暂无已屏蔽或举报的帖子。'
+                  : '这里暂时空空如也。'
+              }</div>`
         }
       </div>
     `;
@@ -709,7 +755,7 @@
     requestAnimationFrame(() => LG.syncTabGroup($('#profileTabs')));
   }
 
-  // ─── Sheet 统一管理（含背景景深缩放 + 下拉关闭手势） ────────
+  // ─── Sheet 统一管理（景深微缩 + 下拉关闭手势） ──────────────
   function openSheet(sheetId) {
     closeAllSheets(false);
     const el = $(`#${sheetId}`);
@@ -770,6 +816,63 @@
     });
   }
 
+  // ─── 下拉刷新手势（Pull-to-Refresh） ───────────────────────
+  function bindPullToRefresh() {
+    let startY = 0;
+    let pulling = false;
+    let pullDist = 0;
+
+    scrollViewport.addEventListener(
+      'touchstart',
+      (e) => {
+        if (scrollViewport.scrollTop <= 0 && e.touches.length === 1) {
+          startY = e.touches[0].clientY;
+          pulling = true;
+          pullDist = 0;
+        }
+      },
+      { passive: true }
+    );
+
+    scrollViewport.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!pulling || scrollViewport.scrollTop > 0) return;
+        const dy = e.touches[0].clientY - startY;
+        if (dy > 14) {
+          pullDist = Math.min(72, dy * 0.48);
+          scrollViewport.style.transform = `translateY(${pullDist}px)`;
+          ptrIndicator.classList.add('active');
+          ptrLabel.textContent = pullDist > 52 ? '松手立即刷新' : '下拉刷新校园动态';
+        }
+      },
+      { passive: true }
+    );
+
+    const endPull = () => {
+      if (!pulling) return;
+      pulling = false;
+      scrollViewport.style.transform = '';
+      if (pullDist > 52) {
+        ptrLabel.textContent = '正在刷新...';
+        setTimeout(async () => {
+          if (Cloud && Cloud.getConfig().enabled) {
+            await syncFromCloud(true);
+          }
+          refreshCurrentTab();
+          ptrIndicator.classList.remove('active');
+          notifyToast('校园动态已更新', 'blue');
+        }, 480);
+      } else {
+        ptrIndicator.classList.remove('active');
+      }
+      pullDist = 0;
+    };
+
+    scrollViewport.addEventListener('touchend', endPull, { passive: true });
+    scrollViewport.addEventListener('touchcancel', endPull, { passive: true });
+  }
+
   // ─── SHEET 1：多功能动态表单发帖中心 ───────────────────────
   function openComposeSheet(presetType) {
     ui.compose.type = presetType || 'confess';
@@ -798,11 +901,11 @@
         <div class="field-card field-grid">
           <div>
             <label class="field-label">表白对象 / 特征</label>
-            <input class="field-input" id="f_target" placeholder="如：三教穿白卫衣同学" />
+            <input class="field-input" id="f_target" placeholder="三教白卫衣同学" />
           </div>
           <div>
             <label class="field-label">心动氛围</label>
-            <input class="field-input" id="f_mood" value="心跳加速" placeholder="如：求捞人" />
+            <input class="field-input" id="f_mood" value="心跳加速" />
           </div>
         </div>
       `;
@@ -810,7 +913,7 @@
       extraFields = `
         <div class="field-card">
           <label class="field-label">此刻心情标签</label>
-          <input class="field-input" id="f_mood" value="深夜倾诉" placeholder="如：需要抱抱 / 期末解压" />
+          <input class="field-input" id="f_mood" value="深夜倾诉" placeholder="需要抱抱 / 期末解压" />
         </div>
       `;
     } else if (t === 'lost') {
@@ -882,20 +985,20 @@
           <div class="field-grid" style="margin-bottom: 10px;">
             <div>
               <label class="field-label">出发地 / 地点</label>
-              <input class="field-input" id="f_from" placeholder="如：学校南门" />
+              <input class="field-input" id="f_from" placeholder="学校南门" />
             </div>
             <div>
               <label class="field-label">目的地 / 场地</label>
-              <input class="field-input" id="f_to" placeholder="如：高铁站 / 体育馆" />
+              <input class="field-input" id="f_to" placeholder="高铁站 / 体育馆" />
             </div>
           </div>
           <div class="field-grid">
             <div>
               <label class="field-label">出发时间</label>
-              <input class="field-input" id="f_time" placeholder="如：周六 09:00" />
+              <input class="field-input" id="f_time" placeholder="周六 09:00" />
             </div>
             <div>
-              <label class="field-label">预计人数 & 费用</label>
+              <label class="field-label">费用说明</label>
               <input class="field-input" id="f_cost" value="AA ¥20/人" />
             </div>
           </div>
@@ -944,7 +1047,7 @@
 
       <div class="field-card">
         <label class="field-label">话题标签（空格分隔）</label>
-        <input class="field-input" id="composeTags" placeholder="如：校园日常 期末冲刺" />
+        <input class="field-input" id="composeTags" placeholder="校园日常 期末冲刺" />
       </div>
 
       <div class="field-card">
@@ -999,20 +1102,18 @@
     const content = ($('#composeText') && $('#composeText').value || '').trim();
     const modCheck = Mod ? Mod.checkContent(content) : { ok: Boolean(content), reason: '请先输入要发布的内容' };
     if (!modCheck.ok) {
-      notifyIsland(modCheck.reason, 'orange');
+      notifyToast(modCheck.reason, 'orange');
       return;
     }
     const rate = Mod ? Mod.checkRateLimit('post', 4000) : { ok: true };
     if (!rate.ok) {
-      notifyIsland(rate.reason, 'orange');
+      notifyToast(rate.reason, 'orange');
       return;
     }
 
     const t = ui.compose.type;
     const rawTags = ($('#composeTags') && $('#composeTags').value || '').trim();
-    const tags = rawTags
-      ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4)
-      : [TYPE_LABELS[t]];
+    const tags = rawTags ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4) : [TYPE_LABELS[t]];
 
     const meta = {};
     if (t === 'confess') {
@@ -1050,7 +1151,7 @@
         .map((v) => (v || '').trim())
         .filter(Boolean);
       if (opts.length < 2) {
-        notifyIsland('投票至少需要填写 2 个选项', 'orange');
+        notifyToast('投票至少需要填写 2 个选项', 'orange');
         return;
       }
       meta.endsIn = '剩 3 天';
@@ -1062,7 +1163,7 @@
     if (ui.compose.uploadedPhoto) {
       if (Cloud && Cloud.getConfig().enabled && ui.compose.uploadedPhoto.blob) {
         try {
-          notifyIsland('正在上传实拍图至云端...', 'blue');
+          notifyToast('正在上传实拍图至云端...', 'blue');
           const url = await Cloud.uploadImage(ui.compose.uploadedPhoto.blob);
           mediaList = [url];
         } catch {
@@ -1101,7 +1202,7 @@
         const savedRow = await Cloud.createPost(newPost);
         if (savedRow && savedRow.id) newPost.id = savedRow.id;
       } catch (err) {
-        notifyIsland(`云端同步失败（已存本地）：${err.message}`, 'orange');
+        notifyToast(`云端同步失败（已存本地）：${err.message}`, 'orange');
       }
     }
 
@@ -1116,15 +1217,19 @@
     });
     renderPulseAndCategories();
     switchTab('feed');
-    notifyIsland(`已发布到「${TYPE_LABELS[t]}」`, 'green');
+    notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
   }
 
-  // ─── SHEET 2：帖子详情与实时评论 ───────────────────────────
+  // ─── SHEET 2：帖子详情、评论回复与本人删除/他人举报 ────────
   function openDetailSheet(postId) {
     const post = appState.posts.find((p) => p.id === postId);
     if (!post) return;
     ui.detailPostId = postId;
     ui.detailReporting = false;
+    const ownerOrReportBtn = $('#detailOwnerOrReportBtn');
+    if (ownerOrReportBtn) {
+      ownerOrReportBtn.textContent = post.authorId === appState.user.id ? '删除' : '举报';
+    }
     renderDetailSheet(post);
     openSheet('detailSheet');
   }
@@ -1153,6 +1258,12 @@
               <span class="comment-time">${esc(c.time)}</span>
             </div>
             <div class="comment-text">${esc(c.text)}</div>
+            <div class="comment-foot">
+              <button type="button" class="comment-mini-btn ${c.liked ? 'liked' : ''}" data-like-comment="${c.id}">
+                ♥ <span class="tabular-nums">${c.likes || 0}</span>
+              </button>
+              <button type="button" class="comment-mini-btn" data-reply-comment="${esc(c.author)}">回复</button>
+            </div>
           </div>
         `
           )
@@ -1176,12 +1287,12 @@
     if (!ui.detailPostId) return;
     const modCheck = Mod ? Mod.checkContent(text) : { ok: Boolean(text), reason: '请输入评论内容' };
     if (!modCheck.ok) {
-      notifyIsland(modCheck.reason, 'orange');
+      notifyToast(modCheck.reason, 'orange');
       return;
     }
     const rate = Mod ? Mod.checkRateLimit('comment', 2500) : { ok: true };
     if (!rate.ok) {
-      notifyIsland(rate.reason, 'orange');
+      notifyToast(rate.reason, 'orange');
       return;
     }
 
@@ -1195,6 +1306,7 @@
       time: '刚刚',
       text,
       likes: 0,
+      liked: false,
     };
     post.comments.push(newComment);
     input.value = '';
@@ -1205,7 +1317,164 @@
     if (Cloud && Cloud.getConfig().enabled) {
       Cloud.addComment(post.id, newComment).catch(() => {});
     }
-    notifyIsland('评论已送达', 'blue');
+    notifyToast('评论已送达', 'blue');
+  }
+
+  // ─── SHEET 3：校内私信实时聊天 ─────────────────────────────
+  function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBadge, starterMsg, openNow = true) {
+    let chat = appState.chats.find((c) => c.peerName === peerName);
+    if (!chat) {
+      chat = {
+        id: `chat_${Date.now()}`,
+        peerName,
+        peerCollege: peerCollege || '本校同学',
+        avatarBg: avatarBg || '#007AFF',
+        avatarText: avatarText || peerName.slice(0, 1),
+        unread: 0,
+        contextBadge,
+        messages: [],
+      };
+      appState.chats.unshift(chat);
+    } else if (contextBadge) {
+      chat.contextBadge = contextBadge;
+    }
+    if (starterMsg) {
+      const now = new Date();
+      const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+      chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text: starterMsg, time: t });
+    }
+    save();
+    if (openNow) openChatSheet(chat.id);
+    return chat;
+  }
+
+  function openChatSheet(chatId) {
+    const chat = appState.chats.find((c) => c.id === chatId);
+    if (!chat) return;
+    ui.activeChatId = chatId;
+    chat.unread = 0;
+    save();
+    updateUnreadBadge();
+    if (ui.activeTab === 'messages') renderMessages();
+
+    $('#chatSheetTitle').textContent = chat.peerName;
+    renderChatMessages(chat);
+    openSheet('chatSheet');
+  }
+
+  function renderChatMessages(chat) {
+    const body = $('#chatSheetBody');
+    body.innerHTML = `
+      <div class="chat-context-banner">${esc(chat.contextBadge)}</div>
+      <div class="chat-thread">
+        ${chat.messages
+          .map(
+            (m) => `
+          <div class="bubble-row ${m.from}">
+            <div class="bubble">${esc(m.text)}</div>
+            <span class="bubble-time tabular-nums">${esc(m.time)}</span>
+          </div>
+        `
+          )
+          .join('')}
+      </div>
+    `;
+    body.scrollTop = body.scrollHeight;
+  }
+
+  function sendChatText(text) {
+    if (!text || !ui.activeChatId) return;
+    const chat = appState.chats.find((c) => c.id === ui.activeChatId);
+    if (!chat) return;
+
+    const now = new Date();
+    const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: t });
+    save();
+    renderChatMessages(chat);
+
+    setTimeout(() => {
+      const replies = [
+        '收到啦！我下课后在图书馆门口或者二食堂那边都方便碰面～',
+        '好的没问题，待会儿我把细节发你确认一下！',
+        '太好了，谢谢同学！晚上七点左右可以吗？',
+      ];
+      chat.messages.push({
+        id: `m_${Date.now()}_r`,
+        from: 'peer',
+        text: replies[Math.floor(Math.random() * replies.length)],
+        time: t,
+      });
+      if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) {
+        renderChatMessages(chat);
+      } else {
+        chat.unread = (chat.unread || 0) + 1;
+        updateUnreadBadge();
+        notifyToast(`${chat.peerName} 发来新私信`, 'blue');
+      }
+      save();
+      if (ui.activeTab === 'messages') renderMessages();
+    }, 850);
+  }
+
+  function submitChatMessage(e) {
+    e.preventDefault();
+    const input = $('#chatInput');
+    const text = input.value.trim();
+    if (!text) return;
+    input.value = '';
+    sendChatText(text);
+  }
+
+  // ─── SHEET 4：全校实时搜索 ─────────────────────────────────
+  function openSearchSheet() {
+    renderSearchSheet();
+    openSheet('searchSheet');
+    setTimeout(() => $('#searchInput')?.focus(), 180);
+  }
+
+  function renderSearchSheet() {
+    const q = ui.searchQuery.trim().toLowerCase();
+    const reportedSet = new Set(appState.reportedIds || []);
+    const matches = q
+      ? appState.posts.filter((p) => {
+          if (reportedSet.has(p.id)) return false;
+          const blob = [
+            p.content,
+            p.author,
+            p.college,
+            ...(p.tags || []),
+            p.meta?.itemName,
+            p.meta?.location,
+            p.meta?.from,
+            p.meta?.to,
+            p.meta?.target,
+          ]
+            .filter(Boolean)
+            .join(' ')
+            .toLowerCase();
+          return blob.includes(q);
+        })
+      : [];
+
+    $('#searchSheetBody').innerHTML = `
+      <div class="search-input-wrap">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hig-text-3)" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+        <input type="search" id="searchInput" value="${esc(ui.searchQuery)}" placeholder="搜索表白、失物、iPad、拼车、食堂..." autocomplete="off" />
+      </div>
+
+      ${
+        !q
+          ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">校园大家都在搜</div>
+             <div class="hot-grid">
+               ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
+             </div>`
+          : matches.length
+          ? `<div style="font-size:12px;color:var(--hig-text-3);margin-bottom:10px;">找到 ${matches.length} 条相关校园内容</div>
+             <div style="display:flex;flex-direction:column;gap:10px;">${matches.map((p) => renderPostCard(p)).join('')}</div>`
+          : `<div class="empty-box">未找到包含「${esc(ui.searchQuery)}」的内容，换个关键词试试吧。</div>`
+      }
+    `;
   }
 
   // ─── SHEET 5：Supabase 云端联机与校园账号 ──────────────────
@@ -1215,7 +1484,7 @@
   }
 
   function renderCloudSheet() {
-    const cfg = Cloud ? Cloud.getConfig() : { url: '', anonKey: '', requireEduEmail: false, enabled: false };
+    const cfg = Cloud ? Cloud.getConfig() : { url: '', anonKey: '', enabled: false };
     const sess = Cloud ? Cloud.getSession() : null;
     $('#cloudSheetBody').innerHTML = `
       <div class="field-card">
@@ -1262,162 +1531,12 @@
         save();
         refreshCurrentTab();
       }
-      if (!silent) notifyIsland(`云端同步成功（${cloudPosts.length} 条帖子）`, 'green');
+      if (!silent) notifyToast(`云端同步成功（${cloudPosts.length} 条帖子）`, 'green');
       return true;
     } catch (err) {
-      if (!silent) notifyIsland(`云端连接失败：${err.message}`, 'orange');
+      if (!silent) notifyToast(`云端连接失败：${err.message}`, 'orange');
       return false;
     }
-  }
-
-  // ─── SHEET 3：校内私信实时聊天 ─────────────────────────────
-  function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBadge, starterMsg) {
-    let chat = appState.chats.find((c) => c.peerName === peerName);
-    if (!chat) {
-      chat = {
-        id: `chat_${Date.now()}`,
-        peerName,
-        peerCollege: peerCollege || '本校同学',
-        avatarBg: avatarBg || '#007AFF',
-        avatarText: avatarText || peerName.slice(0, 1),
-        unread: 0,
-        contextBadge,
-        messages: [],
-      };
-      appState.chats.unshift(chat);
-    } else if (contextBadge) {
-      chat.contextBadge = contextBadge;
-    }
-    if (starterMsg) {
-      const now = new Date();
-      const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-      chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text: starterMsg, time: t });
-    }
-    save();
-    openChatSheet(chat.id);
-  }
-
-  function openChatSheet(chatId) {
-    const chat = appState.chats.find((c) => c.id === chatId);
-    if (!chat) return;
-    ui.activeChatId = chatId;
-    chat.unread = 0;
-    save();
-    updateUnreadBadge();
-    if (ui.activeTab === 'messages') renderMessages();
-
-    $('#chatSheetTitle').textContent = chat.peerName;
-    renderChatMessages(chat);
-    openSheet('chatSheet');
-  }
-
-  function renderChatMessages(chat) {
-    const body = $('#chatSheetBody');
-    body.innerHTML = `
-      <div class="chat-context-banner">${esc(chat.contextBadge)}</div>
-      <div class="chat-thread">
-        ${chat.messages
-          .map(
-            (m) => `
-          <div class="bubble-row ${m.from}">
-            <div class="bubble">${esc(m.text)}</div>
-            <span class="bubble-time tabular-nums">${esc(m.time)}</span>
-          </div>
-        `
-          )
-          .join('')}
-      </div>
-    `;
-    body.scrollTop = body.scrollHeight;
-  }
-
-  function submitChatMessage(e) {
-    e.preventDefault();
-    const input = $('#chatInput');
-    const text = input.value.trim();
-    if (!text || !ui.activeChatId) return;
-    const chat = appState.chats.find((c) => c.id === ui.activeChatId);
-    if (!chat) return;
-
-    const now = new Date();
-    const t = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: t });
-    input.value = '';
-    save();
-    renderChatMessages(chat);
-
-    // 模拟本校同学 1 秒内回复
-    setTimeout(() => {
-      const replies = [
-        '收到啦！我下课后在图书馆门口或者二食堂那边都方便碰面～',
-        '好的没问题，待会儿我把细节发你确认一下！',
-        '太好了，谢谢同学！晚上七点左右可以吗？',
-      ];
-      chat.messages.push({
-        id: `m_${Date.now()}_r`,
-        from: 'peer',
-        text: replies[Math.floor(Math.random() * replies.length)],
-        time: t,
-      });
-      if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) {
-        renderChatMessages(chat);
-      } else {
-        chat.unread = (chat.unread || 0) + 1;
-        updateUnreadBadge();
-        notifyIsland(`${chat.peerName} 发来新私信`, 'blue');
-      }
-      save();
-      if (ui.activeTab === 'messages') renderMessages();
-    }, 900);
-  }
-
-  // ─── SHEET 4：全校实时搜索 ─────────────────────────────────
-  function openSearchSheet() {
-    renderSearchSheet();
-    openSheet('searchSheet');
-    setTimeout(() => $('#searchInput')?.focus(), 180);
-  }
-
-  function renderSearchSheet() {
-    const q = ui.searchQuery.trim().toLowerCase();
-    const matches = q
-      ? appState.posts.filter((p) => {
-          const blob = [
-            p.content,
-            p.author,
-            p.college,
-            ...(p.tags || []),
-            p.meta?.itemName,
-            p.meta?.location,
-            p.meta?.from,
-            p.meta?.to,
-            p.meta?.target,
-          ]
-            .filter(Boolean)
-            .join(' ')
-            .toLowerCase();
-          return blob.includes(q);
-        })
-      : [];
-
-    $('#searchSheetBody').innerHTML = `
-      <div class="search-input-wrap">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hig-text-3)" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="searchInput" value="${esc(ui.searchQuery)}" placeholder="搜索表白、失物、iPad、拼车、食堂..." autocomplete="off" />
-      </div>
-
-      ${
-        !q
-          ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">校园大家都在搜</div>
-             <div class="hot-grid">
-               ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
-             </div>`
-          : matches.length
-          ? `<div style="font-size:12px;color:var(--hig-text-3);margin-bottom:10px;">找到 ${matches.length} 条相关校园内容</div>
-             <div style="display:flex;flex-direction:column;gap:10px;">${matches.map((p) => renderPostCard(p)).join('')}</div>`
-          : `<div class="empty-box">未找到包含「${esc(ui.searchQuery)}」的内容，换个关键词试试吧。</div>`
-      }
-    `;
   }
 
   function refreshCurrentTab() {
@@ -1432,7 +1551,7 @@
     if (ui.activeSheet === 'searchSheet') renderSearchSheet();
   }
 
-  // ─── 全局事件委托 ──────────────────────────────────────────
+  // ─── 帖子业务动作处理 ──────────────────────────────────────
   function handleAction(action, postId, targetEl) {
     const post = appState.posts.find((p) => p.id === postId);
     if (!post) return;
@@ -1442,7 +1561,7 @@
       post.likes += post.liked ? 1 : -1;
       save();
       refreshCurrentTab();
-      if (post.liked) notifyIsland('点赞成功 · 已为同学助力', 'pink');
+      if (post.liked) notifyToast('已赞 · 为同学助力', 'pink');
       return;
     }
 
@@ -1450,7 +1569,7 @@
       post.bookmarked = !post.bookmarked;
       save();
       refreshCurrentTab();
-      notifyIsland(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
+      notifyToast(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
       return;
     }
 
@@ -1459,14 +1578,14 @@
       post.meta.hugs = (post.meta.hugs || 0) + (post.meta.hugged ? 1 : -1);
       save();
       refreshCurrentTab();
-      if (post.meta.hugged) notifyIsland('已向树洞送出隔空抱抱', 'purple');
+      if (post.meta.hugged) notifyToast('已向树洞送出隔空抱抱', 'purple');
       return;
     }
 
     if (action === 'vote') {
       const optId = targetEl.dataset.opt;
       if (post.meta.votedOptionId) {
-        notifyIsland('你已经参与过该投票啦', 'blue');
+        notifyToast('你已经参与过该投票啦', 'blue');
         return;
       }
       const opt = post.meta.options.find((o) => o.id === optId);
@@ -1475,7 +1594,7 @@
       post.meta.votedOptionId = optId;
       save();
       refreshCurrentTab();
-      notifyIsland(`投票成功：${opt.label.slice(0, 10)}...`, 'blue');
+      notifyToast(`投票成功：${opt.label.slice(0, 12)}`, 'blue');
       return;
     }
 
@@ -1483,14 +1602,40 @@
       if (post.meta.joined) {
         post.meta.joined = false;
         post.meta.takenSeats = Math.max(1, post.meta.takenSeats - 1);
-        notifyIsland('已退出该拼车行程', 'orange');
+        notifyToast('已退出该拼车行程', 'orange');
       } else if (post.meta.takenSeats < post.meta.totalSeats) {
         post.meta.joined = true;
         post.meta.takenSeats += 1;
-        notifyIsland(`已上车！${post.meta.from} → ${post.meta.to}`, 'green');
+        // 自动在私信中建立联系会话，方便核对车牌与集合点
+        openOrCreateChat(
+          post.author,
+          post.college,
+          post.avatarBg,
+          post.avatarText,
+          `拼车 · ${post.meta.from} → ${post.meta.to} (${post.meta.departTime})`,
+          `同学你好，我已加入你的拼车行程（${post.meta.departTime}），届时提前联系～`,
+          false
+        );
+        notifyToast(`已上车！已在「消息」建立联系会话`, 'green');
       }
       save();
       refreshCurrentTab();
+      return;
+    }
+
+    if (action === 'toggle-sold') {
+      post.meta.sold = !post.meta.sold;
+      save();
+      refreshCurrentTab();
+      notifyToast(post.meta.sold ? '已标记为「已出」' : '已重新上架该闲置', 'green');
+      return;
+    }
+
+    if (action === 'toggle-resolved') {
+      post.meta.resolved = !post.meta.resolved;
+      save();
+      refreshCurrentTab();
+      notifyToast(post.meta.resolved ? '已标记为「已找回」' : '已重新开启招领状态', 'green');
       return;
     }
 
@@ -1523,15 +1668,24 @@
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(link).catch(() => {});
       }
-      notifyIsland('已复制校园墙帖子链接', 'blue');
+      notifyToast('已复制帖子链接', 'blue');
       return;
     }
 
     if (action === 'delete') {
       appState.posts = appState.posts.filter((p) => p.id !== postId);
       save();
+      if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) closeAllSheets();
       refreshCurrentTab();
-      notifyIsland('已删除该条发布', 'orange');
+      notifyToast('已删除该条发布', 'orange');
+      return;
+    }
+
+    if (action === 'unreport') {
+      appState.reportedIds = appState.reportedIds.filter((id) => id !== postId);
+      save();
+      refreshCurrentTab();
+      notifyToast('已恢复显示该帖子', 'blue');
       return;
     }
 
@@ -1540,26 +1694,61 @@
     }
   }
 
+  // ─── 官网展示舞台 postMessage 演示桥（仅 iframe 内监听） ───
+  function bindShowcaseBridge() {
+    window.addEventListener('message', (e) => {
+      const msg = e.data;
+      if (!msg || msg.source !== 'campus-landing') return;
+      if (msg.cmd === 'theme') {
+        setTheme(msg.value, true);
+      } else if (msg.cmd === 'tab') {
+        closeAllSheets();
+        switchTab(msg.value);
+      } else if (msg.cmd === 'category') {
+        closeAllSheets();
+        switchTab('feed');
+        ui.feedCategory = msg.value;
+        renderPulseAndCategories();
+        renderFeed();
+      } else if (msg.cmd === 'hub') {
+        closeAllSheets();
+        ui.hubTab = msg.value;
+        ui.hubFilter = '全部';
+        switchTab('hub');
+        $('#hubSegment').querySelectorAll('.lg-tab').forEach((b) => {
+          b.classList.toggle('active', b.dataset.hub === ui.hubTab);
+        });
+        LG.syncTabGroup($('#hubSegment'));
+        renderHub();
+      } else if (msg.cmd === 'scroll') {
+        scrollViewport.scrollTo({ top: Number(msg.value) || 0, behavior: 'smooth' });
+      } else if (msg.cmd === 'compose') {
+        openComposeSheet(msg.value || 'market');
+      } else if (msg.cmd === 'closeSheet') {
+        closeAllSheets();
+      } else if (msg.cmd === 'demoVote') {
+        const poll = appState.posts.find((p) => p.id === 'post_poll_1');
+        if (poll && poll.meta && !poll.meta.votedOptionId) {
+          poll.meta.votedOptionId = 'opt3';
+          const target = poll.meta.options.find((o) => o.id === 'opt3');
+          if (target) target.votes += 1;
+          refreshCurrentTab();
+        }
+      }
+    });
+  }
+
   function bindEvents() {
     scrollViewport.addEventListener('scroll', onViewportScroll, { passive: true });
+    appToast.addEventListener('click', () => appToast.classList.remove('show'));
 
-    // 桌面预览控制条
-    $('#studioThemeBtn')?.addEventListener('click', toggleTheme);
-    $('#studioTierBtn')?.addEventListener('click', toggleGlassTier);
-    $('#studioFrameBtn')?.addEventListener('click', () => {
-      appState.preferences.frameMode = appState.preferences.frameMode === 'fluid' ? 'device' : 'fluid';
-      save();
-      applyPreferences();
-    });
-
-    // 底部 4 Tab 导航 + 独立水滴发帖 FAB
     $('#bottomTabBar').addEventListener('click', (e) => {
       const tabBtn = e.target.closest('[data-tab]');
       if (tabBtn) switchTab(tabBtn.dataset.tab);
     });
     $('#openComposeFab').addEventListener('click', () => openComposeSheet());
+    $('#hubQuickPostBtn')?.addEventListener('click', () => openComposeSheet(ui.hubTab));
 
-    // 校园速报点击直达
     $('#pulseStrip').addEventListener('click', (e) => {
       const btn = e.target.closest('.pulse-card');
       if (!btn) return;
@@ -1572,7 +1761,6 @@
       }
     });
 
-    // 分类频道 Tabs
     $('#categoryTabs').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-cat]');
       if (!btn) return;
@@ -1584,7 +1772,6 @@
       renderFeed();
     });
 
-    // 排序切换
     $('#sortPills').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-sort]');
       if (!btn) return;
@@ -1593,7 +1780,6 @@
       renderFeed();
     });
 
-    // Hub 分段器 & 筛选芯片
     $('#hubSegment').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-hub]');
       if (!btn) return;
@@ -1610,7 +1796,6 @@
       renderHub();
     });
 
-    // 消息分段器 & 全部已读
     $('#msgSegment').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-msgtab]');
       if (!btn) return;
@@ -1625,10 +1810,9 @@
       save();
       updateUnreadBadge();
       renderMessages();
-      notifyIsland('全部消息已标为已读', 'green');
+      notifyToast('全部消息已标为已读', 'green');
     });
 
-    // 表单提交
     $('#submitPostBtn').addEventListener('click', submitNewPost);
     $('#commentForm').addEventListener('submit', submitComment);
     $('#commentAnonToggle').addEventListener('click', () => {
@@ -1640,15 +1824,24 @@
     $('#detailShareBtn').addEventListener('click', () => {
       if (ui.detailPostId) handleAction('share', ui.detailPostId);
     });
-    $('#detailReportBtn').addEventListener('click', () => {
+    $('#detailOwnerOrReportBtn').addEventListener('click', () => {
       if (!ui.detailPostId) return;
-      ui.detailReporting = !ui.detailReporting;
       const p = appState.posts.find((x) => x.id === ui.detailPostId);
-      if (p) renderDetailSheet(p);
+      if (!p) return;
+      if (p.authorId === appState.user.id) {
+        handleAction('delete', p.id);
+      } else {
+        ui.detailReporting = !ui.detailReporting;
+        renderDetailSheet(p);
+      }
+    });
+
+    $('#quickReplyBar').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-quick-reply]');
+      if (chip) sendChatText(chip.dataset.quickReply);
     });
     $('#chatForm').addEventListener('submit', submitChatMessage);
 
-    // 手机相册选图压缩事件
     $('#composeSheetBody').addEventListener('change', async (e) => {
       if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {
         try {
@@ -1656,14 +1849,13 @@
           ui.compose.uploadedPhoto = compressed;
           ui.compose.mediaId = '';
           renderComposeForm();
-          notifyIsland(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
+          notifyToast(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
         } catch (err) {
-          notifyIsland(err.message || '图片读取失败', 'orange');
+          notifyToast(err.message || '图片读取失败', 'orange');
         }
       }
     });
 
-    // 搜索实时输入
     $('#searchSheetBody').addEventListener('input', (e) => {
       if (e.target.id === 'searchInput') {
         ui.searchQuery = e.target.value;
@@ -1677,16 +1869,12 @@
       }
     });
 
-    // Sheet 关闭 & 遮罩
     sheetBackdrop.addEventListener('click', () => closeAllSheets());
     document.querySelectorAll('[data-close-sheet]').forEach((b) => {
       b.addEventListener('click', () => closeAllSheets());
     });
-
-    // 灯箱关闭
     $('#lightbox').addEventListener('click', () => $('#lightbox').classList.remove('open'));
 
-    // 全局点击事件委托（帖子操作、私信打开、搜索、设置开关、发帖表单选项）
     phoneScreen.addEventListener('click', (e) => {
       if (e.target.closest('[data-open-search]')) {
         openSearchSheet();
@@ -1701,6 +1889,29 @@
       if (zoomEl) {
         $('#lightboxImg').src = zoomEl.dataset.zoomImg;
         $('#lightbox').classList.add('open');
+        return;
+      }
+
+      const likeCmt = e.target.closest('[data-like-comment]');
+      if (likeCmt && ui.detailPostId) {
+        const p = appState.posts.find((x) => x.id === ui.detailPostId);
+        const c = p && p.comments.find((x) => x.id === likeCmt.dataset.likeComment);
+        if (c) {
+          c.liked = !c.liked;
+          c.likes = (c.likes || 0) + (c.liked ? 1 : -1);
+          save();
+          renderDetailSheet(p);
+        }
+        return;
+      }
+
+      const replyCmt = e.target.closest('[data-reply-comment]');
+      if (replyCmt) {
+        const inp = $('#commentInput');
+        if (inp) {
+          inp.value = `回复 @${replyCmt.dataset.replyComment}：`;
+          inp.focus();
+        }
         return;
       }
 
@@ -1758,7 +1969,15 @@
         }
         closeAllSheets();
         refreshCurrentTab();
-        notifyIsland(`已提交举报（${reason}），该帖已折叠`, 'orange');
+        notifyToast(`已提交举报（${reason}），该帖已折叠`, 'orange');
+        return;
+      }
+
+      if (e.target.closest('#refreshAliasBtn')) {
+        appState.user.anonAlias = D.pickAnonAlias();
+        save();
+        renderProfile();
+        notifyToast(`已换新花名：${appState.user.anonAlias}`, 'purple');
         return;
       }
 
@@ -1771,7 +1990,7 @@
         const url = ($('#cloudUrlInput')?.value || '').trim();
         const key = ($('#cloudKeyInput')?.value || '').trim();
         if (!url || !key) {
-          notifyIsland('请填写完整的 Supabase URL 和 Key', 'orange');
+          notifyToast('请填写完整的 Supabase URL 和 Key', 'orange');
           return;
         }
         Cloud.saveConfig({ supabaseUrl: url, supabaseAnonKey: key });
@@ -1781,9 +2000,7 @@
             renderProfile();
             syncFromCloud(false);
           })
-          .catch((err) => {
-            notifyIsland(`连接检测失败：${err.message}`, 'orange');
-          });
+          .catch((err) => notifyToast(`连接检测失败：${err.message}`, 'orange'));
         return;
       }
 
@@ -1792,7 +2009,7 @@
         Cloud.signOut();
         renderCloudSheet();
         renderProfile();
-        notifyIsland('已切回本地演示模式', 'blue');
+        notifyToast('已切回本地演示模式', 'blue');
         return;
       }
 
@@ -1801,7 +2018,7 @@
         const email = ($('#cloudEmailInput')?.value || '').trim();
         const pass = ($('#cloudPassInput')?.value || '').trim();
         if (!email || pass.length < 6) {
-          notifyIsland('请输入有效邮箱及至少 6 位密码', 'orange');
+          notifyToast('请输入有效邮箱及至少 6 位密码', 'orange');
           return;
         }
         const fn = isSignUp ? Cloud.signUp : Cloud.signIn;
@@ -1809,9 +2026,9 @@
           .then(() => {
             renderCloudSheet();
             renderProfile();
-            notifyIsland(isSignUp ? '注册成功（请留意邮箱验证）' : '校园账号登录成功', 'green');
+            notifyToast(isSignUp ? '注册成功（请留意邮箱验证）' : '校园账号登录成功', 'green');
           })
-          .catch((err) => notifyIsland(err.message, 'orange'));
+          .catch((err) => notifyToast(err.message, 'orange'));
         return;
       }
 
@@ -1819,7 +2036,7 @@
         Cloud.signOut();
         renderCloudSheet();
         renderProfile();
-        notifyIsland('已退出校园账号', 'blue');
+        notifyToast('已退出校园账号', 'blue');
         return;
       }
 
@@ -1841,19 +2058,20 @@
         appState.user.defaultAnon = !appState.user.defaultAnon;
         save();
         renderProfile();
-        notifyIsland(appState.user.defaultAnon ? '已开启默认匿名发帖' : '已切换默认实名发帖', 'purple');
+        notifyToast(appState.user.defaultAnon ? '已开启默认匿名发帖' : '已切换默认实名发帖', 'purple');
         return;
       }
       if (e.target.closest('#iosPwaGuideRow')) {
-        notifyIsland('Safari 点底部「分享」→「添加到主屏幕」即可全屏安装', 'blue');
+        notifyToast('Safari 点底部「分享」→「添加到主屏幕」即可安装', 'blue');
         return;
       }
       if (e.target.closest('#prefResetRow')) {
         appState = D.resetState();
+        appState.reportedIds = [];
         applyPreferences();
         updateUnreadBadge();
         renderProfile();
-        notifyIsland('已恢复初始演示数据', 'green');
+        notifyToast('已恢复初始演示数据', 'green');
         return;
       }
 
@@ -1865,22 +2083,22 @@
     });
 
     bindSheetDragDismiss();
+    bindPullToRefresh();
+    if (IN_SHOWCASE) bindShowcaseBridge();
   }
 
-  // ─── 启动初始化 ────────────────────────────────────────────
   function init() {
-    const isCapacitor = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
-    const isStandalone = window.matchMedia && window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-    if (isCapacitor || isStandalone) {
-      document.body.classList.add('is-native-app');
-    }
+    if (IN_SHOWCASE) document.body.classList.add('in-showcase');
+    if (IS_CAPACITOR || IS_STANDALONE) document.body.classList.add('is-native-app');
 
-    if (!isCapacitor && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+    if (
+      !IS_CAPACITOR &&
+      !IN_SHOWCASE &&
+      'serviceWorker' in navigator &&
+      (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')
+    ) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
-
-    updateClock();
-    setInterval(updateClock, 30000);
 
     LG.init({
       host: phoneScreen,
@@ -1893,15 +2111,9 @@
     updateUnreadBadge();
     bindEvents();
 
-    // 若已配置 Supabase，启动后静默同步云端最新帖子
     if (Cloud && Cloud.getConfig().enabled) {
       syncFromCloud(true);
     }
-
-    // 启动欢迎灵动岛轻提示
-    setTimeout(() => {
-      notifyIsland('青柚校园墙 · Liquid Glass 已就绪', 'blue');
-    }, 550);
   }
 
   init();
