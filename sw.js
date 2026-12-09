@@ -3,12 +3,8 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v1.6.1';
+const CACHE_NAME = 'campus-wall-v1.6.2';
 const ASSETS = [
-  './',
-  './index.html',
-  './app.html',
-  './admin.html',
   './manifest.webmanifest',
   './glass/liquid-glass.css',
   './glass/liquid-glass.js',
@@ -56,7 +52,8 @@ self.addEventListener('fetch', (event) => {
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
-          if (res && res.status === 200 && res.type === 'basic') {
+          // 跳过 Cloudflare Pages Pretty URLs 的 308 重定向响应，避免导航模式报错
+          if (res && res.status === 200 && !res.redirected && res.type === 'basic') {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put(req, clone));
           }
@@ -64,8 +61,11 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => cached);
 
-      // 命中缓存直接瞬返（< 20ms），后台静默更新；首次无缓存则走网络
-      return cached || networkFetch;
+      // 命中非重定向缓存直接瞬返（< 20ms），后台静默更新；首次无缓存则走网络
+      if (cached && !cached.redirected) {
+        return cached;
+      }
+      return networkFetch;
     })
   );
 });
