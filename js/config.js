@@ -6,5 +6,5 @@ window.CAMPUS_BACKEND_CONFIG = {
   supabaseUrl: 'https://wrybcmfmxugsjfmphmmd.supabase.co',
   supabaseAnonKey:
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6IndyeWJjbWZteHVnc2pmbXBobW1kIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTUzNDEyNjksImV4cCI6MjExMDkxNzI2OX0.CtYtZjGWFstPEaA5OjNM79Kg-4J3IAO7cWKUyqH4Blg',
-  campusName: '青柚大学 · 本部',
+  campusName: '青柚',
 };
