@@ -1,5 +1,5 @@
 /* ==========================================================================
-   青柚校园墙（CampusWall App）· 纯正移动端应用样式（Apple HIG × Liquid Glass）
+   纸飞机校园墙（子华 × 三彩）· 纯正移动端应用样式（Apple HIG × Liquid Glass）
    - 无伪装硬件灵动岛，采用真实原生悬浮轻提示 Toast
    - 严禁玻璃叠玻璃：玻璃材质仅用于悬浮导航岛、底部 Dock、液态分段器与 Sheet 顶底栏
    ========================================================================== */
@@ -1963,9 +1963,103 @@ body.in-showcase .scroll-viewport {
   background: transparent;
 }
 
-/* ─── 主子华 × 三彩 双校联名标识组件 ─────────────────────── */
+/* ─── 子华 × 三彩 双校联名标识与筛选组件 ─────────────────── */
 .school-kicker {
   gap: 6px;
+}
+.school-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 16px 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.school-filter-row::-webkit-scrollbar {
+  display: none;
+}
+.school-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-card);
+  color: var(--hig-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+.school-filter-chip img {
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: #ffffff;
+}
+.school-filter-chip.active {
+  background: var(--hig-blue);
+  border-color: var(--hig-blue);
+  color: #ffffff;
+}
+.post-school-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 6px 1px 3px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.3;
+  vertical-align: middle;
+}
+.post-school-tag img {
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  background: #ffffff;
+}
+.post-school-tag.zihua {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--hig-blue);
+}
+.post-school-tag.sancai {
+  background: rgba(255, 149, 0, 0.14);
+  color: var(--hig-orange);
+}
+.school-picker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.school-pick-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--hig-border);
+  background: var(--hig-bg);
+  color: var(--hig-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.school-pick-btn img {
+  border-radius: 50%;
+  background: #ffffff;
+  object-fit: cover;
+}
+.school-pick-btn.active {
+  background: var(--hig-blue-soft);
+  border-color: var(--hig-blue);
+  color: var(--hig-blue);
 }
 .school-emblem-pair {
   display: inline-flex;

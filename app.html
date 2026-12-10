@@ -4,14 +4,14 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, maximum-scale=1.0, user-scalable=no" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-title" content="青柚校园墙" />
+  <meta name="apple-mobile-web-app-title" content="纸飞机" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="theme-color" content="#f2f2f7" />
   <link rel="preconnect" href="https://aqwzuowsamushbyqclnx.supabase.co" crossorigin />
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <title>青柚校园墙 · 主子华 × 三彩</title>
+  <title>纸飞机 · 子华 × 三彩校园墙</title>
   <link rel="stylesheet" href="glass/liquid-glass.css" />
   <link rel="stylesheet" href="styles/app.css" />
 </head>
@@ -31,11 +31,11 @@
       <!-- 顶部滚动坍缩 Liquid Glass 悬浮导航岛 -->
       <header class="floating-topbar lg-surface" id="floatingTopbar" data-lg-lens data-lg-specular>
         <div class="topbar-title-group">
-          <span class="topbar-title" id="topbarTitle">校园墙</span>
+          <span class="topbar-title" id="topbarTitle">纸飞机</span>
           <span class="topbar-campus school-mini-chip">
             <img src="icons/school-zihua.png" alt="子华" width="16" height="16" />
             <img src="icons/school-sancai.png" alt="三彩" width="16" height="16" />
-            <span>主子华×三彩</span>
+            <span>子华×三彩</span>
           </span>
         </div>
         <div class="topbar-actions">
@@ -60,7 +60,7 @@
       <!-- 主滚动视图 -->
       <main class="scroll-viewport" id="scrollViewport">
         <!-- ========== TAB 1：墙上广场（Feed） ========== -->
-        <section class="tab-view active" id="view-feed" data-title="校园墙">
+        <section class="tab-view active" id="view-feed" data-title="纸飞机">
           <div class="large-header">
             <div>
               <div class="large-kicker school-kicker">
@@ -70,9 +70,9 @@
                   <span class="emblem-x">×</span>
                   <img src="icons/school-sancai.png" alt="巩义市三彩实验学校" width="18" height="18" />
                 </span>
-                <span>主子华 × 三彩 · 青柚</span>
+                <span>子华 × 三彩 · 联校社区</span>
               </div>
-              <h1 class="large-title">校园墙</h1>
+              <h1 class="large-title">纸飞机</h1>
             </div>
             <div class="header-icon-row">
               <button type="button" class="icon-orb-btn lg-tactile fullscreen-btn" data-toggle-fullscreen aria-label="全屏模式" title="全屏模式">
@@ -93,6 +93,21 @@
           <!-- 液态透镜分类频道 -->
           <div class="category-scroll">
             <div class="lg-tabs category-tabs" id="categoryTabs" role="tablist" aria-label="校园墙分类"></div>
+          </div>
+
+          <!-- 双校专属快捷筛选条（主打服务子华 × 三彩） -->
+          <div class="school-filter-row" id="schoolFilterRow" role="group" aria-label="按学校筛选">
+            <button type="button" class="school-filter-chip active lg-tactile" data-school-filter="all">
+              <span>全部动态</span>
+            </button>
+            <button type="button" class="school-filter-chip lg-tactile" data-school-filter="zihua">
+              <img src="icons/school-zihua.png" alt="" width="16" height="16" />
+              <span>子华中学</span>
+            </button>
+            <button type="button" class="school-filter-chip lg-tactile" data-school-filter="sancai">
+              <img src="icons/school-sancai.png" alt="" width="16" height="16" />
+              <span>三彩实验</span>
+            </button>
           </div>
 
           <!-- 精简排序行 -->
@@ -295,7 +310,7 @@
       <div class="quick-reply-bar" id="quickReplyBar">
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="同学你好，请问还在吗？">还在吗？</button>
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="可以校内当面验货/核对吗？">校内面交？</button>
-        <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="我下课后图书馆门口见！">图书馆见</button>
+        <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="我放学后校门口见！">校门口见</button>
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="太感谢啦！马上联系你～">谢谢同学</button>
       </div>
       <form class="sheet-composer" id="chatForm">

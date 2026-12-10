@@ -7,7 +7,7 @@ const outDir = path.join(ROOT, 'profiles');
 const outPath = path.join(outDir, 'CampusWall-iOS-WebClip.mobileconfig');
 
 const iconBase64 = fs.readFileSync(iconPath).toString('base64');
-const targetUrl = 'https://lianyingxue37-coder.github.io/campus-wall-mobile/app.html';
+const targetUrl = 'https://campus-wall-mobile.pages.dev/app';
 
 const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -25,11 +25,11 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>
       <key>IsRemovable</key>
       <true/>
       <key>Label</key>
-      <string>青柚校园墙</string>
+      <string>纸飞机</string>
       <key>PayloadDescription</key>
-      <string>安装青柚校园墙全屏应用图标至 iPhone 主屏幕</string>
+      <string>安装纸飞机校园墙（子华 × 三彩）全屏应用图标至 iPhone 主屏幕</string>
       <key>PayloadDisplayName</key>
-      <string>青柚校园墙 WebClip</string>
+      <string>纸飞机校园墙 WebClip</string>
       <key>PayloadIdentifier</key>
       <string>com.qingyou.campuswall.webclip</string>
       <key>PayloadType</key>
@@ -45,9 +45,9 @@ const xml = `<?xml version="1.0" encoding="UTF-8"?>
     </dict>
   </array>
   <key>PayloadDescription</key>
-  <string>青柚校园墙（Apple HIG × Liquid Glass 手机版）官方免签名 iOS 主屏幕应用描述文件。安装后可在主屏幕全屏原生体验，随时可长按删除。</string>
+  <string>纸飞机校园墙（子华 × 三彩联校社区）官方免签名 iOS 主屏幕应用描述文件。安装后可在主屏幕全屏原生体验，随时可长按删除。</string>
   <key>PayloadDisplayName</key>
-  <string>青柚校园墙 · iOS 安装描述文件</string>
+  <string>纸飞机校园墙 · iOS 安装描述文件</string>
   <key>PayloadIdentifier</key>
   <string>com.qingyou.campuswall.profile</string>
   <key>PayloadOrganization</key>

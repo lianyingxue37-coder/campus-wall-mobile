@@ -1,9 +1,9 @@
 /**
- * 青柚校园墙 Service Worker v1.6.0（Cache-First + Stale-While-Revalidate 极致秒开）
+ * 纸飞机校园墙（子华 × 三彩）Service Worker v1.8.0（Cache-First + Stale-While-Revalidate 极致秒开）
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v1.7.0';
+const CACHE_NAME = 'campus-wall-v1.8.0';
 const ASSETS = [
   './manifest.webmanifest',
   './glass/liquid-glass.css',

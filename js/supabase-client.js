@@ -1,5 +1,5 @@
 /**
- * 青柚校园墙 · 内置云端服务客户端（Supabase Auth / Postgres REST / Storage）
+ * 纸飞机校园墙（子华 × 三彩）· 内置云端服务客户端（Supabase Auth / Postgres REST / Storage）
  * - 零外部 SDK 依赖，直接内置连接，不向前端用户暴露配置表单
  * - 支持真实个人账号注册/登录/登出/资料持久化、实时帖子/评论/点赞/投票/拼车/举报与真图上传
  */

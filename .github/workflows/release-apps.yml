@@ -125,9 +125,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.tag.outputs.name }}
-          name: "青柚校园墙 ${{ steps.tag.outputs.name }}（网页 PWA · 安卓 APK）"
+          name: "纸飞机校园墙 ${{ steps.tag.outputs.name }}（子华 × 三彩 · 网页 PWA · 安卓 APK）"
           body: |
-            ## 青柚校园墙 · Apple HIG × Liquid Glass 手机版（`${{ steps.tag.outputs.name }}`）
+            ## 纸飞机校园墙 · 子华 × 三彩联校社区（`${{ steps.tag.outputs.name }}`）
+
+            > 主打服务 **巩义市子华初级中学 × 巩义市三彩实验学校**，同时欢迎周边同学加入交流。
 
             ### 🌐 在线网页版 & 苹果 iPhone 推荐安装方式（PWA）
             - **高速主力站（Cloudflare Pages + 东京后端）**：https://campus-wall-mobile.pages.dev/

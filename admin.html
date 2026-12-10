@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#f2f2f7" />
   <link rel="preconnect" href="https://aqwzuowsamushbyqclnx.supabase.co" crossorigin />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <title>青柚校园墙 · 主子华 × 三彩 运营管理后台</title>
+  <title>纸飞机 · 子华 × 三彩 运营管理后台</title>
   <link rel="stylesheet" href="glass/liquid-glass.css" />
   <link rel="stylesheet" href="styles/admin.css" />
 </head>
@@ -23,14 +23,14 @@
   <main class="auth-gate" id="authGate">
     <div class="auth-card">
       <div class="auth-logo">
-        <img src="icons/icon-192.png" alt="青柚校园墙" width="56" height="56" />
+        <img src="icons/icon-192.png" alt="纸飞机校园墙" width="56" height="56" />
         <div>
-          <h1>青柚校园墙 · 运营后台</h1>
+          <h1>纸飞机 · 运营后台</h1>
           <div class="admin-school-pill">
             <img src="icons/school-zihua.png" alt="子华" width="18" height="18" />
             <span>×</span>
             <img src="icons/school-sancai.png" alt="三彩" width="18" height="18" />
-            <span>主子华 × 三彩</span>
+            <span>子华 × 三彩</span>
           </div>
           <p>仅限白名单管理员账号安全登录（Supabase RLS 保护）</p>
         </div>
@@ -69,12 +69,12 @@
         <img src="icons/icon-192.png" alt="" width="28" height="28" />
         <div>
           <div class="topbar-brand" style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
-            <span>青柚运营后台</span>
+            <span>纸飞机后台</span>
             <span class="admin-school-pill" style="margin:0">
               <img src="icons/school-zihua.png" alt="子华" width="16" height="16" />
               <span>×</span>
               <img src="icons/school-sancai.png" alt="三彩" width="16" height="16" />
-              <span>主子华×三彩</span>
+              <span>子华 × 三彩</span>
             </span>
           </div>
           <div class="topbar-email" id="adminCurrentEmail"></div>
@@ -118,7 +118,7 @@
             </div>
             <div>
               <label class="field-label">公告内容</label>
-              <input class="field-input" id="annTextInput" placeholder="如：青柚校园墙公测开启！发帖即可参与首周置顶推荐" />
+              <input class="field-input" id="annTextInput" placeholder="如：纸飞机校园墙（子华 × 三彩）正式开站！发帖即可参与首周置顶推荐" />
             </div>
           </div>
           <div class="card-actions">
@@ -157,8 +157,9 @@
               <div>
                 <label class="field-label">快捷身份预设</label>
                 <select class="field-input" id="csIdentityPreset">
-                  <option value="official">校园墙官方小助手</option>
-                  <option value="council">校园生活委员会</option>
+                  <option value="official">纸飞机官方小助手</option>
+                  <option value="zihua">子华中学运营号</option>
+                  <option value="sancai">三彩实验运营号</option>
                   <option value="anon">随机匿名花名</option>
                   <option value="custom">自定义学生马甲</option>
                 </select>
@@ -180,11 +181,11 @@
             <div class="form-row-2" id="csCustomIdentityRow" style="margin-bottom:10px;">
               <div>
                 <label class="field-label">发布昵称</label>
-                <input class="field-input" id="csAuthorName" value="青柚小助手" />
+                <input class="field-input" id="csAuthorName" value="纸飞机小助手" />
               </div>
               <div>
-                <label class="field-label">展示学院/认证标签</label>
-                <input class="field-input" id="csCollege" value="官方运营认证" />
+                <label class="field-label">所属学校/认证标签</label>
+                <input class="field-input" id="csCollege" value="子华 × 三彩 官方运营" />
               </div>
             </div>
 
@@ -196,7 +197,7 @@
             <div class="form-row-2" style="margin-top:10px;">
               <div>
                 <label class="field-label">话题标签（空格分隔）</label>
-                <input class="field-input" id="csTags" placeholder="青柚开站 校园日常" />
+                <input class="field-input" id="csTags" placeholder="纸飞机开站 子华中学 三彩实验" />
               </div>
               <div>
                 <label class="field-label">上传实拍图（可选）</label>
@@ -261,10 +262,10 @@
             </div>
 
             <label class="field-label">海报主标题</label>
-            <input class="field-input" id="posterTitleInput" value="青柚校园墙" style="margin-bottom:10px" />
+            <input class="field-input" id="posterTitleInput" value="纸飞机校园墙" style="margin-bottom:10px" />
 
             <label class="field-label">副标题标语</label>
-            <input class="field-input" id="posterSubInput" value="表白 · 树洞 · 失物 · 闲置 · 拼车 · 内置《断链》小游戏" style="margin-bottom:10px" />
+            <input class="field-input" id="posterSubInput" value="主打服务子华 × 三彩 · 表白 · 树洞 · 失物 · 闲置 · 拼车 · 《断链》" style="margin-bottom:10px" />
 
             <div class="form-row-2" style="margin-bottom:10px">
               <div>

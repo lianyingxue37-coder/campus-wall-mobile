@@ -1,7 +1,7 @@
 {
-  "name": "青柚校园墙 · CampusWall",
-  "short_name": "青柚校园墙",
-  "description": "Apple HIG × Liquid Glass 移动端多功能校园墙（表白、树洞、失物招领、闲置集市、拼车搭子、校园投票、校内私信）",
+  "name": "纸飞机 · 子华×三彩校园墙",
+  "short_name": "纸飞机",
+  "description": "纸飞机校园墙 —— 主打服务巩义市子华初级中学 × 巩义市三彩实验学校的联校校园社区（表白、树洞、失物招领、闲置集市、拼车搭子、校园投票与小游戏）",
   "start_url": "./app.html",
   "scope": "./",
   "display": "standalone",

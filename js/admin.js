@@ -1,5 +1,5 @@
 /**
- * 青柚校园墙 · 冷启动运营管理后台逻辑
+ * 纸飞机校园墙（子华 × 三彩）· 冷启动运营管理后台逻辑
  * - 基于 Supabase Auth JWT + public.campus_admins RLS 安全鉴权（绝不暴露 service_role）
  * - 支持全站实时公告、自定义身份冷启动发帖、一键暖场模板包、帖子审核/置顶/删评、举报队列、高清推广海报导出
  */
@@ -35,33 +35,33 @@
       id: 'pack_welcome',
       type: 'study',
       pinned: true,
-      author: '青柚小助手',
-      college: '官方运营认证',
+      author: '纸飞机小助手',
+      college: '子华 × 三彩 官方运营',
       avatarBg: '#007AFF',
-      avatarText: '柚',
+      avatarText: '纸',
       isAnonymous: false,
-      content: '🎉 欢迎来到青柚校园墙！表白捞人、匿名树洞、失物招领、闲置交易、周末拼车、校园投票一站搞定。点右下角蓝色「+」即可发布，底部「游戏」还能直接玩自研格斗游戏《断链》！',
-      tags: ['官方公告', '青柚开站', '使用指南'],
+      content: '✈️ 欢迎来到纸飞机校园墙！主打服务巩义市子华初级中学 × 巩义市三彩实验学校（也欢迎周边同学加入）。表白传纸条、匿名树洞、失物招领、闲置面交、放学拼车、投票与自研格斗小游戏《断链》一站搞定，点右下角「+」发出你的第一架纸飞机吧！',
+      tags: ['官方公告', '纸飞机开站', '子华×三彩'],
       meta: { pinned: true },
     },
     {
       id: 'pack_poll',
       type: 'poll',
       pinned: false,
-      author: '校园生活委员会',
-      college: '校园生活调研',
+      author: '纸飞机小助手',
+      college: '子华 × 三彩 联校调研',
       avatarBg: '#5856D6',
-      avatarText: '委',
+      avatarText: '投',
       isAnonymous: false,
-      content: '【开站首期投票】大家平时在校园墙里最常用哪类功能？投出你的一票，我们会优先把呼声最高的功能做得更顺手！',
-      tags: ['校园投票', '功能共创'],
+      content: '【双校首期投票】大家平时在纸飞机里最常用哪类功能？投出你的一票，我们会优先把呼声最高的板块做得更顺手！',
+      tags: ['子华×三彩', '校园投票', '功能共创'],
       meta: {
         endsIn: '长期有效',
         options: [
-          { id: 'opt1', label: '💘 表白捞人 & 匿名树洞', votes: 0 },
-          { id: 'opt2', label: '🛍️ 校内二手闲置面交', votes: 0 },
+          { id: 'opt1', label: '💘 表白传纸条 & 匿名树洞', votes: 0 },
+          { id: 'opt2', label: '🛍️ 校门口二手闲置 & 错题笔记', votes: 0 },
           { id: 'opt3', label: '🔍 失物招领 & 寻校园卡', votes: 0 },
-          { id: 'opt4', label: '🚗 周末高铁/机场拼车搭子', votes: 0 },
+          { id: 'opt4', label: '🎮 课间玩《断链》1V1 格斗', votes: 0 },
         ],
       },
     },
@@ -69,26 +69,26 @@
       id: 'pack_secret',
       type: 'secret',
       pinned: false,
-      author: '三教晚风 #101',
+      author: '纸飞机折痕 #101',
       college: '匿名树洞',
       avatarBg: '#AF52DE',
       avatarText: '洞',
       isAnonymous: true,
-      content: '新开的小树洞～最近不管是赶作业、备考还是有什么不好意思开口的心事，都可以匿名留在评论区，路过的同学互相给个抱抱吧。',
-      tags: ['匿名树洞', '互道晚安'],
+      content: '新开的纸飞机树洞～最近不管是写作业、备考月考，还是有什么不好意思当面开口的小心事，都可以匿名留在评论区，路过的子华和三彩同学互相给个抱抱吧。',
+      tags: ['匿名树洞', '互道晚安', '纸飞机'],
       meta: { mood: '温暖开张', hugs: 0 },
     },
     {
       id: 'pack_market',
       type: 'study',
       pinned: false,
-      author: '青柚小助手',
-      college: '交易安全提醒',
+      author: '纸飞机小助手',
+      college: '安全与认证提醒',
       avatarBg: '#34C759',
-      avatarText: '市',
+      avatarText: '安',
       isAnonymous: false,
-      content: '【闲置集市 & 失物招领小贴士】发布闲置支持直接上传手机实拍原图，建议优先选择校内公共区域当面验货；物品已出或失物已找回后，发布者可在卡片上直接点「标记已出 / 标记已找回」哦～',
-      tags: ['闲置集市', '安全提醒'],
+      content: '【双校认证 & 闲置安全小贴士】在「我的」里点选「子华中学」或「三彩实验」，发帖就能自动亮出对应小校徽！二手闲置与失物认领建议在放学后校门口当面核对交接，完成后可一键点「标记已出 / 已找回」哦～',
+      tags: ['子华中学', '三彩实验', '安全提醒'],
       meta: {},
     },
   ];
@@ -252,7 +252,7 @@
     } else if (t === 'carpool') {
       box.innerHTML = `
         <div class="form-row-2" style="margin-top:10px;">
-          <div><label class="field-label">出发地 → 目的地</label><input class="field-input" id="csRoute" placeholder="学校南门 -> 高铁站" /></div>
+          <div><label class="field-label">出发地 → 目的地</label><input class="field-input" id="csRoute" placeholder="子华/三彩校门口 -> 市区" /></div>
           <div><label class="field-label">时间与费用</label><input class="field-input" id="csDepart" placeholder="周五 17:30 · AA ¥25" /></div>
         </div>`;
     } else {
@@ -387,8 +387,8 @@
     const W = canvas.width;
     const H = canvas.height;
 
-    const title = ($('#posterTitleInput')?.value || '青柚校园墙').trim();
-    const sub = ($('#posterSubInput')?.value || '表白 · 树洞 · 失物 · 闲置 · 拼车 · 内置《断链》小游戏').trim();
+    const title = ($('#posterTitleInput')?.value || '纸飞机校园墙').trim();
+    const sub = ($('#posterSubInput')?.value || '主打服务子华 × 三彩 · 表白 · 树洞 · 失物 · 闲置 · 拼车 · 《断链》').trim();
     const phone = ($('#posterPhoneInput')?.value || '18530993088').trim();
     const qq = ($('#posterQqInput')?.value || '1139631444').trim();
     const url = ($('#posterUrlInput')?.value || 'https://campus-wall-mobile.pages.dev/').trim();
@@ -433,13 +433,13 @@
 
     ctx.fillStyle = '#007aff';
     ctx.font = '700 34px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('一个 App，装下整个校园', W / 2, 386);
+    ctx.fillText('一只纸飞机，飞跃子华与三彩', W / 2, 386);
 
     ctx.fillStyle = '#48484a';
-    ctx.font = '500 28px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.font = '500 26px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillText(sub, W / 2, 444);
 
-    // 主子华 × 三彩 双校徽联名磨砂徽章胶囊
+    // 子华 × 三彩 双校徽联名磨砂徽章胶囊
     const pillW = 420;
     const pillH = 74;
     const pillX = (W - pillW) / 2;
@@ -466,7 +466,7 @@
     ctx.textAlign = 'center';
     ctx.fillStyle = '#1c1c1e';
     ctx.font = '800 32px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('主子华 × 三彩', W / 2, pillY + 49);
+    ctx.fillText('子华 × 三彩', W / 2, pillY + 49);
 
     // 底部 Liquid Glass 信息卡（包含网址、电话 18530993088、QQ 1139631444）
     const cardX = 64;
@@ -595,7 +595,7 @@
       btn.textContent = '验证中...';
       try {
         if (state.authMode === 'activate') {
-          await Cloud.signUp({ email, password, nickname: '校园墙管理员', college: '官方运营', anonAlias: '青柚管家 #001' });
+          await Cloud.signUp({ email, password, nickname: '纸飞机管理员', college: '子华 × 三彩 官方运营', anonAlias: '纸飞机管家 #001' });
         } else {
           await Cloud.signIn(email, password);
         }
@@ -664,17 +664,20 @@
     $('#csIdentityPreset').addEventListener('change', () => {
       const v = $('#csIdentityPreset').value;
       if (v === 'official') {
-        $('#csAuthorName').value = '青柚小助手';
-        $('#csCollege').value = '官方运营认证';
-      } else if (v === 'council') {
-        $('#csAuthorName').value = '校园生活委员会';
-        $('#csCollege').value = '官方服务号';
+        $('#csAuthorName').value = '纸飞机小助手';
+        $('#csCollege').value = '子华 × 三彩 官方运营';
+      } else if (v === 'zihua') {
+        $('#csAuthorName').value = '子华小助手';
+        $('#csCollege').value = '子华中学 · 官方服务';
+      } else if (v === 'sancai') {
+        $('#csAuthorName').value = '三彩小助手';
+        $('#csCollege').value = '三彩实验 · 官方服务';
       } else if (v === 'anon') {
         $('#csAuthorName').value = D.pickAnonAlias();
         $('#csCollege').value = '匿名树洞';
       } else {
         $('#csAuthorName').value = '';
-        $('#csCollege').value = '本校同学';
+        $('#csCollege').value = '子华中学 · 八年级';
       }
     });
     $('#csType').addEventListener('change', renderCsExtraFields);
@@ -685,8 +688,8 @@
       if (!content) return toast('请先输入正文内容', 'orange');
       const t = $('#csType').value;
       const preset = $('#csIdentityPreset').value;
-      const authorName = ($('#csAuthorName').value || '青柚小助手').trim();
-      const college = ($('#csCollege').value || '官方运营认证').trim();
+      const authorName = ($('#csAuthorName').value || '纸飞机小助手').trim();
+      const college = ($('#csCollege').value || '子华 × 三彩 官方运营').trim();
       const tags = ($('#csTags').value || '').trim().split(/[\s,#，]+/).filter(Boolean);
       const pinned = $('#csPinnedCheck').checked;
       const meta = pinned ? { pinned: true } : {};
@@ -709,10 +712,10 @@
         meta.area = '教学楼';
         meta.resolved = false;
       } else if (t === 'carpool') {
-        const parts = ($('#csRoute')?.value || '学校南门 -> 高铁站').split(/->|→|-/);
+        const parts = ($('#csRoute')?.value || '子华/三彩校门口 -> 市区').split(/->|→|-/);
         meta.carpoolKind = '拼车出行';
-        meta.from = (parts[0] || '学校南门').trim();
-        meta.to = (parts[1] || '高铁站').trim();
+        meta.from = (parts[0] || '校门口').trim();
+        meta.to = (parts[1] || '市区').trim();
         meta.departTime = ($('#csDepart')?.value || '本周末').trim();
         meta.cost = 'AA';
         meta.totalSeats = 4;
@@ -905,7 +908,7 @@
     $('#downloadPosterBtn').addEventListener('click', () => {
       drawPoster();
       const link = document.createElement('a');
-      link.download = '青柚校园墙-冷启动推广海报.png';
+      link.download = '纸飞机校园墙-冷启动推广海报.png';
       link.href = $('#posterCanvas').toDataURL('image/png');
       link.click();
       toast('高清海报 PNG 已开始下载', 'green');

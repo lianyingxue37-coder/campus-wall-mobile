@@ -1,8 +1,7 @@
 /**
- * 青柚校园墙（CampusWall Mobile）主交互控制器 v1.2
- * - 彻底剥离应用内伪装灵动岛，改用原生悬浮 Liquid Glass 轻提示 Toast
- * - 合理性全面升级：本人帖子状态管理（已出/已找回/删除）、评论回复与点赞、
- *   私信快捷回复、集市上下文定向发布、下拉刷新、撤销举报、匿名花名一键刷新
+ * 纸飞机校园墙（子华 × 三彩联校社区）主交互控制器 v1.8
+ * - 主打服务巩义市子华初级中学 × 巩义市三彩实验学校，同时欢迎周边同学加入
+ * - 支持双校快捷筛选、校徽身份认证标签、手机/邮箱双登、发帖乐观 UI、内置《断链》小游戏窗口
  * - 支持官网演示舞台（?showcase=1）通过 postMessage 驱动自动化交互动画
  */
 (function () {
@@ -26,6 +25,7 @@
   const ui = {
     activeTab: 'feed',
     feedCategory: 'all',
+    feedSchool: 'all',       // 'all' | 'zihua' | 'sancai'
     feedSort: 'hot',
     hubTab: 'market',
     hubFilter: '全部',
@@ -33,6 +33,8 @@
     profileTab: 'mine',
     authMode: 'login',       // 'login' | 'register'
     authChannel: 'phone',    // 'phone' | 'email'
+    authSchool: '子华中学',   // '子华中学' | '三彩实验' | '其他学校'
+    editSchool: '子华中学',
     activeSheet: null,
     detailPostId: null,
     detailReporting: false,
@@ -383,7 +385,7 @@
       return `
         <div class="structured-box">
           <div class="carpool-route">
-            <span>${esc(m.from || '学校南门')}</span>
+            <span>${esc(m.from || '校门口')}</span>
             <span class="route-arrow">───►</span>
             <span>${esc(m.to || '目的地')}</span>
           </div>
@@ -433,6 +435,38 @@
     return '';
   }
 
+  function renderSchoolBadge(text) {
+    const s = String(text || '');
+    if (s.includes('子华') && !s.includes('三彩')) {
+      return '<span class="post-school-tag zihua"><img src="icons/school-zihua.png" alt="子华" width="14" height="14" />子华</span>';
+    }
+    if (s.includes('三彩') && !s.includes('子华')) {
+      return '<span class="post-school-tag sancai"><img src="icons/school-sancai.png" alt="三彩" width="14" height="14" />三彩</span>';
+    }
+    return '';
+  }
+
+  function formatSchoolCollege(school, grade) {
+    const sc = (school || '').trim();
+    const gr = (grade || '').trim();
+    if (sc && gr) return `${sc} · ${gr}`;
+    return sc || gr || '子华×三彩同学';
+  }
+
+  function parseSchoolCollege(raw) {
+    const s = String(raw || '').trim();
+    if (s.includes('子华')) {
+      return { school: '子华中学', grade: s.replace(/^.*子华[^·\s]*\s*·?\s*/, '').trim() };
+    }
+    if (s.includes('三彩')) {
+      return { school: '三彩实验', grade: s.replace(/^.*三彩[^·\s]*\s*·?\s*/, '').trim() };
+    }
+    if (s.includes('其他学校')) {
+      return { school: '其他学校', grade: s.replace(/^其他学校\s*·?\s*/, '').trim() };
+    }
+    return { school: '其他学校', grade: s === '本校同学' ? '' : s };
+  }
+
   function renderPostCard(post, options = {}) {
     const mediaHtml =
       post.media && post.media.length
@@ -449,6 +483,7 @@
     const me = getActiveUser();
     const canDelete = Boolean(options.allowDelete && me && post.authorId === me.id);
     const canUnreport = Boolean(options.allowUnreport);
+    const schoolBadge = post.isAnonymous ? '' : renderSchoolBadge(post.college);
 
     return `
       <article class="post-card" data-post-id="${post.id}">
@@ -459,6 +494,7 @@
             <div class="post-author-meta">
               <div class="post-author-name">
                 <span>${esc(post.author)}</span>
+                ${schoolBadge}
                 ${post.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}
               </div>
               <div class="post-submeta">${esc(post.college)} · ${D.formatRelativeTime(post.createdAt)}</div>
@@ -510,6 +546,13 @@
     if (ui.feedCategory !== 'all') {
       list = list.filter((p) => p.type === ui.feedCategory);
     }
+    if (ui.feedSchool !== 'all') {
+      const kw = ui.feedSchool === 'zihua' ? '子华' : '三彩';
+      list = list.filter((p) => {
+        const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
+        return hay.includes(kw);
+      });
+    }
     if (ui.feedSort === 'anon') {
       list = list.filter((p) => p.isAnonymous);
     }
@@ -529,7 +572,8 @@
       });
     }
 
-    $('#feedCount').textContent = `共 ${list.length} 条校园动态`;
+    const schoolPrefix = ui.feedSchool === 'zihua' ? '子华中学 · ' : ui.feedSchool === 'sancai' ? '三彩实验 · ' : '';
+    $('#feedCount').textContent = `${schoolPrefix}共 ${list.length} 条动态`;
     const feedEl = $('#feedList');
     if (!list.length) {
       feedEl.innerHTML = `
@@ -539,8 +583,8 @@
             <span class="school-collab-x">×</span>
             <img class="school-collab-emblem" src="icons/school-sancai.png" alt="三彩" style="width:34px;height:34px" />
           </div>
-          <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">主子华 × 三彩 · 青柚校园墙</div>
-          <div>该频道暂时还没有内容，点击右下角「+」抢个沙发吧！</div>
+          <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">纸飞机 · 子华 × 三彩联校墙</div>
+          <div>${schoolPrefix ? '该校频道' : '该频道'}暂时还没有纸飞机落脚，点右下角「+」发出第一条吧！</div>
         </div>`;
       return;
     }
@@ -769,8 +813,8 @@
           <img class="school-collab-emblem" src="icons/school-sancai.png" alt="巩义市三彩实验学校" />
         </div>
         <div class="school-collab-meta">
-          <div class="school-collab-title">主子华 × 三彩</div>
-          <div class="school-collab-sub">巩义市子华初级中学 × 巩义市三彩实验学校 · 青柚专属校园墙</div>
+          <div class="school-collab-title">纸飞机 · 子华 × 三彩</div>
+          <div class="school-collab-sub">主打服务巩义市子华初级中学与巩义市三彩实验学校，也欢迎周边同学交流</div>
         </div>
       </div>
 
@@ -849,7 +893,7 @@
         <div class="setting-row" style="cursor: pointer" id="copyDevQqRow">
           <div>
             <div class="setting-label tabular-nums">官方 QQ 群：1139631444</div>
-            <div class="setting-sub">点击一键复制群号，欢迎加入青柚官方交流群</div>
+            <div class="setting-sub">点击一键复制群号，欢迎加入纸飞机官方交流群</div>
           </div>
           <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">复制 ›</span>
         </div>
@@ -1041,7 +1085,7 @@
         <div class="field-card field-grid">
           <div>
             <label class="field-label">表白对象 / 特征</label>
-            <input class="field-input" id="f_target" placeholder="三教白卫衣同学" />
+            <input class="field-input" id="f_target" placeholder="教学楼穿白卫衣同学" />
           </div>
           <div>
             <label class="field-label">心动氛围</label>
@@ -1071,20 +1115,20 @@
               <label class="field-label">区域分类</label>
               <select class="field-input" id="f_area">
                 <option value="教学楼">教学楼</option>
-                <option value="食堂">食堂</option>
-                <option value="图书馆">图书馆</option>
                 <option value="操场">操场</option>
+                <option value="食堂">食堂</option>
+                <option value="校门口">校门口</option>
               </select>
             </div>
           </div>
           <div class="field-grid">
             <div>
               <label class="field-label">物品名称</label>
-              <input class="field-input" id="f_itemName" placeholder="校园卡 / 耳机" />
+              <input class="field-input" id="f_itemName" placeholder="校园卡 / 水杯 / 耳机" />
             </div>
             <div>
               <label class="field-label">具体地点</label>
-              <input class="field-input" id="f_location" placeholder="三教204 / 二食堂" />
+              <input class="field-input" id="f_location" placeholder="一楼走廊 / 操场看台" />
             </div>
           </div>
         </div>
@@ -1114,7 +1158,7 @@
             </div>
             <div>
               <label class="field-label">自提地点</label>
-              <input class="field-input" id="f_campus" value="东区宿舍楼下自提" />
+              <input class="field-input" id="f_campus" value="校门口 / 课间面交" />
             </div>
           </div>
         </div>
@@ -1125,21 +1169,21 @@
           <div class="field-grid" style="margin-bottom: 10px;">
             <div>
               <label class="field-label">出发地 / 地点</label>
-              <input class="field-input" id="f_from" placeholder="学校南门" />
+              <input class="field-input" id="f_from" placeholder="子华 / 三彩校门口" />
             </div>
             <div>
               <label class="field-label">目的地 / 场地</label>
-              <input class="field-input" id="f_to" placeholder="高铁站 / 体育馆" />
+              <input class="field-input" id="f_to" placeholder="市区 / 体育馆" />
             </div>
           </div>
           <div class="field-grid">
             <div>
               <label class="field-label">出发时间</label>
-              <input class="field-input" id="f_time" placeholder="周六 09:00" />
+              <input class="field-input" id="f_time" placeholder="周五放学 17:30" />
             </div>
             <div>
               <label class="field-label">费用说明</label>
-              <input class="field-input" id="f_cost" value="AA ¥20/人" />
+              <input class="field-input" id="f_cost" value="AA 拼车" />
             </div>
           </div>
         </div>
@@ -1148,21 +1192,21 @@
       extraFields = `
         <div class="field-card" style="display:flex; flex-direction:column; gap:8px;">
           <label class="field-label" style="margin-bottom:0">投票选项（至少填写 2 项）</label>
-          <input class="field-input" id="f_opt1" placeholder="选项 1（如：支持延长图书馆闭馆时间）" />
-          <input class="field-input" id="f_opt2" placeholder="选项 2（如：维持现状）" />
+          <input class="field-input" id="f_opt1" placeholder="选项 1（如：周末约篮球友谊赛）" />
+          <input class="field-input" id="f_opt2" placeholder="选项 2（如：约羽毛球双打）" />
           <input class="field-input" id="f_opt3" placeholder="选项 3（可选）" />
         </div>
       `;
     }
 
     const placeholders = {
-      confess: '写下想对 TA 说的话，或者捞人的时间地点特征...',
+      confess: '折一只纸飞机，写下想对 TA 说的话，或者捞人的时间地点特征...',
       secret: '放心说吧，这里会用随机校园花名保护你的隐私...',
       lost: '详细描述物品特征、遗失或拾获时间以及联系方式...',
-      market: '描述物品型号、使用时长、是否支持校内当面验货...',
-      carpool: '说明行程安排、行李情况或搭子要求...',
-      poll: '发起一个全校同学都关心的投票话题吧...',
-      study: '分享学习资料、选课避坑或求助校园问题...',
+      market: '描述物品型号、成色与放学校门口验货方式...',
+      carpool: '说明放学/周末行程安排或运动搭子要求...',
+      poll: '发起一个子华 × 三彩同学都关心的投票话题吧...',
+      study: '分享错题笔记、学习资料或求助校园问题...',
     };
 
     $('#composeSheetBody').innerHTML = `
@@ -1230,7 +1274,7 @@
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
-            <div class="setting-sub">将以「${esc((getActiveUser() && getActiveUser().anonAlias) || appState.user.anonAlias)}」展示，不暴露真实院系</div>
+            <div class="setting-sub">将以「${esc((getActiveUser() && getActiveUser().anonAlias) || appState.user.anonAlias)}」展示，不暴露真实姓名与班级</div>
           </div>
           <button type="button" class="ios-switch ${ui.compose.isAnonymous ? 'on' : ''}" id="composeAnonSwitch" aria-label="匿名发布"></button>
         </div>
@@ -1279,8 +1323,8 @@
       meta.sold = false;
     } else if (t === 'carpool') {
       meta.carpoolKind = '拼车出行';
-      meta.from = ($('#f_from')?.value || '').trim() || '学校南门';
-      meta.to = ($('#f_to')?.value || '').trim() || '市区高铁站';
+      meta.from = ($('#f_from')?.value || '').trim() || '校门口';
+      meta.to = ($('#f_to')?.value || '').trim() || '市区';
       meta.departTime = ($('#f_time')?.value || '').trim() || '本周末';
       meta.cost = ($('#f_cost')?.value || '').trim() || 'AA 拼车';
       meta.totalSeats = 4;
@@ -1652,7 +1696,7 @@
             <span class="emblem-x">×</span>
             <img src="icons/school-sancai.png" alt="三彩" width="20" height="20" />
           </span>
-          <span>主子华 × 三彩 · 专属校园墙</span>
+          <span>纸飞机 · 子华 × 三彩联校社区</span>
         </div>
       </div>
       <div class="hub-segment-wrap" style="padding: 0 0 12px;">
@@ -1692,8 +1736,20 @@
             ? `
           <label class="field-label">昵称</label>
           <input class="field-input" id="authNickInput" placeholder="如：小陈 / 晚风" style="margin-bottom:10px" />
-          <label class="field-label">学院与年级（可选）</label>
-          <input class="field-input" id="authCollegeInput" placeholder="如：计算机学院 · 大二" />
+          <label class="field-label">所属学校（发帖自动亮出对应校徽）</label>
+          <div class="school-picker-grid">
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '子华中学' ? 'active' : ''}" data-auth-school="子华中学">
+              <img src="icons/school-zihua.png" alt="" width="16" height="16" />子华中学
+            </button>
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '三彩实验' ? 'active' : ''}" data-auth-school="三彩实验">
+              <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
+            </button>
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '其他学校' ? 'active' : ''}" data-auth-school="其他学校">
+              其他学校
+            </button>
+          </div>
+          <label class="field-label">年级与班级（可选）</label>
+          <input class="field-input" id="authCollegeInput" placeholder="如：八年级 · 3班 / 九年级 / 校友" />
         `
             : ''
         }
@@ -1711,17 +1767,35 @@
   }
 
   // ─── SHEET 6：编辑个人资料 ─────────────────────────────────
-  function openEditProfileSheet() {
-    const me = getActiveUser();
-    if (!me) return openAuthSheet('login');
+  function renderEditProfileSheet(me, gradeVal) {
     $('#editProfileSheetBody').innerHTML = `
       <div class="field-card">
         <label class="field-label">个人昵称</label>
         <input class="field-input" id="editNickInput" value="${esc(me.name)}" placeholder="输入昵称" style="margin-bottom:10px" />
-        <label class="field-label">学院与年级</label>
-        <input class="field-input" id="editCollegeInput" value="${esc(me.college)}" placeholder="如：电子信息学院 · 大三" />
+        <label class="field-label">所属学校（发帖亮出对应小校徽）</label>
+        <div class="school-picker-grid">
+          <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '子华中学' ? 'active' : ''}" data-edit-school="子华中学">
+            <img src="icons/school-zihua.png" alt="" width="16" height="16" />子华中学
+          </button>
+          <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '三彩实验' ? 'active' : ''}" data-edit-school="三彩实验">
+            <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
+          </button>
+          <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '其他学校' ? 'active' : ''}" data-edit-school="其他学校">
+            其他学校
+          </button>
+        </div>
+        <label class="field-label">年级与班级（可选）</label>
+        <input class="field-input" id="editCollegeInput" value="${esc(gradeVal)}" placeholder="如：八年级 · 3班 / 九年级" />
       </div>
     `;
+  }
+
+  function openEditProfileSheet() {
+    const me = getActiveUser();
+    if (!me) return openAuthSheet('login');
+    const parsed = parseSchoolCollege(me.college);
+    ui.editSchool = parsed.school;
+    renderEditProfileSheet(me, parsed.grade);
     openSheet('editProfileSheet');
   }
 
@@ -2078,6 +2152,14 @@
       renderFeed();
     });
 
+    $('#schoolFilterRow')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-school-filter]');
+      if (!btn) return;
+      ui.feedSchool = btn.dataset.schoolFilter;
+      $('#schoolFilterRow').querySelectorAll('.school-filter-chip').forEach((b) => b.classList.toggle('active', b === btn));
+      renderFeed();
+    });
+
     $('#sortPills').addEventListener('click', (e) => {
       const btn = e.target.closest('[data-sort]');
       if (!btn) return;
@@ -2147,7 +2229,8 @@
       const me = getActiveUser();
       if (!me) return;
       const nickname = ($('#editNickInput')?.value || '').trim();
-      const college = ($('#editCollegeInput')?.value || '').trim();
+      const grade = ($('#editCollegeInput')?.value || '').trim();
+      const college = formatSchoolCollege(ui.editSchool, grade);
       if (!nickname) {
         notifyToast('昵称不能为空', 'orange');
         return;
@@ -2157,7 +2240,7 @@
           id: me.id,
           email: me.rawContact || me.email,
           nickname,
-          college: college || '本校同学',
+          college,
           avatar_bg: me.avatarBg,
           anon_alias: me.anonAlias,
         });
@@ -2371,6 +2454,20 @@
         return;
       }
 
+      const authSchoolBtn = e.target.closest('[data-auth-school]');
+      if (authSchoolBtn) {
+        ui.authSchool = authSchoolBtn.dataset.authSchool;
+        document.querySelectorAll('[data-auth-school]').forEach((b) => b.classList.toggle('active', b === authSchoolBtn));
+        return;
+      }
+
+      const editSchoolBtn = e.target.closest('[data-edit-school]');
+      if (editSchoolBtn) {
+        ui.editSchool = editSchoolBtn.dataset.editSchool;
+        document.querySelectorAll('[data-edit-school]').forEach((b) => b.classList.toggle('active', b === editSchoolBtn));
+        return;
+      }
+
       if (e.target.closest('#authSubmitBtn')) {
         const account = ($('#authAccountInput')?.value || '').trim();
         const password = ($('#authPassInput')?.value || '').trim();
@@ -2401,7 +2498,7 @@
                 channel,
                 password,
                 nickname: ($('#authNickInput')?.value || '').trim(),
-                college: ($('#authCollegeInput')?.value || '').trim() || '本校同学',
+                college: formatSchoolCollege(ui.authSchool, ($('#authCollegeInput')?.value || '').trim()),
                 anonAlias: D.pickAnonAlias(),
               })
             : Cloud.signIn(account, password, channel);
