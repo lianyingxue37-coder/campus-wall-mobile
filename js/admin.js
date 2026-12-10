@@ -28,10 +28,10 @@
     users: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.5.0',
+      latestVersion: '2.6.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 通知中心升级为 X 风格，支持点开直达原帖评论/好友主页/通知详情页\n2. 全面打磨单文字按键液态光晕动效、边缘右滑返回与 120Hz 橡皮筋刷新\n3. 新增物理声学微音效、手机分级震动反馈、主题强调色与通知偏好管理',
+      notes: '1. 新增自定义头像上传裁剪，同步展示全站\n2. 新增权益称号系统与「恋樱雪（雪花×樱花×恋心）」官方认证徽章\n3. 精简我的页面重复设置入口，交互更清爽',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
@@ -523,19 +523,27 @@
       if (p.author_id) postCountMap[p.author_id] = (postCountMap[p.author_id] || 0) + 1;
     });
 
+    const officialSvg = `<svg style="width:17px;height:17px;vertical-align:-3px;margin-left:4px" viewBox="0 0 24 24"><defs><linearGradient id="admSnow" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#0284C7"/></linearGradient><linearGradient id="admSakura" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF5C97"/><stop offset="100%" stop-color="#FFB8D4"/></linearGradient></defs><g stroke="url(#admSnow)" stroke-width="1.5" stroke-linecap="round" fill="none"><path d="M12 1.4v21.2M2.8 6.7l18.4 10.6M21.2 6.7L2.8 17.3"/></g><g fill="url(#admSakura)" stroke="#fff" stroke-width="0.4"><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(72 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(144 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(216 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(288 12 12)"/></g><circle cx="12" cy="12" r="4.3" fill="#FF3B7F" stroke="#fff" stroke-width="0.9"/><path fill="#fff" d="M12 14.75l-.34-.31C10.1 13.02 9.1 12.1 9.1 11.02c0-.89.7-1.58 1.58-1.58.5 0 .98.24 1.32.61.34-.37.82-.61 1.32-.61.88 0 1.58.69 1.58 1.58 0 1.08-1 2-2.56 3.42l-.34.31z"/></svg>`;
+
     el.innerHTML = list
       .map((u) => {
         const online = isUserOnline(u);
         const pCount = postCountMap[u.id] || 0;
+        const ents = Array.isArray(u.entitlements) ? u.entitlements : [];
+        const hasOfficial = ents.includes('official');
+        const avatarInner = u.avatar_url
+          ? `<img src="${esc(u.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" />`
+          : esc((u.nickname || '校').slice(0, 1));
         return `
-      <article class="item-card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;">
+      <article class="item-card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;">
         <div style="display:flex;align-items:center;gap:12px;">
-          <div style="width:42px;height:42px;border-radius:50%;background:${esc(u.avatar_bg || '#007AFF')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;">
-            ${esc((u.nickname || '校').slice(0, 1))}
+          <div style="width:42px;height:42px;border-radius:50%;overflow:hidden;background:${esc(u.avatar_bg || '#007AFF')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;flex-shrink:0;">
+            ${avatarInner}
           </div>
           <div>
             <div style="font-size:15px;font-weight:700">
               ${esc(u.nickname)}
+              ${hasOfficial ? officialSvg : ''}
               ${online ? '<span class="online-dot-inline" title="5 分钟内在线"></span>' : ''}
               <span style="font-size:12px;font-weight:500;color:var(--hig-text-3);margin-left:4px">${esc(u.college)}</span>
             </div>
@@ -543,7 +551,12 @@
             ${u.bio ? `<div style="font-size:12px;color:var(--hig-text-2);margin-top:2px">签名：${esc(u.bio)}</div>` : ''}
           </div>
         </div>
-        <span style="font-size:12px;color:var(--hig-text-4)" class="tabular-nums">注册于 ${D.formatRelativeTime(new Date(u.created_at).getTime())}</span>
+        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+          <button type="button" class="btn-ghost ${hasOfficial ? 'btn-danger' : ''} lg-tactile" style="height:32px;padding:0 12px;font-size:12px" data-toggle-official="${esc(u.id)}">
+            ${hasOfficial ? '收回官方权益' : '❄️🌸 授予官方权益并装配'}
+          </button>
+          <span style="font-size:12px;color:var(--hig-text-4)" class="tabular-nums">注册于 ${D.formatRelativeTime(new Date(u.created_at).getTime())}</span>
+        </div>
       </article>`;
       })
       .join('');
@@ -1013,6 +1026,30 @@
     $('#userSearchInput')?.addEventListener('input', (e) => {
       state.userQuery = e.target.value;
       renderUsers();
+    });
+    $('#adminUserList')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-toggle-official]');
+      if (!btn) return;
+      const uid = btn.dataset.toggleOfficial;
+      const u = state.users.find((x) => x.id === uid);
+      if (!u) return;
+      const prevEnts = Array.isArray(u.entitlements) ? u.entitlements : [];
+      const hasOfficial = prevEnts.includes('official');
+      const nextEnts = hasOfficial ? prevEnts.filter((x) => x !== 'official') : [...prevEnts, 'official'];
+      const nextEquipped = hasOfficial ? (u.equipped_title === 'official' ? '' : u.equipped_title || '') : 'official';
+      btn.disabled = true;
+      try {
+        await api(`/rest/v1/campus_profiles?id=eq.${encodeURIComponent(uid)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ entitlements: nextEnts, equipped_title: nextEquipped, updated_at: new Date().toISOString() }),
+        });
+        toast(hasOfficial ? `已收回 ${u.nickname} 的官方权益` : `已为 ${u.nickname} 授予并装配官方徽章`, 'green');
+        await loadAllData();
+      } catch (err) {
+        btn.disabled = false;
+        toast(`操作失败：${err.message}`, 'red');
+      }
     });
 
     // 版本更新与热发布控制

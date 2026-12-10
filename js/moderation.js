@@ -129,11 +129,60 @@
     });
   }
 
+  /**
+   * 自定义头像居中正方形裁剪压缩（256×256，JPEG 0.86，约 15–30KB，清晰秒加载）
+   */
+  function compressAvatarFile(file, size = 256, quality = 0.86) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith('image/')) {
+        reject(new Error('请选择有效的图片文件作为头像'));
+        return;
+      }
+      if (file.size > 15 * 1024 * 1024) {
+        reject(new Error('原图超过 15MB，请选择更小的图片'));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error('读取头像失败'));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error('无法解析该图片格式'));
+        img.onload = () => {
+          const nw = img.naturalWidth || img.width;
+          const nh = img.naturalHeight || img.height;
+          const side = Math.min(nw, nh);
+          const sx = Math.floor((nw - side) / 2);
+          const sy = Math.floor((nh - side) / 2);
+          const canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext('2d');
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          const dataUrl = canvas.toDataURL('image/jpeg', quality);
+          canvas.toBlob(
+            (blob) => {
+              resolve({
+                dataUrl,
+                blob,
+                sizeKB: blob ? Math.round(blob.size / 1024) : Math.round((dataUrl.length * 0.75) / 1024),
+              });
+            },
+            'image/jpeg',
+            quality
+          );
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   global.CampusModeration = {
     REPORT_REASONS,
     setCustomWords,
     checkContent,
     checkRateLimit,
     compressImageFile,
+    compressAvatarFile,
   };
 })(window);

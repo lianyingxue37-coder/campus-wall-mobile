@@ -285,8 +285,10 @@
       nickname: (profile.nickname || '校园同学').trim().slice(0, 24),
       college: (profile.college || '子华×三彩同学').trim().slice(0, 32),
       avatar_bg: profile.avatar_bg || '#007AFF',
+      avatar_url: String(profile.avatar_url || '').trim(),
       anon_alias: profile.anon_alias || '纸飞机折痕 #409',
       bio: String(profile.bio || '').trim().slice(0, 80),
+      equipped_title: String(profile.equipped_title || '').trim(),
       last_seen_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
@@ -315,9 +317,9 @@
     } catch {}
   }
 
-  async function fetchProfiles(limit = 60) {
+  async function fetchProfiles(limit = 80) {
     const rows = await requestJson(
-      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,bio,last_seen_at,created_at&order=last_seen_at.desc.nullslast&limit=${limit}`
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,bio,last_seen_at,created_at&order=last_seen_at.desc.nullslast&limit=${limit}`
     );
     return Array.isArray(rows) ? rows : [];
   }
@@ -327,7 +329,7 @@
     if (!q) return fetchProfiles(limit);
     const enc = encodeURIComponent(`*${q}*`);
     const rows = await requestJson(
-      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,bio,last_seen_at&or=(nickname.ilike.${enc},college.ilike.${enc},bio.ilike.${enc})&order=last_seen_at.desc.nullslast&limit=${limit}`
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,bio,last_seen_at&or=(nickname.ilike.${enc},college.ilike.${enc},bio.ilike.${enc})&order=last_seen_at.desc.nullslast&limit=${limit}`
     );
     return Array.isArray(rows) ? rows : [];
   }
@@ -558,10 +560,10 @@
     }));
   }
 
-  async function uploadImage(blob) {
+  async function uploadImage(blob, prefix = 'post') {
     const cfg = getConfig();
     if (!cfg.enabled || !blob) return null;
-    const filename = `post_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
+    const filename = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
     const res = await fetchAcrossRoutes(`/storage/v1/object/campus-media/${filename}`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
@@ -569,6 +571,10 @@
     });
     if (!res.ok) throw new Error('云端图片上传失败');
     return `${cfg.directUrl}/storage/v1/object/public/campus-media/${filename}`;
+  }
+
+  async function uploadAvatar(blob) {
+    return uploadImage(blob, 'avatar');
   }
 
   async function createPost(post) {
@@ -741,6 +747,7 @@
     fetchAppRelease,
     fetchSensitiveWords,
     uploadImage,
+    uploadAvatar,
     createPost,
     deletePost,
     addComment,

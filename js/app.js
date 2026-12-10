@@ -86,7 +86,34 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.5.0';
+  const APP_VERSION = '2.6.0';
+
+  // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
+  const ENTITLEMENT_CATALOG = {
+    official: {
+      id: 'official',
+      label: '官方',
+      fullTitle: '恋樱雪 · 官方认证',
+      desc: '雪花 × 樱花 × 恋心官方专属认证徽章，权益解锁后可装饰在昵称右侧',
+      // 雪花六芒冰晶 × 五瓣樱花 × 中心恋心（X 认证核心小徽章尺寸优化）
+      svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="pfSnowIce" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#0284C7"/></linearGradient><linearGradient id="pfSakuraPink" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF5C97"/><stop offset="55%" stop-color="#FF85B3"/><stop offset="100%" stop-color="#FFB8D4"/></linearGradient></defs><g stroke="url(#pfSnowIce)" stroke-width="1.55" stroke-linecap="round" fill="none"><path d="M12 1.4v21.2M2.8 6.7l18.4 10.6M21.2 6.7L2.8 17.3"/><path d="M10.2 3.4L12 5l1.8-1.6M10.2 20.6L12 19l1.8 1.6M4.7 5.7l.4 2.3-2.2.8M19.3 18.3l-.4-2.3 2.2-.8M19.3 5.7l-.4 2.3 2.2.8M4.7 18.3l.4-2.3-2.2-.8" stroke-width="1.2"/></g><g fill="url(#pfSakuraPink)" stroke="#FFFFFF" stroke-width="0.45"><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(72 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(144 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(216 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(288 12 12)"/></g><circle cx="12" cy="12" r="4.3" fill="#FF3B7F" stroke="#FFFFFF" stroke-width="0.9"/><path fill="#FFFFFF" d="M12 14.75l-.34-.31C10.1 13.02 9.1 12.1 9.1 11.02c0-.89.7-1.58 1.58-1.58.5 0 .98.24 1.32.61.34-.37.82-.61 1.32-.61.88 0 1.58.69 1.58 1.58 0 1.08-1 2-2.56 3.42l-.34.31z"/></svg>`,
+    },
+  };
+
+  function renderTitleBadge(equippedTitle, size = 'sm') {
+    const id = String(equippedTitle || '').trim();
+    const item = id && ENTITLEMENT_CATALOG[id];
+    if (!item) return '';
+    return `<span class="title-badge-icon ${size === 'lg' ? 'lg' : ''}" data-badge-info="${esc(item.id)}" title="${esc(item.fullTitle)}" role="img" aria-label="${esc(item.fullTitle)}">${item.svg}</span>`;
+  }
+
+  function renderAvatarInner(avatarUrl, fallbackText) {
+    const url = String(avatarUrl || '').trim();
+    if (url && /^(https?:\/\/|data:image\/)/i.test(url)) {
+      return `<img class="avatar-img" src="${esc(url)}" alt="" loading="lazy" />`;
+    }
+    return esc(fallbackText || '校');
+  }
 
   function compareVersions(a, b) {
     const pa = String(a || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -166,6 +193,9 @@
     authSchool: '子华中学',   // '子华中学' | '三彩实验' | '其他学校'
     editSchool: '子华中学',
     editAvatarBg: '#007AFF',
+    editAvatarUrl: '',
+    editAvatarFile: null,
+    editEquippedTitle: '',
     editingPostId: null,
     settingsPwdOpen: false,
     settingsGuidelineOpen: false,
@@ -263,6 +293,9 @@
         nickname: me.name,
         college: me.college,
         avatar_bg: me.avatarBg,
+        avatar_url: me.avatarUrl || '',
+        entitlements: me.entitlements || [],
+        equipped_title: me.equippedTitle || '',
         bio: me.bio || '',
         last_seen_at: new Date().toISOString(),
       };
@@ -275,6 +308,9 @@
         nickname: fromPost.author || '校园同学',
         college: fromPost.college || '子华×三彩同学',
         avatar_bg: fromPost.avatarBg || '#007AFF',
+        avatar_url: (fromPost.meta && fromPost.meta.avatarUrl) || '',
+        entitlements: [],
+        equipped_title: (fromPost.meta && fromPost.meta.equippedTitle) || '',
         bio: '',
         last_seen_at: null,
       };
@@ -284,6 +320,9 @@
       nickname: '校园同学',
       college: '子华×三彩同学',
       avatar_bg: '#007AFF',
+      avatar_url: '',
+      entitlements: [],
+      equipped_title: '',
       bio: '',
       last_seen_at: null,
     };
@@ -294,7 +333,7 @@
     if (!btn) return;
     const me = getActiveUser();
     if (me) {
-      btn.textContent = me.avatarText;
+      btn.innerHTML = renderAvatarInner(me.avatarUrl, me.avatarText);
       btn.style.background = me.avatarBg || '#007AFF';
       btn.title = `${me.name} · 点击进入我的主页`;
     } else {
@@ -307,12 +346,17 @@
   function getActiveUser() {
     const sess = Cloud && Cloud.getSession();
     if (!sess || !sess.user) return null;
-    const p = Cloud.getCachedProfile() || {};
+    const cached = Cloud.getCachedProfile() || {};
+    const live = social.profileMap[sess.user.id] || {};
+    const p = { ...cached, ...live };
     const rawContact = p.email || (sess.user.user_metadata && sess.user.user_metadata.contact) || sess.user.email || '';
     const displayContact = Cloud.formatDisplayAccount ? Cloud.formatDisplayAccount(rawContact) : rawContact;
     const name = p.nickname || (sess.user.user_metadata && sess.user.user_metadata.nickname) || displayContact.split('@')[0] || '校园同学';
     const college = p.college || (sess.user.user_metadata && sess.user.user_metadata.college) || '本校同学';
     const avatarBg = p.avatar_bg || '#007AFF';
+    const avatarUrl = p.avatar_url || '';
+    const entitlements = Array.isArray(p.entitlements) ? p.entitlements : [];
+    const equippedTitle = p.equipped_title && entitlements.includes(p.equipped_title) ? p.equipped_title : '';
     const anonAlias = p.anon_alias || appState.user.anonAlias || D.pickAnonAlias();
     return {
       id: sess.user.id,
@@ -321,7 +365,10 @@
       name,
       college,
       avatarBg,
+      avatarUrl,
       avatarText: name.slice(0, 1).toUpperCase(),
+      entitlements,
+      equippedTitle,
       bio: p.bio || '',
       anonAlias,
       defaultAnon: Boolean(appState.user.defaultAnon),
@@ -1118,21 +1165,23 @@
     const isFriendsOnly = post.meta && post.meta.visibility === 'friends';
     const canOpenUser = !post.isAnonymous && post.authorId && !String(post.authorId).startsWith('u_other_');
     const userAttr = canOpenUser ? `data-open-user="${esc(post.authorId)}"` : '';
-    const peerProf = canOpenUser ? social.profileMap[post.authorId] : null;
+    const peerProf = canOpenUser ? resolveUserProfile(post.authorId, post) : null;
     const onlineDot = peerProf && isUserOnline(peerProf.last_seen_at) ? '<span class="x-online-dot" title="在线"></span>' : '';
+    const postAvatarUrl = !post.isAnonymous ? (peerProf && peerProf.avatar_url) || (post.meta && post.meta.avatarUrl) || '' : '';
+    const postTitleBadge = !post.isAnonymous ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || '') : '';
 
     return `
       <article class="post-card" data-post-id="${post.id}">
         ${post.meta && post.meta.pinned ? '<div style="margin-bottom:6px;padding-left:52px;"><span class="tag-chip" style="background:var(--hig-orange-soft);color:var(--hig-orange);font-weight:700">📌 置顶公告</span></div>' : ''}
         <div class="x-post-row">
           <div class="x-avatar-col">
-            <button type="button" class="avatar x-avatar-btn" ${userAttr} style="background: ${esc(post.avatarBg || '#007AFF')}">${esc(post.avatarText || '校')}</button>
+            <button type="button" class="avatar x-avatar-btn" ${userAttr} style="background: ${esc((peerProf && peerProf.avatar_bg) || post.avatarBg || '#007AFF')}">${renderAvatarInner(postAvatarUrl, post.avatarText || '校')}</button>
             ${onlineDot}
           </div>
           <div class="x-post-main">
             <div class="x-post-header">
               <div class="x-author-line">
-                <span class="x-author-name" ${userAttr}>${esc(post.author)}</span>
+                <span class="x-author-name" ${userAttr}>${esc(post.author)}${postTitleBadge}</span>
                 ${schoolBadge}
                 ${post.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}
                 ${isFriendsOnly ? '<span class="x-vis-badge">👥 好友可见</span>' : ''}
@@ -1443,12 +1492,12 @@
     return `
       <article class="friend-row">
         <div class="x-avatar-col">
-          <button type="button" class="avatar x-avatar-btn" data-open-user="${esc(u.id)}" style="background:${esc(u.avatar_bg || '#007AFF')};width:42px;height:42px;font-size:16px">${esc((u.nickname || '同').slice(0, 1))}</button>
+          <button type="button" class="avatar x-avatar-btn" data-open-user="${esc(u.id)}" style="background:${esc(u.avatar_bg || '#007AFF')};width:42px;height:42px;font-size:16px">${renderAvatarInner(u.avatar_url, (u.nickname || '同').slice(0, 1))}</button>
           ${online ? '<span class="x-online-dot" title="在线"></span>' : ''}
         </div>
         <div class="friend-row-info" data-open-user="${esc(u.id)}">
           <div class="friend-row-name">
-            <span>${esc(u.nickname || '校园同学')}</span>
+            <span>${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title)}</span>
             ${schoolBadge}
           </div>
           <div class="friend-row-sub">${esc(extra.remark ? `验证：${extra.remark}` : u.bio || u.college || '子华×三彩同学')}${online ? ' · 🟢 在线' : ''}</div>
@@ -1558,12 +1607,12 @@
           return `
             <article class="chat-row lg-tactile" data-open-chat="${c.id}">
               <div class="x-avatar-col">
-                <div class="avatar" style="background: ${esc(c.avatarBg)}">${esc(c.avatarText)}</div>
+                <div class="avatar" style="background: ${esc((peerProf && peerProf.avatar_bg) || c.avatarBg)}">${renderAvatarInner(peerProf && peerProf.avatar_url, c.avatarText)}</div>
                 ${online ? '<span class="x-online-dot" title="在线"></span>' : ''}
               </div>
               <div class="chat-row-body">
                 <div class="chat-row-top">
-                  <span class="chat-peer-name">${esc(c.peerName)} ${renderSchoolBadge(c.peerCollege)}</span>
+                  <span class="chat-peer-name">${esc(c.peerName)}${renderTitleBadge(peerProf && peerProf.equipped_title)} ${renderSchoolBadge(c.peerCollege)}</span>
                   <span class="chat-time tabular-nums">${esc(last.time)}</span>
                 </div>
                 <div class="chat-context">${esc(c.contextBadge || '好友私聊')}</div>
@@ -1658,10 +1707,10 @@
       ? `
       <div class="profile-card">
         <div class="profile-top">
-          <div class="avatar profile-avatar" style="background: ${esc(me.avatarBg)}">${esc(me.avatarText)}</div>
+          <div class="avatar profile-avatar" style="background: ${esc(me.avatarBg)};cursor:pointer" id="profileAvatarEditBtn" title="点击更换头像">${renderAvatarInner(me.avatarUrl, me.avatarText)}</div>
           <div style="flex:1;min-width:0;">
             <div class="profile-name-row">
-              <span class="profile-name">${esc(me.name)}</span>
+              <span class="profile-name">${esc(me.name)}${renderTitleBadge(me.equippedTitle, 'lg')}</span>
               ${renderSchoolBadge(me.college)}
               <span class="verified-chip">✓ 已登录</span>
             </div>
@@ -1673,7 +1722,7 @@
                 <span>匿名花名：${esc(me.anonAlias)}</span>
                 <span>↻</span>
               </button>
-              <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0;background:var(--hig-blue-soft);color:var(--hig-blue)" id="openEditProfileBtn">编辑资料</button>
+              <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0;background:var(--hig-blue-soft);color:var(--hig-blue)" id="openEditProfileBtn">头像与资料</button>
             </div>
           </div>
         </div>
@@ -1726,8 +1775,8 @@
       <div class="settings-group">
         <div class="setting-row" style="cursor: pointer" id="openSettingsRow">
           <div>
-            <div class="setting-label">⚙️ 设置中心（安全、隐私、字号、缓存）</div>
-            <div class="setting-sub">修改密码、头像配色、黑名单管理、字体大小与社区公约</div>
+            <div class="setting-label">个性设置、震动音效与隐私安全</div>
+            <div class="setting-sub">震动、交互音效、主题强调色、通知偏好、改密与缓存</div>
           </div>
           <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">进入 ›</span>
         </div>
@@ -2532,10 +2581,12 @@
           .map((c) => {
             const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
             const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
+            const cmtProf = !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
+            const cmtBadge = cmtProf ? renderTitleBadge(cmtProf.equipped_title) : '';
             return `
           <div class="comment-item ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
             <div class="comment-head">
-              <span class="comment-author">${esc(c.author)} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
+              <span class="comment-author">${esc(c.author)}${cmtBadge} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
               <span class="comment-time">${esc(c.time)}</span>
             </div>
             <div class="comment-text">${esc(c.text)}</div>
@@ -2878,11 +2929,11 @@
       <div class="x-user-banner ${schoolCls}"></div>
       <div class="x-user-head">
         <div class="x-user-avatar-row">
-          <div class="x-user-avatar-lg" style="background:${esc(u.avatar_bg || '#007AFF')}">${esc((u.nickname || '同').slice(0, 1))}</div>
+          <div class="x-user-avatar-lg" style="background:${esc(u.avatar_bg || '#007AFF')}">${renderAvatarInner(u.avatar_url, (u.nickname || '同').slice(0, 1))}</div>
           <span class="verified-chip" style="background:${online ? 'var(--hig-green-soft)' : 'rgba(120,120,128,0.14)'};color:${online ? 'var(--hig-green)' : 'var(--hig-text-3)'}">${online ? '🟢 在线' : esc(formatPresenceText(u.last_seen_at))}</span>
         </div>
         <div class="profile-name-row">
-          <span class="profile-name">${esc(u.nickname || '校园同学')}</span>
+          <span class="profile-name">${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'lg')}</span>
           ${renderSchoolBadge(u.college)}
           ${relation === 'friend' ? '<span class="verified-chip">✓ 好友</span>' : ''}
         </div>
@@ -3443,11 +3494,56 @@
     requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
   }
 
-  // ─── SHEET 6：编辑个人资料（含头像配色与个性签名） ─────────
+  // ─── SHEET 6：编辑个人资料（自定义头像、配色、签名与权益称号装配） ─
   function renderEditProfileSheet(me, gradeVal) {
+    const previewUrl = (ui.editAvatarFile && ui.editAvatarFile.dataUrl) || ui.editAvatarUrl || '';
+    const unlockedIds = Array.isArray(me.entitlements) ? me.entitlements : [];
+    const entitlementHtml = unlockedIds.length
+      ? `<div class="entitlement-list">
+          ${unlockedIds
+            .map((tid) => {
+              const info = ENTITLEMENT_CATALOG[tid];
+              if (!info) return '';
+              const equipped = ui.editEquippedTitle === tid;
+              return `
+                <div class="entitlement-card ${equipped ? 'equipped' : ''}">
+                  <div class="entitlement-left">
+                    <span class="title-badge-icon lg" style="margin:0">${info.svg}</span>
+                    <div style="min-width:0">
+                      <div class="entitlement-name">${esc(info.fullTitle)} <span class="verified-chip" style="font-size:10px;padding:1px 6px">已解锁</span></div>
+                      <div class="entitlement-desc">${esc(info.desc)}</div>
+                    </div>
+                  </div>
+                  <button type="button" class="friend-mini-btn ${equipped ? 'muted' : 'primary'} lg-tactile" data-equip-title="${esc(tid)}">
+                    ${equipped ? '卸下' : '装配'}
+                  </button>
+                </div>`;
+            })
+            .join('')}
+        </div>`
+      : `<div style="font-size:12.5px;color:var(--hig-text-3);line-height:1.55;padding:6px 2px">
+           暂无已解锁权益称号。拥有官方认证等权益后，可在此自由装配到昵称右侧（如 X 认证蓝标）。
+         </div>`;
+
     $('#editProfileSheetBody').innerHTML = `
       <div class="field-card">
-        <label class="field-label">头像背景配色</label>
+        <label class="field-label">自定义头像（支持相册选图并自动居中裁剪）</label>
+        <div class="avatar-editor-row">
+          <label class="avatar-editor-preview" style="background:${esc(ui.editAvatarBg || me.avatarBg)}" for="editAvatarInput">
+            ${renderAvatarInner(previewUrl, me.avatarText)}
+            <span class="avatar-editor-cam">更换</span>
+          </label>
+          <input type="file" id="editAvatarInput" accept="image/*" style="display:none" />
+          <div class="avatar-editor-actions">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <label for="editAvatarInput" class="friend-mini-btn primary lg-tactile" style="cursor:pointer">📷 上传头像</label>
+              ${previewUrl ? `<button type="button" class="friend-mini-btn muted lg-tactile" id="clearCustomAvatarBtn">恢复文字头像</button>` : ''}
+            </div>
+            <span style="font-size:11.5px;color:var(--hig-text-3)">自动压缩为 256×256 高清圆头像，点右上角「保存」生效</span>
+          </div>
+        </div>
+
+        <label class="field-label">默认文字头像配色</label>
         <div class="color-swatch-row">
           ${AVATAR_COLORS.map(
             (c) =>
@@ -3473,6 +3569,11 @@
         <label class="field-label">个性签名（展示在你的主页与好友列表）</label>
         <input class="field-input" id="editBioInput" value="${esc(me.bio || '')}" maxlength="80" placeholder="写一句介绍一下自己吧～" />
       </div>
+
+      <div class="field-card" style="margin-top:12px">
+        <label class="field-label">我的权益与称号（装配后展示在昵称右侧）</label>
+        ${entitlementHtml}
+      </div>
     `;
   }
 
@@ -3482,6 +3583,9 @@
     const parsed = parseSchoolCollege(me.college);
     ui.editSchool = parsed.school;
     ui.editAvatarBg = me.avatarBg || '#007AFF';
+    ui.editAvatarUrl = me.avatarUrl || '';
+    ui.editAvatarFile = null;
+    ui.editEquippedTitle = me.equippedTitle || '';
     renderEditProfileSheet(me, parsed.grade);
     openSheet('editProfileSheet');
   }
@@ -3535,6 +3639,7 @@
         profiles.forEach((p) => {
           social.profileMap[p.id] = p;
         });
+        syncHeaderAvatar();
       }
       const me = getActiveUser();
       if (!me) {
@@ -4310,6 +4415,27 @@
       }
     });
 
+    $('#editProfileSheetBody')?.addEventListener('change', async (e) => {
+      if (e.target && e.target.id === 'editAvatarInput' && e.target.files && e.target.files[0]) {
+        try {
+          const compressed = await Mod.compressAvatarFile(e.target.files[0]);
+          ui.editAvatarFile = compressed;
+          const me = getActiveUser();
+          if (me) {
+            const gradeNow = ($('#editCollegeInput')?.value || '').trim();
+            const nickNow = ($('#editNickInput')?.value || me.name).trim();
+            const bioNow = ($('#editBioInput')?.value || '').trim();
+            renderEditProfileSheet({ ...me, name: nickNow, bio: bioNow }, gradeNow);
+          }
+          fx('like');
+          notifyToast(`头像已裁剪就绪（${compressed.sizeKB} KB），点击右上角保存生效`, 'green');
+        } catch (err) {
+          fx('warn');
+          notifyToast(err.message || '头像读取失败', 'orange');
+        }
+      }
+    });
+
     $('#saveProfileBtn')?.addEventListener('click', async () => {
       const me = getActiveUser();
       if (!me) return;
@@ -4318,26 +4444,50 @@
       const bio = ($('#editBioInput')?.value || '').trim();
       const college = formatSchoolCollege(ui.editSchool, grade);
       if (!nickname) {
+        fx('warn');
         notifyToast('昵称不能为空', 'orange');
         return;
       }
+      const saveBtn = $('#saveProfileBtn');
+      if (saveBtn) {
+        saveBtn.disabled = true;
+        saveBtn.textContent = '保存中…';
+      }
       try {
-        await Cloud.upsertProfile({
+        let finalAvatarUrl = ui.editAvatarUrl || '';
+        if (ui.editAvatarFile && ui.editAvatarFile.blob && Cloud.uploadAvatar) {
+          const uploadedUrl = await Cloud.uploadAvatar(ui.editAvatarFile.blob);
+          if (uploadedUrl) finalAvatarUrl = uploadedUrl;
+        }
+        const saved = await Cloud.upsertProfile({
           id: me.id,
           email: me.rawContact || me.email,
           nickname,
           college,
           bio,
           avatar_bg: ui.editAvatarBg || me.avatarBg,
+          avatar_url: finalAvatarUrl,
+          equipped_title: ui.editEquippedTitle || '',
           anon_alias: me.anonAlias,
         });
+        if (saved && saved.id) social.profileMap[saved.id] = saved;
+        ui.editAvatarFile = null;
+        ui.editAvatarUrl = finalAvatarUrl;
         closeAllSheets();
         syncHeaderAvatar();
         renderProfile();
+        refreshCurrentTab();
         syncSocialData();
-        notifyToast('个人资料已保存', 'green');
+        fx('send');
+        notifyToast('头像、资料与称号已同步保存', 'green');
       } catch (err) {
+        fx('warn');
         notifyToast(`保存失败：${err.message}`, 'orange');
+      } finally {
+        if (saveBtn) {
+          saveBtn.disabled = false;
+          saveBtn.textContent = '保存';
+        }
       }
     });
 
@@ -4821,7 +4971,50 @@
         return;
       }
 
-      if (e.target.closest('#openSettingsBtn') || e.target.closest('#openSettingsRow')) {
+      const badgeInfoEl = e.target.closest('[data-badge-info]');
+      if (badgeInfoEl) {
+        e.stopPropagation();
+        const item = ENTITLEMENT_CATALOG[badgeInfoEl.dataset.badgeInfo];
+        if (item) {
+          fx('notify');
+          notifyToast(`✓ ${item.fullTitle} · ${item.desc.split('，')[0]}`, 'blue');
+        }
+        return;
+      }
+      if (e.target.closest('#profileAvatarEditBtn')) {
+        openEditProfileSheet();
+        return;
+      }
+      if (e.target.closest('#clearCustomAvatarBtn')) {
+        ui.editAvatarUrl = '';
+        ui.editAvatarFile = null;
+        const me = getActiveUser();
+        if (me) {
+          const gradeNow = ($('#editCollegeInput')?.value || '').trim();
+          const nickNow = ($('#editNickInput')?.value || me.name).trim();
+          const bioNow = ($('#editBioInput')?.value || '').trim();
+          renderEditProfileSheet({ ...me, name: nickNow, bio: bioNow }, gradeNow);
+        }
+        fx('switch');
+        return;
+      }
+      const equipBtn = e.target.closest('[data-equip-title]');
+      if (equipBtn) {
+        const tid = equipBtn.dataset.equipTitle;
+        ui.editEquippedTitle = ui.editEquippedTitle === tid ? '' : tid;
+        const me = getActiveUser();
+        if (me) {
+          const gradeNow = ($('#editCollegeInput')?.value || '').trim();
+          const nickNow = ($('#editNickInput')?.value || me.name).trim();
+          const bioNow = ($('#editBioInput')?.value || '').trim();
+          renderEditProfileSheet({ ...me, name: nickNow, bio: bioNow }, gradeNow);
+        }
+        fx('like');
+        notifyToast(ui.editEquippedTitle ? '已选中装配，点击右上角保存生效' : '已取消装配，点击保存生效', 'blue');
+        return;
+      }
+
+      if (e.target.closest('#openSettingsRow')) {
         openSettingsSheet();
         return;
       }
