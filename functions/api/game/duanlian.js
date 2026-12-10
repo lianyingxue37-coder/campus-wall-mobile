@@ -18,6 +18,7 @@ function isSafeReturnUrl(raw) {
     ) && (
       u.hostname === 'campus-wall-mobile.pages.dev' ||
       u.hostname.endsWith('.campus-wall-mobile.pages.dev') ||
+      /\.edgeone\.(app|site|cool|dev)$/i.test(u.hostname) ||
       u.hostname === 'lianyingxue37-coder.github.io' ||
       u.hostname === 'localhost' ||
       u.hostname === '127.0.0.1'

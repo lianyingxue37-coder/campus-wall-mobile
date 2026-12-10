@@ -16,7 +16,9 @@
     const directUrl = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
     const anonKey = (cfg.supabaseAnonKey || '').trim();
     const host = (global.location && global.location.hostname) || '';
-    const hasEdgeProxy = Boolean(cfg.edgeProxy !== false && /\.pages\.dev$/i.test(host));
+    const hasEdgeProxy = Boolean(
+      cfg.edgeProxy !== false && /\.(pages\.dev|edgeone\.(app|site|cool|dev))$/i.test(host)
+    );
     const proxyUrl = hasEdgeProxy ? `${global.location.origin}/api/sb` : '';
     // 默认优先直连东京 Supabase（实测 ~207ms，比绕道 CF 免费美西节点快 2 倍+），若直连受阻自动无感切换 /api/sb 反代
     const url = forceProxyFallback && proxyUrl ? proxyUrl : directUrl;

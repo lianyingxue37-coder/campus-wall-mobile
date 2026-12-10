@@ -1850,7 +1850,9 @@
 
   function launchDuanlianGame() {
     const returnUrl = `${location.origin}${location.pathname}#tab=games&from=game`;
-    const bridgeOrigin = /\.pages\.dev$/i.test(location.hostname) ? location.origin : GAME_BRIDGE_ORIGIN;
+    const bridgeOrigin = /\.(pages\.dev|edgeone\.(app|site|cool|dev))$/i.test(location.hostname)
+      ? location.origin
+      : GAME_BRIDGE_ORIGIN;
     const targetUrl = `${bridgeOrigin}/api/game/duanlian?return=${encodeURIComponent(returnUrl)}`;
 
     if (IN_SHOWCASE) {
