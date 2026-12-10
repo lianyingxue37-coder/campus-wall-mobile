@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.7.0';
+  const APP_VERSION = '2.7.1';
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {
@@ -1642,7 +1642,7 @@
           : `大语言模型（非普通聊天机器人）· 纯文字聊天伙伴`;
       const fishCardHtml = `
         <article class="fish-entry-card lg-tactile" id="openAiFishMsgCard">
-          <img class="fish-entry-avatar" src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" />
+          <img class="fish-entry-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
           <div style="flex:1;min-width:0">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <strong style="font-size:15px;color:var(--hig-text-1)">蓝色大肥鱼</strong>
@@ -3494,7 +3494,7 @@
     if (!msgs.length) {
       body.innerHTML = `
         <div class="ai-welcome-box">
-          <img src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" />
+          <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
           <div class="ai-welcome-title">你好呀，我是蓝色大肥鱼</div>
           <div class="ai-welcome-badge">DeepSeek 大模型驱动 · 非普通聊天机器人</div>
           <div class="ai-welcome-desc">
@@ -3521,7 +3521,7 @@
         }
         return `
           <div class="ai-msg-row assistant">
-            <img class="ai-msg-avatar" src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" />
+            <img class="ai-msg-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
             <div class="ai-msg-bubble" data-ai-bubble-idx="${idx}">${esc(m.content || '蓝色大肥鱼正在组织语言…')}</div>
           </div>`;
       })
@@ -3747,7 +3747,7 @@
     body.innerHTML = `
       <div class="ai-welcome-box" style="padding:16px;margin-bottom:14px">
         <div style="display:flex;align-items:center;gap:12px;text-align:left">
-          <img src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" style="width:52px;height:52px;margin:0;flex-shrink:0" />
+          <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" style="width:52px;height:52px;margin:0;flex-shrink:0" />
           <div style="min-width:0">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
               <strong style="font-size:16px">蓝色大肥鱼 · 大模型订阅</strong>
