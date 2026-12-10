@@ -1836,9 +1836,69 @@
     }
   }
 
-  // ─── 沉浸式小游戏独立窗口（内置《断链 · 1V1 格斗》） ───────
+  // ─── 《断链 · 1V1 格斗》直跳强制横屏与连贯返回桥 ───────────
   const GAME_DUANLIAN_URL = 'https://duanliangame.github.io/';
+  const GAME_BRIDGE_ORIGIN = 'https://campus-wall-mobile.pages.dev';
+
+  function unlockAppOrientation() {
+    try {
+      if (screen.orientation && screen.orientation.unlock) {
+        screen.orientation.unlock();
+      }
+    } catch {}
+  }
+
+  function launchDuanlianGame() {
+    const returnUrl = `${location.origin}${location.pathname}#tab=games&from=game`;
+    const bridgeOrigin = /\.pages\.dev$/i.test(location.hostname) ? location.origin : GAME_BRIDGE_ORIGIN;
+    const targetUrl = `${bridgeOrigin}/api/game/duanlian?return=${encodeURIComponent(returnUrl)}`;
+
+    if (IN_SHOWCASE) {
+      window.open(targetUrl, '_blank', 'noopener');
+      return;
+    }
+
+    // 在用户点击手势内立刻请求全屏并锁定横屏（Android Chrome / Capacitor APK 立即生效）
+    try {
+      const el = document.documentElement;
+      const req = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (!document.fullscreenElement && req) {
+        const p = req.call(el);
+        if (p && p.catch) p.catch(() => {});
+      }
+    } catch {}
+    try {
+      if (screen.orientation && screen.orientation.lock) {
+        screen.orientation.lock('landscape').catch(() => {});
+      }
+    } catch {}
+
+    notifyToast('正在横屏进入《断链》…', 'blue');
+    setTimeout(() => {
+      window.location.href = targetUrl;
+    }, 120);
+  }
+
+  function handleReturnFromGame() {
+    const hash = location.hash || '';
+    if (!hash) return;
+    if (hash.includes('tab=games')) {
+      unlockAppOrientation();
+      switchTab('games');
+      if (hash.includes('from=game')) {
+        notifyToast('欢迎回到纸飞机 ✈️', 'green');
+        try {
+          history.replaceState(null, '', `${location.pathname}${location.search}#tab=games`);
+        } catch {}
+      }
+    }
+  }
+
   function openGameWindow(title, url) {
+    if (!url || url === GAME_DUANLIAN_URL) {
+      launchDuanlianGame();
+      return;
+    }
     const modal = $('#gameModal');
     const iframe = $('#gameIframe');
     const tip = $('#gameLoadingTip');
@@ -2098,7 +2158,12 @@
       if (tabBtn) switchTab(tabBtn.dataset.tab);
     });
     $('#launchDuanlianBtn')?.addEventListener('click', () => {
-      openGameWindow('断链 · 1V1 格斗', GAME_DUANLIAN_URL);
+      launchDuanlianGame();
+    });
+    window.addEventListener('hashchange', handleReturnFromGame);
+    window.addEventListener('pageshow', (e) => {
+      if (e.persisted) unlockAppOrientation();
+      handleReturnFromGame();
     });
     $('#closeGameBtn')?.addEventListener('click', closeGameWindow);
     $('#reloadGameBtn')?.addEventListener('click', () => {
@@ -2619,6 +2684,7 @@
     renderFeed();
     updateUnreadBadge();
     bindEvents();
+    handleReturnFromGame();
 
     // 真实应用启动后同步云端真实帖子（官网演示机只展示演示样本，不拉取真实空库）
     if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
