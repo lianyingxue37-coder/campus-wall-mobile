@@ -5,6 +5,7 @@
   "server": {
     "allowNavigation": [
       "campus-wall-mobile.pages.dev",
+      "campus-wall-mobile.edgeone.dev",
       "duanliangame.github.io",
       "*.supabase.co"
     ]
