@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.6.2';
+  const APP_VERSION = '2.6.3';
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {
@@ -1796,15 +1796,8 @@
 
       ${accountCardHtml}
 
-      <div class="settings-group-title">设置与偏好</div>
+      <div class="settings-group-title">快捷偏好</div>
       <div class="settings-group">
-        <div class="setting-row" style="cursor: pointer" id="openSettingsRow">
-          <div>
-            <div class="setting-label">个性设置、震动音效与隐私安全</div>
-            <div class="setting-sub">震动、交互音效、主题强调色、通知偏好、改密与缓存</div>
-          </div>
-          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">进入 ›</span>
-        </div>
         <div class="setting-row">
           <div>
             <div class="setting-label">深空暗黑外观</div>
@@ -5087,7 +5080,7 @@
         return;
       }
 
-      if (e.target.closest('#openSettingsRow')) {
+      if (e.target.closest('#openSettingsBtn')) {
         openSettingsSheet();
         return;
       }
