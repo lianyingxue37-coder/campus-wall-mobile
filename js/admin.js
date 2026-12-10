@@ -17,12 +17,24 @@
     authMode: 'login',
     panel: 'overview',
     postFilter: 'all',
+    postSchool: 'all',
     postQuery: '',
+    userSchool: 'all',
+    userQuery: '',
+    editingPostId: null,
     adminEmail: '',
     posts: [],
     reports: [],
     users: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
+    release: {
+      latestVersion: '2.4.0',
+      minVersion: '2.0.0',
+      forceUpdate: false,
+      notes: '1. 全面升级 Apple Spring 丝滑动画与二级页左边缘右滑返回手势\n2. 升级三路云端容灾自动切换，手机端刷帖秒同步\n3. 新增云端版本检测、敏感词热更新与流光骨架屏',
+      apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
+    },
+    sensitiveWords: [],
     posterBgImg: null,
     iconImg: null,
     zihuaImg: null,
@@ -112,6 +124,9 @@
   }
 
   async function api(endpoint, options = {}) {
+    if (Cloud && Cloud.requestJson) {
+      return Cloud.requestJson(endpoint, options);
+    }
     const cfg = Cloud.getConfig();
     const sess = Cloud.getSession();
     const res = await fetch(`${cfg.url}${endpoint}`, {
@@ -150,21 +165,30 @@
 
   async function loadAllData() {
     const [posts, reports, users, settings] = await Promise.all([
-      api('/rest/v1/campus_posts?order=created_at.desc&limit=120&select=*,campus_comments(*)'),
+      api('/rest/v1/campus_posts?order=created_at.desc&limit=160&select=*,campus_comments(*)'),
       api('/rest/v1/campus_reports?order=created_at.desc&limit=100'),
-      api('/rest/v1/campus_profiles?order=created_at.desc&limit=200'),
-      api('/rest/v1/campus_settings?key=eq.announcement&limit=1'),
+      api('/rest/v1/campus_profiles?order=created_at.desc&limit=300'),
+      api('/rest/v1/campus_settings?select=key,value'),
     ]);
     state.posts = Array.isArray(posts) ? posts : [];
     state.reports = Array.isArray(reports) ? reports : [];
     state.users = Array.isArray(users) ? users : [];
-    const annRow = Array.isArray(settings) && settings[0] ? settings[0].value : null;
-    if (annRow) {
+    const map = {};
+    (Array.isArray(settings) ? settings : []).forEach((row) => {
+      if (row && row.key) map[row.key] = row.value;
+    });
+    if (map.announcement) {
       state.announcement = {
-        enabled: Boolean(annRow.enabled),
-        tag: annRow.tag || '官方公告',
-        text: annRow.text || '',
+        enabled: Boolean(map.announcement.enabled),
+        tag: map.announcement.tag || '官方公告',
+        text: map.announcement.text || '',
       };
+    }
+    if (map.app_release && map.app_release.latestVersion) {
+      state.release = { ...state.release, ...map.app_release };
+    }
+    if (map.sensitive_words && Array.isArray(map.sensitive_words.words)) {
+      state.sensitiveWords = map.sensitive_words.words;
     }
     renderAll();
   }
@@ -174,21 +198,29 @@
     renderPosts();
     renderReports();
     renderUsers();
+    renderReleasePanel();
     const badge = $('#reportCountBadge');
     badge.textContent = String(state.reports.length);
     badge.classList.toggle('hidden', state.reports.length === 0);
+  }
+
+  function isUserOnline(u) {
+    if (!u || !u.last_seen_at) return false;
+    return Date.now() - new Date(u.last_seen_at).getTime() < 5 * 60 * 1000;
   }
 
   function renderOverview() {
     const activeCount = state.posts.filter((p) => p.status === 'active').length;
     const reviewCount = state.posts.filter((p) => p.status === 'review').length;
     const commentCount = state.posts.reduce((s, p) => s + ((p.campus_comments && p.campus_comments.length) || 0), 0);
+    const totalLikes = state.posts.reduce((s, p) => s + Number(p.likes_count || 0), 0);
+    const onlineCount = state.users.filter(isUserOnline).length;
 
     $('#statGrid').innerHTML = `
       <div class="stat-card">
         <div class="stat-card-label">活跃展示帖子</div>
         <div class="stat-card-value" style="color:var(--hig-blue)">${activeCount}</div>
-        <div class="stat-card-sub">总库帖子 ${state.posts.length} 条</div>
+        <div class="stat-card-sub">总库帖子 ${state.posts.length} 条 · 累计点赞 ${totalLikes}</div>
       </div>
       <div class="stat-card">
         <div class="stat-card-label">待审核 / 举报</div>
@@ -196,20 +228,116 @@
         <div class="stat-card-sub">待审帖 / 未处理举报</div>
       </div>
       <div class="stat-card">
-        <div class="stat-card-label">注册校园用户</div>
-        <div class="stat-card-value">${state.users.length}</div>
-        <div class="stat-card-sub">真实邮箱认证账号</div>
+        <div class="stat-card-label">注册同学 / 在线</div>
+        <div class="stat-card-value">${state.users.length} <span style="font-size:16px;color:var(--hig-green)">· ${onlineCount} 在线</span></div>
+        <div class="stat-card-sub">手机号 / 邮箱认证账号</div>
       </div>
       <div class="stat-card">
         <div class="stat-card-label">累计互动评论</div>
         <div class="stat-card-value">${commentCount}</div>
-        <div class="stat-card-sub">全校实时评论总数</div>
+        <div class="stat-card-sub">全校实时评论总数 · 当前 v${esc(state.release.latestVersion)}</div>
       </div>
     `;
+
+    // 双校用户分布与频道热度可视化条
+    const totalU = Math.max(1, state.users.length);
+    const zihuaU = state.users.filter((u) => String(u.college || '').includes('子华')).length;
+    const sancaiU = state.users.filter((u) => String(u.college || '').includes('三彩')).length;
+    const otherU = Math.max(0, state.users.length - zihuaU - sancaiU);
+
+    const typeLabels = {
+      confess: '💘 表白墙',
+      secret: '🌑 匿名树洞',
+      lost: '🔍 失物招领',
+      market: '🛍️ 闲置集市',
+      carpool: '🚗 拼车搭子',
+      poll: '📊 校园投票',
+      study: '📚 互助公告',
+    };
+    const typeCounts = {};
+    state.posts.forEach((p) => {
+      typeCounts[p.type] = (typeCounts[p.type] || 0) + 1;
+    });
+    const topTypes = Object.entries(typeCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 4);
+    const maxType = Math.max(1, ...topTypes.map((x) => x[1]));
+
+    const analyticsEl = $('#analyticsWrap');
+    if (analyticsEl) {
+      analyticsEl.innerHTML = `
+        <div class="bar-group">
+          <div class="bar-row">
+            <div class="bar-meta"><span>子华初级中学用户</span><span class="tabular-nums">${zihuaU} 人 (${Math.round((zihuaU / totalU) * 100)}%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((zihuaU / totalU) * 100)}%;background:#007AFF"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span>三彩实验学校用户</span><span class="tabular-nums">${sancaiU} 人 (${Math.round((sancaiU / totalU) * 100)}%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((sancaiU / totalU) * 100)}%;background:#FF9500"></div></div>
+          </div>
+          ${
+            otherU > 0
+              ? `<div class="bar-row">
+                   <div class="bar-meta"><span>其他/周边同学</span><span class="tabular-nums">${otherU} 人</span></div>
+                   <div class="bar-track"><div class="bar-fill" style="width:${Math.round((otherU / totalU) * 100)}%;background:#5856D6"></div></div>
+                 </div>`
+              : ''
+          }
+          ${
+            topTypes.length
+              ? `<div style="margin-top:6px;padding-top:10px;border-top:0.5px solid var(--hig-divider);display:flex;flex-direction:column;gap:8px;">
+                  ${topTypes
+                    .map(
+                      ([k, c]) => `
+                    <div class="bar-row">
+                      <div class="bar-meta"><span>${typeLabels[k] || k}</span><span class="tabular-nums">${c} 条</span></div>
+                      <div class="bar-track"><div class="bar-fill" style="width:${Math.round((c / maxType) * 100)}%;background:#34C759"></div></div>
+                    </div>`
+                    )
+                    .join('')}
+                 </div>`
+              : ''
+          }
+        </div>
+      `;
+    }
 
     $('#annEnabledSwitch').classList.toggle('on', Boolean(state.announcement.enabled));
     $('#annTagInput').value = state.announcement.tag || '官方公告';
     $('#annTextInput').value = state.announcement.text || '';
+  }
+
+  function renderReleasePanel() {
+    if (!$('#relLatestVer')) return;
+    $('#relLatestVer').value = state.release.latestVersion || '2.4.0';
+    $('#relMinVer').value = state.release.minVersion || '2.0.0';
+    $('#relNotesInput').value = state.release.notes || '';
+    $('#relApkUrl').value = state.release.apkUrl || '';
+    $('#relForceSwitch').classList.toggle('on', Boolean(state.release.forceUpdate));
+    $('#relForceHint').textContent = state.release.forceUpdate
+      ? '强制升级：已开启（低于最低版本的客户端必须更新）'
+      : '强制升级：关闭（仅温和弹出更新提示）';
+    if ($('#sensitiveWordsInput')) {
+      $('#sensitiveWordsInput').value = (state.sensitiveWords || []).join(', ');
+    }
+  }
+
+  async function runHealthProbe() {
+    const box = $('#healthProbeList');
+    if (!box || !Cloud || !Cloud.probeRoutes) return;
+    box.innerHTML = `<div class="health-tip">正在并行探测三路云端服务延迟...</div>`;
+    const results = await Cloud.probeRoutes();
+    box.innerHTML = results
+      .map((r) => {
+        const color = r.ok ? (r.ms < 500 ? 'var(--hig-green)' : 'var(--hig-orange)') : 'var(--hig-red)';
+        const statusText = r.ok ? `${r.ms} ms · 正常` : `异常 (${r.status || '超时'})`;
+        return `
+          <div class="health-row">
+            <div><span class="health-dot" style="background:${color}"></span><strong>${esc(r.label)}</strong></div>
+            <span class="tabular-nums" style="font-weight:700;color:${color}">${statusText}</span>
+          </div>`;
+      })
+      .join('');
   }
 
   function renderColdStartPack() {
@@ -266,6 +394,11 @@
     else if (state.postFilter === 'review') list = list.filter((p) => p.status === 'review');
     else if (state.postFilter === 'pinned') list = list.filter((p) => p.meta && p.meta.pinned);
 
+    if (state.postSchool !== 'all') {
+      const kw = state.postSchool === 'zihua' ? '子华' : '三彩';
+      list = list.filter((p) => `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`.includes(kw));
+    }
+
     const q = state.postQuery.trim().toLowerCase();
     if (q) {
       list = list.filter((p) =>
@@ -282,13 +415,16 @@
     el.innerHTML = list
       .map((p) => {
         const pinned = Boolean(p.meta && p.meta.pinned);
+        const isFriendsOnly = Boolean(p.meta && p.meta.visibility === 'friends');
         const comments = p.campus_comments || [];
+        const imgs = Array.isArray(p.media_urls) ? p.media_urls.filter((u) => /^https?:\/\//i.test(u)) : [];
         return `
         <article class="item-card">
           <div class="item-head">
             <div class="item-badges">
               <span class="badge ${p.status === 'active' ? 'green' : 'orange'}">${p.status === 'active' ? '展示中' : '待审核'}</span>
               ${pinned ? '<span class="badge blue">📌 已置顶</span>' : ''}
+              ${isFriendsOnly ? '<span class="badge orange">🔒 仅好友可见</span>' : ''}
               <span class="badge blue">${esc(p.type)}</span>
               <strong style="font-size:14px">${esc(p.author_name)}</strong>
               <span style="font-size:12px;color:var(--hig-text-3)">${esc(p.college)} · ${D.formatRelativeTime(new Date(p.created_at).getTime())}</span>
@@ -296,7 +432,13 @@
             <span style="font-size:12px;color:var(--hig-text-3)" class="tabular-nums">赞 ${p.likes_count || 0} · 评 ${comments.length} · 举报 ${p.report_count || 0}</span>
           </div>
           <div class="item-body">${esc(p.content)}</div>
+          ${
+            imgs.length
+              ? `<div class="admin-post-thumbs">${imgs.map((u) => `<a href="${esc(u)}" target="_blank" rel="noopener"><img src="${esc(u)}" alt="帖子附图" loading="lazy" /></a>`).join('')}</div>`
+              : ''
+          }
           <div class="item-actions">
+            <button type="button" class="btn-ghost lg-tactile" data-post-op="edit" data-id="${p.id}">✏️ 编辑</button>
             <button type="button" class="btn-ghost lg-tactile" data-post-op="pin" data-id="${p.id}">${pinned ? '取消置顶' : '📌 置顶'}</button>
             ${
               p.status !== 'active'
@@ -304,6 +446,10 @@
                 : `<button type="button" class="btn-ghost lg-tactile" data-post-op="hide" data-id="${p.id}">👁️ 隐藏转审</button>`
             }
             <button type="button" class="btn-ghost btn-danger lg-tactile" data-post-op="delete" data-id="${p.id}">🗑️ 永久删除</button>
+          </div>
+          <div class="admin-reply-row">
+            <input class="field-input" data-reply-input="${p.id}" placeholder="以「纸飞机小助手」官方身份快捷回复该帖..." />
+            <button type="button" class="btn-ghost lg-tactile" style="height:34px;padding:0 14px;font-size:12.5px" data-post-op="reply" data-id="${p.id}">💬 官方回复</button>
           </div>
           ${
             comments.length
@@ -356,26 +502,50 @@
 
   function renderUsers() {
     const el = $('#adminUserList');
-    if (!state.users.length) {
-      el.innerHTML = `<div class="empty-card">暂无已注册校园用户。</div>`;
+    let list = state.users.slice();
+    if (state.userSchool === 'zihua') list = list.filter((u) => String(u.college || '').includes('子华'));
+    else if (state.userSchool === 'sancai') list = list.filter((u) => String(u.college || '').includes('三彩'));
+    else if (state.userSchool === 'online') list = list.filter(isUserOnline);
+
+    const q = state.userQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter((u) =>
+        [u.nickname, u.college, u.email, u.anon_alias, u.bio].filter(Boolean).join(' ').toLowerCase().includes(q)
+      );
+    }
+
+    if (!list.length) {
+      el.innerHTML = `<div class="empty-card">当前筛选下暂无已注册校园用户。</div>`;
       return;
     }
-    el.innerHTML = state.users
-      .map(
-        (u) => `
+    const postCountMap = {};
+    state.posts.forEach((p) => {
+      if (p.author_id) postCountMap[p.author_id] = (postCountMap[p.author_id] || 0) + 1;
+    });
+
+    el.innerHTML = list
+      .map((u) => {
+        const online = isUserOnline(u);
+        const pCount = postCountMap[u.id] || 0;
+        return `
       <article class="item-card" style="flex-direction:row;align-items:center;justify-content:space-between;flex-wrap:wrap;">
         <div style="display:flex;align-items:center;gap:12px;">
-          <div style="width:40px;height:40px;border-radius:50%;background:${esc(u.avatar_bg || '#007AFF')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;">
+          <div style="width:42px;height:42px;border-radius:50%;background:${esc(u.avatar_bg || '#007AFF')};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;">
             ${esc((u.nickname || '校').slice(0, 1))}
           </div>
           <div>
-            <div style="font-size:15px;font-weight:700">${esc(u.nickname)} <span style="font-size:12px;font-weight:500;color:var(--hig-text-3)">${esc(u.college)}</span></div>
-            <div style="font-size:12.5px;color:var(--hig-text-3)">${esc(u.email)} · 匿名花名：${esc(u.anon_alias)}</div>
+            <div style="font-size:15px;font-weight:700">
+              ${esc(u.nickname)}
+              ${online ? '<span class="online-dot-inline" title="5 分钟内在线"></span>' : ''}
+              <span style="font-size:12px;font-weight:500;color:var(--hig-text-3);margin-left:4px">${esc(u.college)}</span>
+            </div>
+            <div style="font-size:12.5px;color:var(--hig-text-3)">账号：${esc(u.email)} · 花名：${esc(u.anon_alias)} · 发帖 ${pCount} 条</div>
+            ${u.bio ? `<div style="font-size:12px;color:var(--hig-text-2);margin-top:2px">签名：${esc(u.bio)}</div>` : ''}
           </div>
         </div>
-        <span style="font-size:12px;color:var(--hig-text-4)">${D.formatRelativeTime(new Date(u.created_at).getTime())}</span>
-      </article>`
-      )
+        <span style="font-size:12px;color:var(--hig-text-4)" class="tabular-nums">注册于 ${D.formatRelativeTime(new Date(u.created_at).getTime())}</span>
+      </article>`;
+      })
       .join('');
   }
 
@@ -825,6 +995,127 @@
       state.postQuery = e.target.value;
       renderPosts();
     });
+    $('#postSchoolFilter')?.addEventListener('change', (e) => {
+      state.postSchool = e.target.value;
+      renderPosts();
+    });
+    $('#probeHealthBtn')?.addEventListener('click', runHealthProbe);
+
+    // 用户筛选与搜索
+    $('#userSchoolTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-uschool]');
+      if (!btn) return;
+      state.userSchool = btn.dataset.uschool;
+      $$('#userSchoolTabs .lg-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      window.LiquidGlass && window.LiquidGlass.syncTabGroup($('#userSchoolTabs'));
+      renderUsers();
+    });
+    $('#userSearchInput')?.addEventListener('input', (e) => {
+      state.userQuery = e.target.value;
+      renderUsers();
+    });
+
+    // 版本更新与热发布控制
+    $('#relForceSwitch')?.addEventListener('click', () => {
+      state.release.forceUpdate = !state.release.forceUpdate;
+      renderReleasePanel();
+    });
+    $('#saveReleaseBtn')?.addEventListener('click', async () => {
+      const latestVersion = ($('#relLatestVer').value || '').trim().replace(/^v/i, '');
+      const minVersion = ($('#relMinVer').value || '2.0.0').trim().replace(/^v/i, '');
+      const notes = ($('#relNotesInput').value || '').trim();
+      const apkUrl = ($('#relApkUrl').value || '').trim();
+      if (!latestVersion) return toast('请填写最新版本号（如 2.4.0）', 'orange');
+      const payload = {
+        latestVersion,
+        minVersion,
+        forceUpdate: Boolean(state.release.forceUpdate),
+        notes,
+        apkUrl,
+      };
+      try {
+        await api('/rest/v1/campus_settings?on_conflict=key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({ key: 'app_release', value: payload, updated_at: new Date().toISOString() }),
+        });
+        state.release = payload;
+        renderOverview();
+        toast(`已下发 v${latestVersion} 版本更新配置`, 'green');
+      } catch (err) {
+        toast(`保存失败：${err.message}`, 'red');
+      }
+    });
+
+    // 云端敏感词热更新
+    $('#saveWordsBtn')?.addEventListener('click', async () => {
+      const raw = ($('#sensitiveWordsInput').value || '').trim();
+      const words = raw
+        .split(/[\n,，、]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      try {
+        await api('/rest/v1/campus_settings?on_conflict=key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({ key: 'sensitive_words', value: { words }, updated_at: new Date().toISOString() }),
+        });
+        state.sensitiveWords = words;
+        toast(`云端敏感词库已同步（共 ${words.length} 个词）`, 'green');
+      } catch (err) {
+        toast(`保存失败：${err.message}`, 'red');
+      }
+    });
+
+    // 全站数据备份导出 JSON
+    $('#exportBackupBtn')?.addEventListener('click', () => {
+      const dump = {
+        exportedAt: new Date().toISOString(),
+        announcement: state.announcement,
+        release: state.release,
+        sensitiveWords: state.sensitiveWords,
+        posts: state.posts,
+        reports: state.reports,
+        users: state.users,
+      };
+      const blob = new Blob([JSON.stringify(dump, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `纸飞机校园墙-云端备份-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      toast('全站云端数据备份已导出', 'green');
+    });
+
+    // 在线编辑帖子弹窗关闭与保存
+    const closeEditModal = () => {
+      state.editingPostId = null;
+      $('#adminEditModal')?.classList.add('hidden');
+    };
+    $('#closeAdminEditModal')?.addEventListener('click', closeEditModal);
+    $('#cancelAdminEditBtn')?.addEventListener('click', closeEditModal);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') closeEditModal();
+    });
+    $('#saveAdminEditBtn')?.addEventListener('click', async () => {
+      if (!state.editingPostId) return;
+      const content = ($('#adminEditContent').value || '').trim();
+      const tags = ($('#adminEditTags').value || '').trim().split(/[\s,#，]+/).filter(Boolean);
+      if (!content) return toast('正文内容不能为空', 'orange');
+      try {
+        await api(`/rest/v1/campus_posts?id=eq.${encodeURIComponent(state.editingPostId)}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ content, tags }),
+        });
+        closeEditModal();
+        toast('帖子内容已修改并同步', 'green');
+        await loadAllData();
+      } catch (err) {
+        toast(`修改失败：${err.message}`, 'red');
+      }
+    });
 
     $('#adminPostList').addEventListener('click', async (e) => {
       const delCmt = e.target.closest('[data-del-comment]');
@@ -845,7 +1136,30 @@
       const post = state.posts.find((p) => p.id === id);
       if (!post) return;
       try {
-        if (op === 'pin') {
+        if (op === 'edit') {
+          state.editingPostId = id;
+          $('#adminEditContent').value = post.content || '';
+          $('#adminEditTags').value = Array.isArray(post.tags) ? post.tags.join(' ') : '';
+          $('#adminEditModal').classList.remove('hidden');
+          return;
+        } else if (op === 'reply') {
+          const inp = document.querySelector(`[data-reply-input="${id}"]`);
+          const text = (inp && inp.value || '').trim();
+          if (!text) return toast('请先输入官方回复内容', 'orange');
+          const sess = Cloud.getSession();
+          await api('/rest/v1/campus_comments', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              post_id: id,
+              author_id: sess.user.id,
+              author_name: '纸飞机小助手',
+              is_anonymous: false,
+              content: text,
+            }),
+          });
+          toast('官方回复已发送', 'green');
+        } else if (op === 'pin') {
           const nextMeta = { ...(post.meta || {}), pinned: !(post.meta && post.meta.pinned) };
           await api(`/rest/v1/campus_posts?id=eq.${encodeURIComponent(id)}`, {
             method: 'PATCH',

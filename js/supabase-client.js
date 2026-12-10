@@ -9,30 +9,56 @@
   const SESSION_KEY = 'campus_wall_auth_session_v2';
   const PROFILE_CACHE_KEY = 'campus_wall_profile_cache_v2';
 
-  let useFallbackRoute = false;
+  const EDGEONE_PROXY = 'https://campus-wall-mobile.edgeone.dev/api/sb';
   const CF_PROXY_FALLBACK = 'https://campus-wall-mobile.pages.dev/api/sb';
+  let activeRouteIdx = 0;
+
+  function buildRoutes(cfg) {
+    const directUrl = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
+    const host = (global.location && global.location.hostname) || '';
+    const isEdgeOne = Boolean(cfg.edgeProxy !== false && /\.edgeone\.(dev|app|site|cool)$/i.test(host));
+    const isCfPages = Boolean(cfg.edgeProxy !== false && /\.pages\.dev$/i.test(host));
+    const originProxy = `${global.location ? global.location.origin : ''}/api/sb`;
+
+    let list;
+    if (isEdgeOne) {
+      // 腾讯云 EdgeOne 同源优先，其次东京直连，再兜底 CF
+      list = [originProxy, directUrl, CF_PROXY_FALLBACK];
+    } else if (isCfPages) {
+      // Cloudflare Pages 同源优先，其次 EdgeOne，再兜底东京直连
+      list = [originProxy, EDGEONE_PROXY, directUrl];
+    } else {
+      // Android APK / 手机浏览器 / GitHub Pages / 本地：优先腾讯云 EdgeOne（大陆移动网络直连最稳），其次东京直连，最后 CF 反代
+      list = [EDGEONE_PROXY, directUrl, CF_PROXY_FALLBACK];
+    }
+    return Array.from(new Set(list.filter(Boolean)));
+  }
 
   function getConfig() {
     const cfg = global.CAMPUS_BACKEND_CONFIG || {};
     const directUrl = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
     const anonKey = (cfg.supabaseAnonKey || '').trim();
-    const host = (global.location && global.location.hostname) || '';
-    const isCfPages = Boolean(cfg.edgeProxy !== false && /\.pages\.dev$/i.test(host));
-    // 实测最优路由：
-    // - 在 Cloudflare Pages 上：同源 /api/sb 实测 197ms 且免 CORS 预检（主），直连东京 243ms（备）
-    // - 在 EdgeOne / GitHub Pages / Android APK 上：直连东京 243ms（主），CF 边缘反代 197ms（备）
-    const primaryUrl = isCfPages ? `${global.location.origin}/api/sb` : directUrl;
-    const fallbackUrl = isCfPages ? directUrl : CF_PROXY_FALLBACK;
-    const url = useFallbackRoute && fallbackUrl ? fallbackUrl : primaryUrl;
+    const routes = buildRoutes(cfg);
+    const idx = Math.min(activeRouteIdx, Math.max(0, routes.length - 1));
+    const url = routes[idx] || directUrl;
     return {
       url,
-      primaryUrl,
-      fallbackUrl,
+      routes,
+      primaryUrl: routes[0] || directUrl,
+      fallbackUrl: routes[1] || '',
       directUrl,
       anonKey,
       useEdgeProxy: url !== directUrl,
       enabled: Boolean(directUrl && anonKey),
     };
+  }
+
+  function resetRoutes() {
+    activeRouteIdx = 0;
+  }
+
+  if (typeof global.addEventListener === 'function') {
+    global.addEventListener('online', resetRoutes);
   }
 
   function getSession() {
@@ -179,6 +205,30 @@
     return refreshInFlight;
   }
 
+  async function fetchAcrossRoutes(endpoint, init) {
+    const cfg = getConfig();
+    const routes = cfg.routes.length ? cfg.routes : [cfg.directUrl];
+    let lastErr = null;
+    for (let step = 0; step < routes.length; step++) {
+      const idx = (activeRouteIdx + step) % routes.length;
+      const base = routes[idx];
+      const timeoutMs = step < routes.length - 1 ? 4200 : 12000;
+      try {
+        const res = await fetchWithTimeout(`${base}${endpoint}`, init, timeoutMs);
+        // 502/503/504 边缘网关临时故障时自动切下一通道，绝不卡死用户
+        if ((res.status === 502 || res.status === 503 || res.status === 504) && step < routes.length - 1) {
+          lastErr = new Error(`HTTP ${res.status}`);
+          continue;
+        }
+        activeRouteIdx = idx;
+        return res;
+      } catch (netErr) {
+        lastErr = netErr;
+      }
+    }
+    throw lastErr || new Error('网络连接失败，请稍后重试');
+  }
+
   async function requestJson(endpoint, options = {}, _retriedAuth = false) {
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
@@ -186,17 +236,7 @@
       ...options,
       headers: authHeaders(options.headers || {}),
     };
-    let res;
-    try {
-      res = await fetchWithTimeout(`${cfg.url}${endpoint}`, init, cfg.fallbackUrl && !useFallbackRoute ? 4000 : 12000);
-    } catch (netErr) {
-      if (cfg.fallbackUrl && !useFallbackRoute) {
-        useFallbackRoute = true;
-        res = await fetchWithTimeout(`${cfg.fallbackUrl}${endpoint}`, init, 12000);
-      } else {
-        throw netErr;
-      }
-    }
+    const res = await fetchAcrossRoutes(endpoint, init);
     const text = await res.text();
     let data = null;
     try {
@@ -522,7 +562,7 @@
     const cfg = getConfig();
     if (!cfg.enabled || !blob) return null;
     const filename = `post_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
-    const res = await fetch(`${cfg.url}/storage/v1/object/campus-media/${filename}`, {
+    const res = await fetchAcrossRoutes(`/storage/v1/object/campus-media/${filename}`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
       body: blob,
@@ -612,6 +652,52 @@
     }
   }
 
+  async function fetchAppRelease() {
+    try {
+      const rows = await requestJson('/rest/v1/campus_settings?key=eq.app_release&limit=1');
+      const v = Array.isArray(rows) && rows[0] ? rows[0].value : null;
+      return v && v.latestVersion ? v : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchSensitiveWords() {
+    try {
+      const rows = await requestJson('/rest/v1/campus_settings?key=eq.sensitive_words&limit=1');
+      const v = Array.isArray(rows) && rows[0] ? rows[0].value : null;
+      return v && Array.isArray(v.words) ? v.words : [];
+    } catch {
+      return [];
+    }
+  }
+
+  // 仅后台管理端用于节点延迟自检，绝不暴露给普通学生前端
+  async function probeRoutes() {
+    const cfg = getConfig();
+    const targets = [
+      { id: 'edgeone', label: '腾讯 EdgeOne 边缘加速', base: EDGEONE_PROXY },
+      { id: 'direct', label: 'Supabase 东京主库直连', base: cfg.directUrl },
+      { id: 'cf', label: 'Cloudflare Pages 备用通道', base: CF_PROXY_FALLBACK },
+    ].filter((t) => t.base);
+    return Promise.all(
+      targets.map(async (t) => {
+        const start = performance.now();
+        try {
+          const res = await fetchWithTimeout(
+            `${t.base}/rest/v1/campus_settings?select=key&limit=1`,
+            { headers: { apikey: cfg.anonKey, Authorization: `Bearer ${cfg.anonKey}` } },
+            6000
+          );
+          const ms = Math.round(performance.now() - start);
+          return { ...t, ok: res.ok, status: res.status, ms };
+        } catch (err) {
+          return { ...t, ok: false, status: 0, ms: Math.round(performance.now() - start), error: err.message };
+        }
+      })
+    );
+  }
+
   async function submitReport(postId, reason) {
     const sess = getSession();
     await requestJson('/rest/v1/campus_reports', {
@@ -627,6 +713,9 @@
 
   global.CampusCloud = {
     getConfig,
+    resetRoutes,
+    requestJson,
+    probeRoutes,
     getSession,
     getCachedProfile,
     formatDisplayAccount,
@@ -649,6 +738,8 @@
     changePassword,
     fetchPosts,
     fetchAnnouncement,
+    fetchAppRelease,
+    fetchSensitiveWords,
     uploadImage,
     createPost,
     deletePost,

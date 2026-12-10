@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
   <meta name="theme-color" content="#f2f2f7" />
   <link rel="preconnect" href="https://aqwzuowsamushbyqclnx.supabase.co" crossorigin />
+  <link rel="preconnect" href="https://campus-wall-mobile.edgeone.dev" crossorigin />
+  <link rel="manifest" href="admin-manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩 运营管理后台</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css" />
-  <link rel="stylesheet" href="styles/admin.css" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.4.0" />
+  <link rel="stylesheet" href="styles/admin.css?v=2.4.0" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -86,8 +88,9 @@
         <button type="button" class="lg-tab" data-panel="coldstart">冷启动发帖</button>
         <button type="button" class="lg-tab" data-panel="posts">帖子审核</button>
         <button type="button" class="lg-tab" data-panel="reports">举报 <span class="mini-badge hidden" id="reportCountBadge">0</span></button>
-        <button type="button" class="lg-tab" data-panel="poster">推广海报</button>
         <button type="button" class="lg-tab" data-panel="users">用户</button>
+        <button type="button" class="lg-tab" data-panel="release">版本与配置</button>
+        <button type="button" class="lg-tab" data-panel="poster">推广海报</button>
       </nav>
 
       <div class="topbar-right">
@@ -102,6 +105,31 @@
       <!-- PANEL 1：数据总览与全站公告 -->
       <section class="admin-panel active" id="panel-overview">
         <div class="stat-grid tabular-nums" id="statGrid"></div>
+
+        <div class="split-grid">
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>双校活跃与频道分布</h2>
+                <p>实时统计子华中学 × 三彩实验用户构成与各频道内容热度。</p>
+              </div>
+            </div>
+            <div id="analyticsWrap"></div>
+          </div>
+
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>三路云端服务健康探针</h2>
+                <p>检测边缘加速与东京主库连通延迟（故障时应用端自动无感切换）。</p>
+              </div>
+              <button type="button" class="btn-ghost lg-tactile" id="probeHealthBtn" style="height:32px;padding:0 12px;font-size:12px">⚡ 立即测速</button>
+            </div>
+            <div id="healthProbeList" class="health-list">
+              <div class="health-tip">点击右上角「立即测速」检查三路服务实时响应毫秒数。</div>
+            </div>
+          </div>
+        </div>
 
         <div class="card-box">
           <div class="card-head">
@@ -234,11 +262,18 @@
       <!-- PANEL 3：帖子与评论审核管理 -->
       <section class="admin-panel" id="panel-posts">
         <div class="toolbar-row">
-          <div class="lg-tabs" id="postFilterTabs">
-            <button type="button" class="lg-tab active" data-pfilter="all">全部</button>
-            <button type="button" class="lg-tab" data-pfilter="active">展示中</button>
-            <button type="button" class="lg-tab" data-pfilter="review">待审核</button>
-            <button type="button" class="lg-tab" data-pfilter="pinned">已置顶</button>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+            <div class="lg-tabs" id="postFilterTabs">
+              <button type="button" class="lg-tab active" data-pfilter="all">全部</button>
+              <button type="button" class="lg-tab" data-pfilter="active">展示中</button>
+              <button type="button" class="lg-tab" data-pfilter="review">待审核</button>
+              <button type="button" class="lg-tab" data-pfilter="pinned">已置顶</button>
+            </div>
+            <select class="field-input" id="postSchoolFilter" style="width:auto;min-width:118px;height:36px;font-size:13px">
+              <option value="all">全部学校</option>
+              <option value="zihua">子华中学</option>
+              <option value="sancai">三彩实验</option>
+            </select>
           </div>
           <input class="field-input search-mini" id="postSearchInput" type="search" placeholder="搜索正文、作者、标签..." />
         </div>
@@ -295,16 +330,108 @@
 
       <!-- PANEL 6：注册用户列表 -->
       <section class="admin-panel" id="panel-users">
+        <div class="toolbar-row">
+          <div class="lg-tabs" id="userSchoolTabs">
+            <button type="button" class="lg-tab active" data-uschool="all">全部用户</button>
+            <button type="button" class="lg-tab" data-uschool="zihua">子华中学</button>
+            <button type="button" class="lg-tab" data-uschool="sancai">三彩实验</button>
+            <button type="button" class="lg-tab" data-uschool="online">近期在线</button>
+          </div>
+          <input class="field-input search-mini" id="userSearchInput" type="search" placeholder="搜索昵称、学校、联系方式..." />
+        </div>
         <div class="admin-list" id="adminUserList"></div>
+      </section>
+
+      <!-- PANEL 7：应用版本更新、敏感词库与数据备份中心 -->
+      <section class="admin-panel" id="panel-release">
+        <div class="split-grid">
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>应用端版本更新控制中心</h2>
+                <p>保存后立即生效：旧版 Android APK 与网页端打开会自动弹出新版提醒与更新日志。</p>
+              </div>
+              <button type="button" class="ios-switch" id="relForceSwitch" aria-label="强制升级开关" title="开启后低于最低版本的客户端必须更新"></button>
+            </div>
+            <div class="form-row-2" style="margin-bottom:10px">
+              <div>
+                <label class="field-label">当前线上最新版本号</label>
+                <input class="field-input tabular-nums" id="relLatestVer" value="2.4.0" placeholder="如：2.4.0" />
+              </div>
+              <div>
+                <label class="field-label">最低兼容版本（强制升级阈值）</label>
+                <input class="field-input tabular-nums" id="relMinVer" value="2.0.0" placeholder="如：2.0.0" />
+              </div>
+            </div>
+            <label class="field-label">新版更新日志（向全校用户展示）</label>
+            <textarea class="field-textarea" id="relNotesInput" placeholder="1. 优化丝滑动画与右滑返回手势&#10;2. 升级三路云端容灾加速&#10;3. 修复已知问题"></textarea>
+
+            <label class="field-label" style="margin-top:10px">安卓最新安装包（APK）直链</label>
+            <input class="field-input" id="relApkUrl" value="https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk" />
+
+            <div class="card-actions" style="justify-content:space-between;align-items:center">
+              <span style="font-size:12px;color:var(--hig-text-3)" id="relForceHint">强制升级：关闭（仅温和提醒）</span>
+              <button type="button" class="btn-primary lg-tactile" id="saveReleaseBtn">🚀 保存并下发版本配置</button>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card-box">
+              <div class="card-head">
+                <div>
+                  <h2>云端热更新敏感词库</h2>
+                  <p>每行或用逗号分隔一个词，保存后全校客户端秒级生效，无需重新发版。</p>
+                </div>
+              </div>
+              <textarea class="field-textarea" id="sensitiveWordsInput" style="min-height:96px" placeholder="例如：代写作业, 广告微信号, 违禁词..."></textarea>
+              <div class="card-actions">
+                <button type="button" class="btn-primary lg-tactile" id="saveWordsBtn">💾 保存并实时同步词库</button>
+              </div>
+            </div>
+
+            <div class="card-box">
+              <div class="card-head">
+                <div>
+                  <h2>全站数据一键备份</h2>
+                  <p>导出当前所有帖子、评论、用户资料、举报记录与系统配置为本地 JSON 文件。</p>
+                </div>
+              </div>
+              <div class="card-actions">
+                <button type="button" class="btn-ghost lg-tactile" id="exportBackupBtn">⬇️ 导出全站 JSON 备份</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
   </div>
 
-  <script src="glass/liquid-glass.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/moderation.js"></script>
-  <script src="js/supabase-client.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/admin.js"></script>
+  <!-- 管理员在线编辑帖子弹窗 -->
+  <div class="admin-modal-backdrop hidden" id="adminEditModal" aria-label="编辑帖子">
+    <div class="admin-modal-card">
+      <div class="card-head" style="margin-bottom:10px">
+        <div>
+          <h2>编辑帖子内容</h2>
+          <p>修改后立即同步到全校校园墙。</p>
+        </div>
+        <button type="button" class="pill-btn lg-tactile" id="closeAdminEditModal">✕</button>
+      </div>
+      <label class="field-label">正文内容</label>
+      <textarea class="field-textarea" id="adminEditContent" style="min-height:130px;margin-bottom:10px"></textarea>
+      <label class="field-label">话题标签（空格分隔）</label>
+      <input class="field-input" id="adminEditTags" style="margin-bottom:12px" />
+      <div class="card-actions" style="justify-content:flex-end">
+        <button type="button" class="btn-ghost lg-tactile" id="cancelAdminEditBtn">取消</button>
+        <button type="button" class="btn-primary lg-tactile" id="saveAdminEditBtn">保存修改</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="glass/liquid-glass.js?v=2.4.0"></script>
+  <script src="js/config.js?v=2.4.0"></script>
+  <script src="js/moderation.js?v=2.4.0"></script>
+  <script src="js/supabase-client.js?v=2.4.0"></script>
+  <script src="js/data.js?v=2.4.0"></script>
+  <script src="js/admin.js?v=2.4.0"></script>
 </body>
 </html>

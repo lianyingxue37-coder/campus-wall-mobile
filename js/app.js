@@ -66,6 +66,45 @@
     } catch {}
   }
 
+  const APP_VERSION = '2.4.0';
+
+  function compareVersions(a, b) {
+    const pa = String(a || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    const pb = String(b || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
+    for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  }
+
+  function hapticTap(ms = 10) {
+    try {
+      if (navigator.vibrate) navigator.vibrate(ms);
+    } catch {}
+  }
+
+  function spawnHeartSparks(anchorEl, color = '#FF2D55') {
+    if (!anchorEl || !anchorEl.getBoundingClientRect) return;
+    const rect = anchorEl.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    const colors = [color, '#FF6482', '#FF9F0A', '#007AFF', '#AF52DE', '#30D158'];
+    for (let i = 0; i < 6; i++) {
+      const dot = document.createElement('span');
+      dot.className = 'heart-spark';
+      const angle = (Math.PI * 2 * i) / 6 + (Math.random() * 0.4 - 0.2);
+      const dist = 20 + Math.random() * 14;
+      dot.style.left = `${cx}px`;
+      dot.style.top = `${cy}px`;
+      dot.style.background = colors[i % colors.length];
+      dot.style.setProperty('--dx', `${Math.round(Math.cos(angle) * dist)}px`);
+      dot.style.setProperty('--dy', `${Math.round(Math.sin(angle) * dist)}px`);
+      document.body.appendChild(dot);
+      setTimeout(() => dot.remove(), 560);
+    }
+  }
+
   const ui = {
     activeTab: 'feed',
     feedScope: 'all',        // 'all' 推荐 | 'friends' 好友
@@ -85,6 +124,11 @@
     settingsPwdOpen: false,
     settingsGuidelineOpen: false,
     pendingDeepLinkPostId: null,
+    cloudSyncingFirst: false,
+    lastCloudSyncAt: 0,
+    latestRelease: null,
+    swWaitingWorker: null,
+    feedAnimateNext: true,
     friendQuery: '',
     viewingUserId: null,
     forwardingPostId: null,
@@ -823,6 +867,24 @@
 
     const suggestHtml = ui.feedScope === 'friends' ? renderSuggestedFriendsStrip() : '';
     if (!list.length) {
+      if (ui.cloudSyncingFirst && !IN_SHOWCASE) {
+        $('#feedCount').textContent = '正在同步最新校园动态…';
+        feedEl.innerHTML = Array.from({ length: 3 })
+          .map(
+            () => `
+          <div class="skeleton-card" aria-hidden="true">
+            <div class="skel-avatar skel-shimmer"></div>
+            <div class="skel-col">
+              <div class="skel-line skel-shimmer" style="width:42%"></div>
+              <div class="skel-line skel-shimmer" style="width:94%"></div>
+              <div class="skel-line skel-shimmer" style="width:76%"></div>
+              <div class="skel-line skel-shimmer" style="width:55%;height:10px;margin-top:4px"></div>
+            </div>
+          </div>`
+          )
+          .join('');
+        return;
+      }
       feedEl.innerHTML = `
         ${suggestHtml}
         <div class="empty-box">
@@ -836,7 +898,15 @@
         </div>`;
       return;
     }
-    feedEl.innerHTML = `${suggestHtml}${list.map((p) => renderPostCard(p)).join('')}`;
+    const animateEnter = ui.feedAnimateNext;
+    ui.feedAnimateNext = false;
+    feedEl.innerHTML = `${suggestHtml}${list
+      .map((p, idx) => {
+        const html = renderPostCard(p);
+        if (!animateEnter || idx >= 8) return html;
+        return html.replace('<article class="post-card', `<article style="--stagger:${idx}" class="post-card card-enter`);
+      })
+      .join('')}`;
   }
 
   // ─── 渲染：集市与校园服务（Hub） ───────────────────────────
@@ -1343,6 +1413,11 @@
     sheetBackdrop.classList.add('open');
     el.classList.add('open');
     phoneScreen.classList.add('sheet-open');
+    if (el.classList.contains('l2-page')) {
+      phoneScreen.classList.add('l2-open');
+    } else {
+      phoneScreen.classList.remove('l2-open');
+    }
     if (!IN_SHOWCASE && !hadSheet && el.classList.contains('l2-page')) {
       try {
         history.pushState({ l2: sheetId }, '', location.href);
@@ -1353,13 +1428,19 @@
   }
 
   function closeAllSheets(clearBackdrop = true, fromPopState = false) {
+    const stage = $('#appStage');
+    if (stage) {
+      stage.style.transform = '';
+      stage.style.filter = '';
+    }
+    phoneScreen.classList.remove('l2-swiping');
     document.querySelectorAll('.ios-sheet.open').forEach((s) => {
-      s.classList.remove('open', 'dragging');
+      s.classList.remove('open', 'dragging', 'swiping');
       s.style.transform = '';
     });
     if (clearBackdrop) {
       sheetBackdrop.classList.remove('open');
-      phoneScreen.classList.remove('sheet-open');
+      phoneScreen.classList.remove('sheet-open', 'l2-open');
       ui.activeSheet = null;
       document.body.classList.remove('kb-open');
       if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
@@ -1374,6 +1455,101 @@
     }
     phoneScreen.scrollTop = 0;
     LG.wake();
+  }
+
+  // iOS 原生左边缘右滑返回手势（1:1 跟手位移 + 主舞台视差联动）
+  function bindL2EdgeSwipeBack() {
+    let activeSheetEl = null;
+    let startX = 0;
+    let startY = 0;
+    let startTime = 0;
+    let dx = 0;
+    let tracking = false;
+    let lockedHorizontal = false;
+    const stage = $('#appStage');
+
+    phoneScreen.addEventListener(
+      'touchstart',
+      (e) => {
+        if (!ui.activeSheet || e.touches.length !== 1) return;
+        const sheet = $(`#${ui.activeSheet}`);
+        if (!sheet || !sheet.classList.contains('l2-page') || !sheet.classList.contains('open')) return;
+        const rect = phoneScreen.getBoundingClientRect();
+        const relX = e.touches[0].clientX - rect.left;
+        // 仅在屏幕最左侧 38px 边缘触发，绝不干扰正文选择或横向滑动条
+        if (relX > 38) return;
+        activeSheetEl = sheet;
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+        startTime = Date.now();
+        dx = 0;
+        tracking = true;
+        lockedHorizontal = false;
+      },
+      { passive: true }
+    );
+
+    phoneScreen.addEventListener(
+      'touchmove',
+      (e) => {
+        if (!tracking || !activeSheetEl) return;
+        const curX = e.touches[0].clientX - startX;
+        const curY = e.touches[0].clientY - startY;
+        if (!lockedHorizontal) {
+          if (Math.abs(curY) > Math.abs(curX) && Math.abs(curY) > 10) {
+            tracking = false;
+            return;
+          }
+          if (curX > 8) {
+            lockedHorizontal = true;
+            activeSheetEl.classList.add('swiping');
+            phoneScreen.classList.add('l2-swiping');
+          } else {
+            return;
+          }
+        }
+        const width = phoneScreen.clientWidth || 390;
+        dx = Math.max(0, Math.min(width, curX));
+        const progress = dx / width;
+        activeSheetEl.style.transform = `translate3d(${dx}px, 0, 0)`;
+        if (stage) {
+          const shift = -22 * (1 - progress);
+          const scale = 0.985 + 0.015 * progress;
+          const bright = 0.92 + 0.08 * progress;
+          stage.style.transform = `translate3d(${shift}%, 0, 0) scale(${scale.toFixed(4)})`;
+          stage.style.filter = `brightness(${bright.toFixed(3)})`;
+        }
+      },
+      { passive: true }
+    );
+
+    const finishSwipe = () => {
+      if (!tracking) return;
+      tracking = false;
+      if (!lockedHorizontal || !activeSheetEl) {
+        activeSheetEl = null;
+        return;
+      }
+      const width = phoneScreen.clientWidth || 390;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const velocity = dx / elapsed; // px/ms
+      activeSheetEl.classList.remove('swiping');
+      phoneScreen.classList.remove('l2-swiping');
+      if (dx > width * 0.32 || (dx > 48 && velocity > 0.45)) {
+        hapticTap(8);
+        closeAllSheets();
+      } else {
+        activeSheetEl.style.transform = '';
+        if (stage) {
+          stage.style.transform = '';
+          stage.style.filter = '';
+        }
+      }
+      activeSheetEl = null;
+    };
+
+    phoneScreen.addEventListener('touchend', finishSwipe, { passive: true });
+    phoneScreen.addEventListener('touchcancel', finishSwipe, { passive: true });
   }
 
   function bindSheetDragDismiss() {
@@ -1411,19 +1587,21 @@
     });
   }
 
-  // ─── 下拉刷新手势（Pull-to-Refresh） ───────────────────────
+  // ─── 下拉刷新手势（非线性物理阻尼 + 轻震动反馈 + 真实同步结果） ─
   function bindPullToRefresh() {
     let startY = 0;
     let pulling = false;
     let pullDist = 0;
+    let passedThreshold = false;
 
     scrollViewport.addEventListener(
       'touchstart',
       (e) => {
-        if (scrollViewport.scrollTop <= 0 && e.touches.length === 1) {
+        if (scrollViewport.scrollTop <= 0 && e.touches.length === 1 && !ui.activeSheet) {
           startY = e.touches[0].clientY;
           pulling = true;
           pullDist = 0;
+          passedThreshold = false;
         }
       },
       { passive: true }
@@ -1434,11 +1612,20 @@
       (e) => {
         if (!pulling || scrollViewport.scrollTop > 0) return;
         const dy = e.touches[0].clientY - startY;
-        if (dy > 14) {
-          pullDist = Math.min(72, dy * 0.48);
-          scrollViewport.style.transform = `translateY(${pullDist}px)`;
+        if (dy > 10) {
+          scrollViewport.classList.add('pulling');
+          // Apple 原生非线性橡皮筋阻尼，越拉越有张力
+          pullDist = 78 * (1 - Math.exp(-dy / 165));
+          scrollViewport.style.transform = `translate3d(0, ${pullDist.toFixed(1)}px, 0)`;
           ptrIndicator.classList.add('active');
-          ptrLabel.textContent = pullDist > 52 ? '松手立即刷新' : '下拉刷新校园动态';
+          const ready = pullDist > 48;
+          if (ready && !passedThreshold) {
+            passedThreshold = true;
+            hapticTap(10);
+          } else if (!ready) {
+            passedThreshold = false;
+          }
+          ptrLabel.textContent = ready ? '松手立即刷新' : '下拉刷新校园动态';
         }
       },
       { passive: true }
@@ -1447,18 +1634,30 @@
     const endPull = () => {
       if (!pulling) return;
       pulling = false;
-      scrollViewport.style.transform = '';
-      if (pullDist > 52) {
-        ptrLabel.textContent = '正在刷新...';
-        setTimeout(async () => {
-          if (Cloud && Cloud.getConfig().enabled) {
-            await syncFromCloud(true);
+      scrollViewport.classList.remove('pulling');
+      if (pullDist > 48) {
+        // 悬停在刷新高度展示加载反馈，完成后弹簧回弹
+        scrollViewport.style.transform = 'translate3d(0, 44px, 0)';
+        ptrLabel.textContent = '正在同步最新动态...';
+        (async () => {
+          let synced = true;
+          if (Cloud && Cloud.getConfig().enabled && !IN_SHOWCASE) {
+            if (Cloud.resetRoutes) Cloud.resetRoutes();
+            synced = await syncFromCloud(true);
+          } else {
+            await new Promise((r) => setTimeout(r, 320));
           }
+          scrollViewport.style.transform = '';
           refreshCurrentTab();
           ptrIndicator.classList.remove('active');
-          notifyToast('校园动态已更新', 'blue');
-        }, 480);
+          if (synced) {
+            notifyToast('校园动态已是最新', 'green');
+          } else {
+            notifyToast('网络波动，请稍后重试刷新', 'orange');
+          }
+        })();
       } else {
+        scrollViewport.style.transform = '';
         ptrIndicator.classList.remove('active');
       }
       pullDist = 0;
@@ -2487,12 +2686,20 @@
                </div>`
             : ''
         }
-        <div class="setting-row">
+        <div class="setting-row" style="cursor:pointer" id="checkUpdateRow">
           <div>
-            <div class="setting-label">关于纸飞机</div>
-            <div class="setting-sub">纸飞机校园墙 · 子华 × 三彩联校社区</div>
+            <div class="setting-label">检查应用更新</div>
+            <div class="setting-sub">${
+              ui.latestRelease && compareVersions(ui.latestRelease.latestVersion, APP_VERSION) > 0
+                ? `发现新版 v${esc(ui.latestRelease.latestVersion)}，点击立即查看`
+                : '当前已是最新版本号，支持云端增量检测'
+            }</div>
           </div>
-          <span class="tabular-nums" style="font-size:12.5px;color:var(--hig-text-3);font-weight:700">v2.2.0</span>
+          <span class="tabular-nums" style="font-size:12.5px;color:${
+            ui.latestRelease && compareVersions(ui.latestRelease.latestVersion, APP_VERSION) > 0
+              ? 'var(--hig-blue)'
+              : 'var(--hig-text-3)'
+          };font-weight:700">v${APP_VERSION} ›</span>
         </div>
       </div>
     `;
@@ -2842,21 +3049,130 @@
     } catch {}
   }
 
+  async function syncCloudConfig() {
+    if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
+    try {
+      const [words, rel] = await Promise.all([
+        Cloud.fetchSensitiveWords ? Cloud.fetchSensitiveWords() : Promise.resolve([]),
+        Cloud.fetchAppRelease ? Cloud.fetchAppRelease() : Promise.resolve(null),
+      ]);
+      if (words && words.length && Mod && Mod.setCustomWords) {
+        Mod.setCustomWords(words);
+      }
+      if (rel && rel.latestVersion) {
+        ui.latestRelease = rel;
+        maybePromptUpdate(rel, false);
+      }
+    } catch {}
+  }
+
+  function showUpdatePill(text) {
+    const wrap = $('#updatePillWrap');
+    const txt = $('#updatePillText');
+    if (!wrap || !txt) return;
+    txt.textContent = text;
+    wrap.hidden = false;
+    wrap.classList.remove('hidden');
+  }
+
+  function hideUpdatePill() {
+    const wrap = $('#updatePillWrap');
+    if (!wrap) return;
+    wrap.hidden = true;
+    wrap.classList.add('hidden');
+  }
+
+  function openUpdateModal(rel) {
+    const modal = $('#updateModal');
+    if (!modal || !rel) return;
+    const isForce = Boolean(rel.forceUpdate && rel.minVersion && compareVersions(APP_VERSION, rel.minVersion) < 0);
+    $('#updateModalTitle').textContent = `发现纸飞机 v${rel.latestVersion}`;
+    $('#updateModalSub').textContent = `当前 v${APP_VERSION} → 最新 v${rel.latestVersion}`;
+    $('#updateModalNotes').textContent = rel.notes || '包含交互动画打磨、网络加速优化与问题修复，推荐立即更新。';
+    const laterBtn = $('#updateLaterBtn');
+    if (laterBtn) laterBtn.style.display = isForce ? 'none' : '';
+    $('#updateNowBtn').textContent = IS_CAPACITOR ? '下载最新安卓安装包' : '立即热更新刷新';
+    modal.hidden = false;
+    modal.classList.remove('hidden');
+  }
+
+  function closeUpdateModal() {
+    const modal = $('#updateModal');
+    if (!modal) return;
+    modal.hidden = true;
+    modal.classList.add('hidden');
+  }
+
+  function maybePromptUpdate(rel, manual = false) {
+    if (!rel || !rel.latestVersion) {
+      if (manual) notifyToast(`当前已是最新版本 v${APP_VERSION}`, 'green');
+      return;
+    }
+    const hasNewer = compareVersions(rel.latestVersion, APP_VERSION) > 0;
+    if (!hasNewer) {
+      if (manual) notifyToast(`当前已是最新版本 v${APP_VERSION}`, 'green');
+      return;
+    }
+    const isForce = Boolean(rel.forceUpdate && rel.minVersion && compareVersions(APP_VERSION, rel.minVersion) < 0);
+    if (manual || isForce) {
+      openUpdateModal(rel);
+      return;
+    }
+    const dismissedVer = sessionStorage.getItem('campus_dismissed_ver');
+    if (dismissedVer === rel.latestVersion) return;
+    showUpdatePill(`发现新版 v${rel.latestVersion} · 点击查看更新`);
+  }
+
+  async function applyAppUpdate() {
+    const rel = ui.latestRelease;
+    if (IS_CAPACITOR) {
+      const targetUrl =
+        (rel && rel.apkUrl) ||
+        'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk';
+      closeUpdateModal();
+      hideUpdatePill();
+      notifyToast('正在打开新版安装包下载…', 'blue');
+      window.open(targetUrl, '_blank', 'noopener');
+      return;
+    }
+    // 网页版 / iPhone PWA：清理旧 Service Worker 缓存并秒切最新线上版本
+    notifyToast('正在热更新至最新版…', 'blue');
+    try {
+      if (ui.swWaitingWorker) {
+        ui.swWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+      }
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+    } catch {}
+    setTimeout(() => {
+      location.reload();
+    }, 260);
+  }
+
   async function syncFromCloud(silent = false) {
     if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
     try {
       const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData()]);
+      ui.cloudSyncingFirst = false;
+      ui.lastCloudSyncAt = Date.now();
       const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
-      appState.posts = cloudPosts.map((cp) => {
+      const nextPosts = cloudPosts.map((cp) => {
         const old = prevMap.get(cp.id);
         return old ? { ...cp, liked: Boolean(old.liked), bookmarked: Boolean(old.bookmarked) } : cp;
       });
+      const changed = nextPosts.length !== appState.posts.length || (nextPosts[0] && appState.posts[0] && nextPosts[0].id !== appState.posts[0].id);
+      if (changed) ui.feedAnimateNext = true;
+      appState.posts = nextPosts;
       save();
       refreshCurrentTab();
       tryOpenPendingDeepLink();
       if (!silent) notifyToast('校园动态已同步', 'green');
       return true;
     } catch (err) {
+      ui.cloudSyncingFirst = false;
+      if (appState.posts.length === 0) refreshCurrentTab();
       if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
       return false;
     }
@@ -3019,8 +3335,19 @@
     if (action === 'like') {
       post.liked = !post.liked;
       post.likes = Math.max(0, post.likes + (post.liked ? 1 : -1));
+      if (post.liked) {
+        hapticTap(12);
+        spawnHeartSparks(targetEl, '#FF2D55');
+      }
       save();
       refreshCurrentTab();
+      if (post.liked) {
+        const freshBtn = document.querySelector(`[data-action="like"][data-id="${CSS.escape ? CSS.escape(post.id) : post.id}"]`);
+        if (freshBtn) {
+          freshBtn.classList.add('like-pop');
+          setTimeout(() => freshBtn.classList.remove('like-pop'), 440);
+        }
+      }
       if (Cloud && Cloud.getConfig().enabled) {
         Cloud.updatePostInteraction(post.id, { likes_count: post.likes }).catch(() => {});
       }
@@ -3030,6 +3357,7 @@
 
     if (action === 'bookmark') {
       post.bookmarked = !post.bookmarked;
+      if (post.bookmarked) hapticTap(8);
       save();
       refreshCurrentTab();
       notifyToast(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
@@ -3234,7 +3562,20 @@
 
     $('#bottomTabBar').addEventListener('click', (e) => {
       const tabBtn = e.target.closest('[data-tab]');
-      if (tabBtn) switchTab(tabBtn.dataset.tab);
+      if (!tabBtn) return;
+      const nextTab = tabBtn.dataset.tab;
+      hapticTap(6);
+      if (nextTab === ui.activeTab) {
+        // 再次轻点当前 Tab：丝滑滚回顶部，若已在顶部则触发刷新
+        if (scrollViewport.scrollTop > 20) {
+          scrollViewport.scrollTo({ top: 0, behavior: 'smooth' });
+        } else if (nextTab === 'feed' && !IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+          syncFromCloud(false);
+        }
+        return;
+      }
+      ui.feedAnimateNext = nextTab === 'feed';
+      switchTab(nextTab);
     });
     $('#xHeaderAvatarBtn')?.addEventListener('click', () => {
       if (getActiveUser() || IN_SHOWCASE) {
@@ -4007,6 +4348,40 @@
         renderSettingsSheet();
         return;
       }
+      if (e.target.closest('#checkUpdateRow')) {
+        notifyToast('正在检查云端最新版本…', 'blue');
+        (async () => {
+          if (Cloud && Cloud.fetchAppRelease) {
+            const rel = await Cloud.fetchAppRelease();
+            if (rel && rel.latestVersion) ui.latestRelease = rel;
+            maybePromptUpdate(ui.latestRelease, true);
+            if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+          } else {
+            notifyToast(`当前已是最新版本 v${APP_VERSION}`, 'green');
+          }
+        })();
+        return;
+      }
+      if (e.target.closest('#updatePillBtn')) {
+        if (ui.latestRelease && compareVersions(ui.latestRelease.latestVersion, APP_VERSION) > 0) {
+          openUpdateModal(ui.latestRelease);
+        } else {
+          applyAppUpdate();
+        }
+        return;
+      }
+      if (e.target.closest('#updateLaterBtn')) {
+        if (ui.latestRelease && ui.latestRelease.latestVersion) {
+          sessionStorage.setItem('campus_dismissed_ver', ui.latestRelease.latestVersion);
+        }
+        closeUpdateModal();
+        hideUpdatePill();
+        return;
+      }
+      if (e.target.closest('#updateNowBtn')) {
+        applyAppUpdate();
+        return;
+      }
       const blockBtn = e.target.closest('[data-toggle-block]');
       if (blockBtn) {
         const targetUid = blockBtn.dataset.toggleBlock;
@@ -4198,6 +4573,7 @@
     });
 
     bindSheetDragDismiss();
+    bindL2EdgeSwipeBack();
     bindPullToRefresh();
     if (IN_SHOWCASE) bindShowcaseBridge();
   }
@@ -4212,7 +4588,27 @@
       'serviceWorker' in navigator &&
       (location.protocol === 'https:' || location.hostname === '127.0.0.1' || location.hostname === 'localhost')
     ) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js')
+        .then((reg) => {
+          // 监听 Service Worker 静默拉取到新版，弹出无感热更新胶囊
+          const onFoundNew = (worker) => {
+            if (!worker) return;
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'installed' && navigator.serviceWorker.controller) {
+                ui.swWaitingWorker = worker;
+                showUpdatePill('纸飞机新版本已就绪 · 点击秒升');
+              }
+            });
+          };
+          if (reg.waiting) {
+            ui.swWaitingWorker = reg.waiting;
+            showUpdatePill('纸飞机新版本已就绪 · 点击秒升');
+          }
+          reg.addEventListener('updatefound', () => onFoundNew(reg.installing));
+          setInterval(() => reg.update().catch(() => {}), 5 * 60 * 1000);
+        })
+        .catch(() => {});
     }
 
     LG.init({
@@ -4224,16 +4620,32 @@
     syncOfflineBanner();
     renderPulseAndCategories();
     hydrateCachedAnnouncement();
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled && appState.posts.length === 0) {
+      ui.cloudSyncingFirst = true;
+    }
     renderFeed();
     updateUnreadBadge();
     bindEvents();
     handleReturnFromGame();
 
-    // 真实应用启动后同步云端真实帖子与好友私信（官网演示机只展示演示样本，不拉取真实空库）
+    // 真实应用启动后同步云端真实帖子、敏感词、版本更新与好友私信
     if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
       syncFromCloud(true);
+      syncCloudConfig();
+      // 切回前台（离屏超 10 秒）自动静默拉取最新帖子与消息
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible' && Date.now() - ui.lastCloudSyncAt > 10000) {
+          syncFromCloud(true);
+        }
+      });
+      // 每 15 秒同步私信，每 45 秒静默刷新一次全校新帖
+      let tick = 0;
       setInterval(() => {
-        if (document.visibilityState === 'visible' && getActiveUser()) {
+        if (document.visibilityState !== 'visible') return;
+        tick += 1;
+        if (tick % 3 === 0) {
+          syncFromCloud(true);
+        } else if (getActiveUser()) {
           syncSocialData();
         }
       }, 15000);

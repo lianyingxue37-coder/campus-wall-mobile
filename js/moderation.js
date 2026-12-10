@@ -28,6 +28,17 @@
   ];
 
   const rateTimestamps = {};
+  let customWords = [];
+
+  function setCustomWords(words) {
+    if (!Array.isArray(words)) {
+      customWords = [];
+      return;
+    }
+    customWords = words
+      .map((w) => String(w || '').trim())
+      .filter((w) => w.length >= 1 && w.length <= 32);
+  }
 
   function checkContent(text) {
     const clean = String(text || '').trim();
@@ -40,6 +51,12 @@
     for (const rule of BLOCK_RULES) {
       if (rule.pattern.test(clean)) {
         return { ok: false, reason: `未通过社区规范检查：${rule.label}` };
+      }
+    }
+    const lower = clean.toLowerCase();
+    for (const word of customWords) {
+      if (lower.includes(word.toLowerCase())) {
+        return { ok: false, reason: '未通过校园内容规范检查，请修改后再发布' };
       }
     }
     return { ok: true };
@@ -114,6 +131,7 @@
 
   global.CampusModeration = {
     REPORT_REASONS,
+    setCustomWords,
     checkContent,
     checkRateLimit,
     compressImageFile,

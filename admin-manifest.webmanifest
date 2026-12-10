@@ -1,0 +1,24 @@
+{
+  "name": "纸飞机 · 运营管理后台",
+  "short_name": "纸飞机后台",
+  "description": "纸飞机校园墙（子华 × 三彩）桌面运营与版本控制中心",
+  "start_url": "./admin.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f2f2f7",
+  "theme_color": "#007aff",
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

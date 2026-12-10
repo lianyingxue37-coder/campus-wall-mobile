@@ -151,7 +151,14 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   padding: 0 16px;
 }
 .admin-panel { display: none; flex-direction: column; gap: 16px; }
-.admin-panel.active { display: flex; }
+.admin-panel.active {
+  display: flex;
+  animation: adminPanelIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes adminPanelIn {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
 
 /* 指标网格 */
 .stat-grid {
@@ -406,4 +413,116 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   display: block;
   background: #ffffff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+/* v2.4.0 桌面控制台增强：可视化分布条、节点健康探针、在线编辑弹窗、快捷回复 */
+.bar-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.bar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.bar-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--hig-text-2);
+}
+.bar-track {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--hig-input);
+  overflow: hidden;
+}
+.bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.health-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.health-tip {
+  font-size: 13px;
+  color: var(--hig-text-3);
+  padding: 14px;
+  border-radius: 14px;
+  background: var(--hig-card-subtle);
+  text-align: center;
+}
+.health-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--hig-card-subtle);
+  border: 0.5px solid var(--hig-border);
+  font-size: 13px;
+}
+.health-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 8px;
+}
+.admin-reply-row {
+  display: flex;
+  gap: 8px;
+  margin-top: 4px;
+}
+.admin-reply-row input {
+  flex: 1;
+  height: 34px;
+  font-size: 13px;
+}
+.admin-post-thumbs {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-post-thumbs img {
+  width: 84px;
+  height: 84px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 0.5px solid var(--hig-border);
+}
+.online-dot-inline {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hig-green);
+  margin-left: 6px;
+  box-shadow: 0 0 0 3px var(--hig-green-soft);
+}
+.admin-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 160;
+  background: rgba(0, 0, 0, 0.44);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.admin-modal-card {
+  width: min(100%, 520px);
+  background: var(--hig-card);
+  border-radius: 26px;
+  padding: 22px;
+  border: 0.5px solid var(--hig-border);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.2);
+  animation: adminPanelIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
