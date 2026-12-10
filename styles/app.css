@@ -3579,3 +3579,42 @@ body.reduce-fx *::after {
   color: var(--hig-text-3);
   margin-top: 2px;
 }
+
+/* 官方特权内容标签 & 官方发帖专属横幅（恋樱雪 冰蓝 × 樱粉渐变） */
+.official-content-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  background: linear-gradient(135deg, rgba(255, 92, 151, 0.14) 0%, rgba(56, 189, 248, 0.16) 100%);
+  color: #e11d74;
+  border: 0.5px solid rgba(255, 92, 151, 0.34);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+body.theme-dark .official-content-pill {
+  color: #ff85b3;
+  border-color: rgba(255, 133, 179, 0.36);
+}
+.type-badge.official {
+  background: linear-gradient(135deg, #ff4d8d 0%, #38bdf8 100%);
+  color: #ffffff;
+  font-weight: 800;
+}
+.post-card.is-official-post {
+  background: linear-gradient(180deg, rgba(255, 92, 151, 0.035) 0%, var(--hig-card) 42%);
+}
+.official-compose-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  margin-bottom: 10px;
+  background: linear-gradient(135deg, rgba(255, 92, 151, 0.1) 0%, rgba(56, 189, 248, 0.11) 100%);
+  border: 0.5px solid rgba(255, 92, 151, 0.28);
+}

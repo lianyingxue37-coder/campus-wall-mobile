@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.6.0';
+  const APP_VERSION = '2.6.1';
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {
@@ -113,6 +113,17 @@
       return `<img class="avatar-img" src="${esc(url)}" alt="" loading="lazy" />`;
     }
     return esc(fallbackText || '校');
+  }
+
+  function isOfficialProfile(p) {
+    return Boolean(p && Array.isArray(p.entitlements) && p.entitlements.includes('official'));
+  }
+
+  function isOfficialPost(post, peerProf = null) {
+    if (!post || post.isAnonymous) return false;
+    if (post.meta && post.meta.isOfficial) return true;
+    const prof = peerProf || (post.authorId ? social.profileMap[post.authorId] : null);
+    return isOfficialProfile(prof);
   }
 
   function compareVersions(a, b) {
@@ -217,6 +228,7 @@
     compose: {
       type: 'confess',
       isAnonymous: false,
+      pinned: false,
       visibility: 'public',  // 'public' | 'friends'
       mediaId: '',
       uploadedPhoto: null,
@@ -356,6 +368,7 @@
     const avatarBg = p.avatar_bg || '#007AFF';
     const avatarUrl = p.avatar_url || '';
     const entitlements = Array.isArray(p.entitlements) ? p.entitlements : [];
+    const isOfficial = entitlements.includes('official');
     const equippedTitle = p.equipped_title && entitlements.includes(p.equipped_title) ? p.equipped_title : '';
     const anonAlias = p.anon_alias || appState.user.anonAlias || D.pickAnonAlias();
     return {
@@ -363,11 +376,12 @@
       email: displayContact,
       rawContact,
       name,
-      college,
+      college: isOfficial && (!p.college || p.college === '本校同学') ? '纸飞机官方' : college,
       avatarBg,
       avatarUrl,
       avatarText: name.slice(0, 1).toUpperCase(),
       entitlements,
+      isOfficial,
       equippedTitle,
       bio: p.bio || '',
       anonAlias,
@@ -820,23 +834,24 @@
     }
 
     (appState.posts || [])
-      .filter((p) => p.meta && p.meta.pinned)
-      .slice(0, 3)
+      .filter((p) => (p.meta && (p.meta.pinned || p.meta.isOfficial)) || isOfficialPost(p))
+      .slice(0, 4)
       .forEach((p) => {
+        const isPin = Boolean(p.meta && p.meta.pinned);
         const nid = `pin_${p.id}`;
         items.push({
           id: nid,
           category: 'system',
           kind: 'pinned_post',
-          badgeBg: 'var(--hig-orange)',
-          badgeIcon: '📌',
+          badgeBg: isPin ? 'var(--hig-orange)' : '#FF3B7F',
+          badgeIcon: isPin ? '📌' : '❄️',
           actorId: p.authorId || '',
-          actorName: p.author || '纸飞机小助手',
-          actorCollege: p.college || '官方运营',
-          actorBg: p.avatarBg || '#FF9500',
-          titleHtml: `<strong>${esc(p.author || '纸飞机小助手')}</strong> 发布了全校置顶动态`,
+          actorName: p.author || '纸飞机官方',
+          actorCollege: '官方内容',
+          actorBg: p.avatarBg || '#FF3B7F',
+          titleHtml: `<strong>${esc(p.author || '纸飞机官方')}</strong> 发布了${isPin ? '全校置顶官方内容' : '官方内容'}`,
           quote: p.content,
-          ctaHint: '打开置顶帖参与互动 ›',
+          ctaHint: '打开查看官方内容 ›',
           postId: p.id,
           timeTs: p.createdAt || Date.now() - 120000,
           time: D.formatRelativeTime(p.createdAt),
@@ -1161,17 +1176,23 @@
     const me = getActiveUser();
     const canDelete = Boolean(options.allowDelete && me && post.authorId === me.id);
     const canUnreport = Boolean(options.allowUnreport);
-    const schoolBadge = post.isAnonymous ? '' : renderSchoolBadge(post.college);
     const isFriendsOnly = post.meta && post.meta.visibility === 'friends';
     const canOpenUser = !post.isAnonymous && post.authorId && !String(post.authorId).startsWith('u_other_');
     const userAttr = canOpenUser ? `data-open-user="${esc(post.authorId)}"` : '';
     const peerProf = canOpenUser ? resolveUserProfile(post.authorId, post) : null;
+    const officialPost = isOfficialPost(post, peerProf);
+    // 官方内容免校区分区校徽，直接展示专属「官方内容」认证标签
+    const schoolBadge = post.isAnonymous || officialPost ? '' : renderSchoolBadge(post.college);
+    const officialPill = officialPost ? '<span class="official-content-pill">官方内容</span>' : '';
     const onlineDot = peerProf && isUserOnline(peerProf.last_seen_at) ? '<span class="x-online-dot" title="在线"></span>' : '';
     const postAvatarUrl = !post.isAnonymous ? (peerProf && peerProf.avatar_url) || (post.meta && post.meta.avatarUrl) || '' : '';
-    const postTitleBadge = !post.isAnonymous ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || '') : '';
+    const postTitleBadge = !post.isAnonymous
+      ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''))
+      : '';
+    const submetaText = post.isAnonymous ? '' : officialPost ? '纸飞机官方 · 全双校同步' : post.college || '';
 
     return `
-      <article class="post-card" data-post-id="${post.id}">
+      <article class="post-card ${officialPost ? 'is-official-post' : ''}" data-post-id="${post.id}">
         ${post.meta && post.meta.pinned ? '<div style="margin-bottom:6px;padding-left:52px;"><span class="tag-chip" style="background:var(--hig-orange-soft);color:var(--hig-orange);font-weight:700">📌 置顶公告</span></div>' : ''}
         <div class="x-post-row">
           <div class="x-avatar-col">
@@ -1182,14 +1203,15 @@
             <div class="x-post-header">
               <div class="x-author-line">
                 <span class="x-author-name" ${userAttr}>${esc(post.author)}${postTitleBadge}</span>
+                ${officialPill}
                 ${schoolBadge}
                 ${post.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}
                 ${isFriendsOnly ? '<span class="x-vis-badge">👥 好友可见</span>' : ''}
                 <span class="x-author-sub">· ${D.formatRelativeTime(post.createdAt)}</span>
               </div>
-              <span class="type-badge ${esc(post.type)}">${esc(TYPE_LABELS[post.type] || '动态')}</span>
+              <span class="type-badge ${officialPost ? 'official' : esc(post.type)}">${officialPost ? '官方发布' : esc(TYPE_LABELS[post.type] || '动态')}</span>
             </div>
-            ${!post.isAnonymous && post.college ? `<div class="post-submeta" style="margin-bottom:4px">${esc(post.college)}</div>` : ''}
+            ${submetaText ? `<div class="post-submeta" style="margin-bottom:4px">${esc(submetaText)}</div>` : ''}
 
             <div class="post-body" data-action="detail" data-id="${post.id}">${esc(post.content)}</div>
             ${mediaHtml}
@@ -1294,6 +1316,8 @@
     if (ui.feedSchool !== 'all') {
       const kw = ui.feedSchool === 'zihua' ? '子华' : '三彩';
       list = list.filter((p) => {
+        // 官方内容无视单校分区限制，在子华中学与三彩实验两个频道均全量展示
+        if (isOfficialPost(p)) return true;
         const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
         return hay.includes(kw);
       });
@@ -1463,7 +1487,8 @@
   // ─── 渲染：消息与好友中枢（私信 / 好友 / 通知） ────────────
   function renderFriendCardRow(u, mode = 'friend', extra = {}) {
     const online = isUserOnline(u.last_seen_at);
-    const schoolBadge = renderSchoolBadge(u.college);
+    const isOff = isOfficialProfile(u);
+    const schoolBadge = isOff ? '<span class="official-content-pill">官方</span>' : renderSchoolBadge(u.college);
     const rel = getFriendshipWith(u.id).relation;
     let actionsHtml = '';
 
@@ -1711,10 +1736,10 @@
           <div style="flex:1;min-width:0;">
             <div class="profile-name-row">
               <span class="profile-name">${esc(me.name)}${renderTitleBadge(me.equippedTitle, 'lg')}</span>
-              ${renderSchoolBadge(me.college)}
+              ${me.isOfficial ? '<span class="official-content-pill">官方特权</span>' : renderSchoolBadge(me.college)}
               <span class="verified-chip">✓ 已登录</span>
             </div>
-            <div class="profile-college">${esc(me.college)}</div>
+            <div class="profile-college">${esc(me.isOfficial ? '纸飞机官方 · 免校区分区，全站发布即官方内容' : me.college)}</div>
             ${me.bio ? `<div class="profile-college" style="color:var(--hig-text-2);margin-top:4px">${esc(me.bio)}</div>` : ''}
             <div class="profile-college" style="font-size:11.5px;color:var(--hig-text-4)">${esc(me.email)}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
@@ -2326,6 +2351,18 @@
           : ''
       }
 
+      ${
+        getActiveUser() && getActiveUser().isOfficial
+          ? `<div class="official-compose-banner">
+               <span class="title-badge-icon lg" style="margin:0">${ENTITLEMENT_CATALOG.official.svg}</span>
+               <div style="min-width:0">
+                 <div style="font-size:13px;font-weight:800;color:var(--hig-text-1)">官方直发特权已激活 · 免校区分区</div>
+                 <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:2px">你发布的内容将自动标为「官方内容」，无单校校徽限制并在子华 × 三彩双校全域展示。</div>
+               </div>
+             </div>`
+          : ''
+      }
+
       <div class="field-card">
         <textarea class="field-textarea" id="composeText" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
       </div>
@@ -2382,6 +2419,17 @@
       </div>
 
       <div class="settings-group">
+        ${
+          getActiveUser() && getActiveUser().isOfficial
+            ? `<div class="setting-row">
+                 <div>
+                   <div class="setting-label">📌 设为首页置顶官方帖</div>
+                   <div class="setting-sub">开启后将固定置顶在全校广场最上方</div>
+                 </div>
+                 <button type="button" class="ios-switch ${ui.compose.pinned ? 'on' : ''}" id="composePinSwitch" aria-label="置顶官方帖"></button>
+               </div>`
+            : ''
+        }
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
@@ -2473,12 +2521,19 @@
     const isFriendsOnly = ui.compose.visibility === 'friends';
     if (isFriendsOnly) meta.visibility = 'friends';
     const isAnon = isFriendsOnly ? false : ui.compose.isAnonymous;
+    const publishAsOfficial = Boolean(me.isOfficial && !isAnon);
+    if (publishAsOfficial) {
+      meta.isOfficial = true;
+      meta.equippedTitle = me.equippedTitle || 'official';
+      if (me.avatarUrl) meta.avatarUrl = me.avatarUrl;
+      if (ui.compose.pinned) meta.pinned = true;
+    }
     const newPost = {
       id: tempId,
       type: t,
       authorId: me.id,
       author: isAnon ? me.anonAlias : me.name,
-      college: isAnon ? '已认证 · 匿名' : me.college,
+      college: isAnon ? '已认证 · 匿名' : publishAsOfficial ? '纸飞机官方' : me.college,
       avatarBg: isAnon ? '#AF52DE' : me.avatarBg,
       avatarText: isAnon ? '匿' : me.avatarText,
       isAnonymous: isAnon,
@@ -2492,6 +2547,7 @@
       bookmarked: false,
       comments: [],
     };
+    ui.compose.pinned = false;
 
     appState.posts.unshift(newPost);
     clearComposeDraft();
@@ -2934,10 +2990,10 @@
         </div>
         <div class="profile-name-row">
           <span class="profile-name">${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'lg')}</span>
-          ${renderSchoolBadge(u.college)}
+          ${isOfficialProfile(u) ? '<span class="official-content-pill">官方</span>' : renderSchoolBadge(u.college)}
           ${relation === 'friend' ? '<span class="verified-chip">✓ 好友</span>' : ''}
         </div>
-        <div class="profile-college">${esc(u.college || '子华×三彩同学')}</div>
+        <div class="profile-college">${esc(isOfficialProfile(u) ? '纸飞机官方 · 全双校同步' : u.college || '子华×三彩同学')}</div>
         <div class="x-user-bio">${esc(u.bio || '这位同学很酷，还没有写个性签名～')}</div>
         <div style="display:flex;gap:16px;font-size:13px;color:var(--hig-text-3)" class="tabular-nums">
           <span><strong style="color:var(--hig-text-1)">${userPosts.length}</strong> 条公开动态</span>
@@ -3552,20 +3608,30 @@
         </div>
         <label class="field-label">个人昵称</label>
         <input class="field-input" id="editNickInput" value="${esc(me.name)}" placeholder="输入昵称" style="margin-bottom:10px" />
-        <label class="field-label">所属学校（发帖亮出对应小校徽）</label>
-        <div class="school-picker-grid">
-          <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '子华中学' ? 'active' : ''}" data-edit-school="子华中学">
-            <img src="icons/school-zihua.png" alt="" width="16" height="16" />子华中学
-          </button>
-          <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '三彩实验' ? 'active' : ''}" data-edit-school="三彩实验">
-            <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
-          </button>
-          <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '其他学校' ? 'active' : ''}" data-edit-school="其他学校">
-            其他学校
-          </button>
-        </div>
-        <label class="field-label">年级与班级（可选）</label>
-        <input class="field-input" id="editCollegeInput" value="${esc(gradeVal)}" placeholder="如：八年级 · 3班 / 九年级" style="margin-bottom:10px" />
+        ${
+          me.isOfficial
+            ? `<div class="official-compose-banner" style="margin-bottom:10px">
+                 <span class="title-badge-icon lg" style="margin:0">${ENTITLEMENT_CATALOG.official.svg}</span>
+                 <div>
+                   <div style="font-size:13px;font-weight:700;color:var(--hig-text-1)">官方认证账户 · 免校区分区绑定</div>
+                   <div style="font-size:11.5px;color:var(--hig-text-3);margin-top:2px">无需选择单校校徽，你的所有公开发帖自动作为全站官方内容展示。</div>
+                 </div>
+               </div>`
+            : `<label class="field-label">所属学校（发帖亮出对应小校徽）</label>
+               <div class="school-picker-grid">
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '子华中学' ? 'active' : ''}" data-edit-school="子华中学">
+                   <img src="icons/school-zihua.png" alt="" width="16" height="16" />子华中学
+                 </button>
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '三彩实验' ? 'active' : ''}" data-edit-school="三彩实验">
+                   <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
+                 </button>
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '其他学校' ? 'active' : ''}" data-edit-school="其他学校">
+                   其他学校
+                 </button>
+               </div>
+               <label class="field-label">年级与班级（可选）</label>
+               <input class="field-input" id="editCollegeInput" value="${esc(gradeVal)}" placeholder="如：八年级 · 3班 / 九年级" style="margin-bottom:10px" />`
+        }
         <label class="field-label">个性签名（展示在你的主页与好友列表）</label>
         <input class="field-input" id="editBioInput" value="${esc(me.bio || '')}" maxlength="80" placeholder="写一句介绍一下自己吧～" />
       </div>
@@ -4442,7 +4508,7 @@
       const nickname = ($('#editNickInput')?.value || '').trim();
       const grade = ($('#editCollegeInput')?.value || '').trim();
       const bio = ($('#editBioInput')?.value || '').trim();
-      const college = formatSchoolCollege(ui.editSchool, grade);
+      const college = me.isOfficial ? '纸飞机官方' : formatSchoolCollege(ui.editSchool, grade);
       if (!nickname) {
         fx('warn');
         notifyToast('昵称不能为空', 'orange');
@@ -4962,6 +5028,13 @@
         updateUnreadBadge();
         refreshCurrentTab();
         notifyToast('已退出登录', 'blue');
+        return;
+      }
+
+      if (e.target.closest('#composePinSwitch')) {
+        ui.compose.pinned = !ui.compose.pinned;
+        $('#composePinSwitch').classList.toggle('on', ui.compose.pinned);
+        fx('switch');
         return;
       }
 
