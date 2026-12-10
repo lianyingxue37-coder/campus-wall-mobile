@@ -121,9 +121,9 @@
   }
 
   function formatPresenceText(lastSeenAt) {
-    if (!lastSeenAt) return '离线';
+    if (!lastSeenAt) return '近期活跃';
     const ts = new Date(lastSeenAt).getTime();
-    if (!Number.isFinite(ts)) return '离线';
+    if (!Number.isFinite(ts)) return '近期活跃';
     const diffMin = Math.floor((Date.now() - ts) / 60000);
     if (diffMin < 5) return '在线';
     if (diffMin < 60) return `${diffMin} 分钟前活跃`;
@@ -2892,7 +2892,10 @@
 
   function syncOfflineBanner() {
     const el = $('#offlineBanner');
-    if (el) el.classList.toggle('hidden', navigator.onLine !== false);
+    if (!el) return;
+    const isOnline = navigator.onLine !== false;
+    el.hidden = isOnline;
+    el.classList.toggle('hidden', isOnline);
   }
 
   function handleReturnFromGame() {

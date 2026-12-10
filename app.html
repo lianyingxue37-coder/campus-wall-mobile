@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css" />
-  <link rel="stylesheet" href="styles/app.css" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.2.1" />
+  <link rel="stylesheet" href="styles/app.css?v=2.2.1" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -27,8 +27,8 @@
       </div>
     </div>
 
-    <!-- 断网离线状态提示条 -->
-    <div class="offline-banner hidden" id="offlineBanner" role="alert">
+    <!-- 断网离线状态提示条（原生 hidden 属性防未加载样式误显示） -->
+    <div class="offline-banner hidden" id="offlineBanner" role="alert" hidden>
       <span>📡 当前处于离线状态，恢复网络后将自动同步</span>
     </div>
 
@@ -472,11 +472,11 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js"></script>
-  <script src="js/config.js"></script>
-  <script src="js/moderation.js"></script>
-  <script src="js/supabase-client.js"></script>
-  <script src="js/data.js"></script>
-  <script src="js/app.js"></script>
+  <script src="glass/liquid-glass.js?v=2.2.1"></script>
+  <script src="js/config.js?v=2.2.1"></script>
+  <script src="js/moderation.js?v=2.2.1"></script>
+  <script src="js/supabase-client.js?v=2.2.1"></script>
+  <script src="js/data.js?v=2.2.1"></script>
+  <script src="js/app.js?v=2.2.1"></script>
 </body>
 </html>
