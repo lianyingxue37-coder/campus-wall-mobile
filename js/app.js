@@ -86,14 +86,14 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.6.1';
+  const APP_VERSION = '2.6.2';
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {
     official: {
       id: 'official',
       label: '官方',
-      fullTitle: '恋樱雪 · 官方认证',
+      fullTitle: '樱雪の恋花 · 官方认证',
       desc: '雪花 × 樱花 × 恋心官方专属认证徽章，权益解锁后可装饰在昵称右侧',
       // 雪花六芒冰晶 × 五瓣樱花 × 中心恋心（X 认证核心小徽章尺寸优化）
       svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="pfSnowIce" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#0284C7"/></linearGradient><linearGradient id="pfSakuraPink" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF5C97"/><stop offset="55%" stop-color="#FF85B3"/><stop offset="100%" stop-color="#FFB8D4"/></linearGradient></defs><g stroke="url(#pfSnowIce)" stroke-width="1.55" stroke-linecap="round" fill="none"><path d="M12 1.4v21.2M2.8 6.7l18.4 10.6M21.2 6.7L2.8 17.3"/><path d="M10.2 3.4L12 5l1.8-1.6M10.2 20.6L12 19l1.8 1.6M4.7 5.7l.4 2.3-2.2.8M19.3 18.3l-.4-2.3 2.2-.8M19.3 5.7l-.4 2.3 2.2.8M4.7 18.3l.4-2.3-2.2-.8" stroke-width="1.2"/></g><g fill="url(#pfSakuraPink)" stroke="#FFFFFF" stroke-width="0.45"><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(72 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(144 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(216 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(288 12 12)"/></g><circle cx="12" cy="12" r="4.3" fill="#FF3B7F" stroke="#FFFFFF" stroke-width="0.9"/><path fill="#FFFFFF" d="M12 14.75l-.34-.31C10.1 13.02 9.1 12.1 9.1 11.02c0-.89.7-1.58 1.58-1.58.5 0 .98.24 1.32.61.34-.37.82-.61 1.32-.61.88 0 1.58.69 1.58 1.58 0 1.08-1 2-2.56 3.42l-.34.31z"/></svg>`,

@@ -31,7 +31,7 @@
       latestVersion: '2.6.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 新增自定义头像上传裁剪，同步展示全站\n2. 新增权益称号系统与「恋樱雪（雪花×樱花×恋心）」官方认证徽章\n3. 精简我的页面重复设置入口，交互更清爽',
+      notes: '1. 新增自定义头像上传裁剪，同步展示全站\n2. 新增权益称号系统与「樱雪の恋花（雪花×樱花×恋心）」官方认证徽章\n3. 精简我的页面重复设置入口，交互更清爽',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
