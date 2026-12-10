@@ -1012,12 +1012,10 @@
         .filter((u) => (!me || u.id !== me.id) && !friendIds.has(u.id) && !isUserBlocked(u.id))
         .slice(0, 12);
 
-      listEl.innerHTML = `
-        <div class="friends-search-bar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-          <input type="search" id="friendSearchInput" value="${esc(ui.friendQuery)}" placeholder="搜索同学昵称、子华、三彩或年级..." autocomplete="off" />
-        </div>
-
+      // 若好友搜索框已存在且用户正在打字，仅局部刷新结果区，避免破坏中文拼音输入法
+      const existingInput = $('#friendSearchInput');
+      const existingBody = $('#friendsResultsBody');
+      const renderFriendsInnerHtml = () => `
         ${
           q
             ? `<div class="friends-section-title"><span>搜索结果 (${searchList.length})</span></div>
@@ -1052,6 +1050,19 @@
                ${discoverList.map((u) => renderFriendCardRow(u, 'discover')).join('')}`
             : ''
         }
+      `;
+
+      if (existingInput && existingBody) {
+        existingBody.innerHTML = renderFriendsInnerHtml();
+        return;
+      }
+
+      listEl.innerHTML = `
+        <div class="friends-search-bar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="friendSearchInput" value="${esc(ui.friendQuery)}" placeholder="搜索同学昵称、子华、三彩或年级..." autocomplete="off" />
+        </div>
+        <div id="friendsResultsBody">${renderFriendsInnerHtml()}</div>
       `;
       return;
     }
@@ -1321,8 +1332,10 @@
     requestAnimationFrame(() => LG.syncTabGroup($('#profileTabs')));
   }
 
-  // ─── Sheet 统一管理（景深微缩 + 下拉关闭手势） ──────────────
+  // ─── 一级/二级页面统一导航栈（原生右滑/系统返回键退出二级页） ─
+  let pushedL2History = false;
   function openSheet(sheetId) {
+    const hadSheet = Boolean(ui.activeSheet);
     closeAllSheets(false);
     const el = $(`#${sheetId}`);
     if (!el) return;
@@ -1330,10 +1343,16 @@
     sheetBackdrop.classList.add('open');
     el.classList.add('open');
     phoneScreen.classList.add('sheet-open');
+    if (!IN_SHOWCASE && !hadSheet && el.classList.contains('l2-page')) {
+      try {
+        history.pushState({ l2: sheetId }, '', location.href);
+        pushedL2History = true;
+      } catch {}
+    }
     LG.wake();
   }
 
-  function closeAllSheets(clearBackdrop = true) {
+  function closeAllSheets(clearBackdrop = true, fromPopState = false) {
     document.querySelectorAll('.ios-sheet.open').forEach((s) => {
       s.classList.remove('open', 'dragging');
       s.style.transform = '';
@@ -1342,6 +1361,16 @@
       sheetBackdrop.classList.remove('open');
       phoneScreen.classList.remove('sheet-open');
       ui.activeSheet = null;
+      document.body.classList.remove('kb-open');
+      if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
+        try { document.activeElement.blur(); } catch {}
+      }
+      if (!fromPopState && pushedL2History) {
+        pushedL2History = false;
+        try { history.back(); } catch {}
+      } else if (fromPopState) {
+        pushedL2History = false;
+      }
     }
     phoneScreen.scrollTop = 0;
     LG.wake();
@@ -2498,19 +2527,36 @@
     sendChatText(text);
   }
 
-  // ─── SHEET 4：全校实时搜索 ─────────────────────────────────
+  // ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──
   function openSearchSheet() {
+    const inp = $('#searchInput');
+    if (inp) inp.value = ui.searchQuery || '';
     renderSearchSheet();
     openSheet('searchSheet');
-    setTimeout(() => $('#searchInput')?.focus(), 180);
+    setTimeout(() => $('#searchInput')?.focus(), 220);
   }
 
   function renderSearchSheet() {
     const q = ui.searchQuery.trim().toLowerCase();
+    const clearBtn = $('#clearSearchInputBtn');
+    if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+
     const reportedSet = new Set(appState.reportedIds || []);
+    const me = getActiveUser();
+    const matchedUsers = q
+      ? social.profiles
+          .filter((u) => {
+            if (isUserBlocked(u.id)) return false;
+            if (me && u.id === me.id) return false;
+            const hay = `${u.nickname || ''} ${u.college || ''} ${u.bio || ''}`.toLowerCase();
+            return hay.includes(q);
+          })
+          .slice(0, 6)
+      : [];
+
     const matches = q
       ? appState.posts.filter((p) => {
-          if (reportedSet.has(p.id)) return false;
+          if (reportedSet.has(p.id) || isUserBlocked(p.authorId)) return false;
           const blob = [
             p.content,
             p.author,
@@ -2529,24 +2575,25 @@
         })
       : [];
 
-    $('#searchSheetBody').innerHTML = `
-      <div class="search-input-wrap">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--hig-text-3)" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input type="search" id="searchInput" value="${esc(ui.searchQuery)}" placeholder="搜索表白、失物、iPad、拼车、食堂..." autocomplete="off" />
-      </div>
+    const usersBlock = matchedUsers.length
+      ? `<div class="friends-section-title" style="margin-top:0"><span>相关同学 (${matchedUsers.length})</span></div>
+         <div style="margin-bottom:12px">${matchedUsers.map((u) => renderFriendCardRow(u, 'discover')).join('')}</div>`
+      : '';
 
-      ${
-        !q
-          ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">校园大家都在搜</div>
-             <div class="hot-grid">
-               ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
-             </div>`
-          : matches.length
-          ? `<div style="font-size:12px;color:var(--hig-text-3);margin-bottom:10px;">找到 ${matches.length} 条相关校园内容</div>
-             <div style="display:flex;flex-direction:column;gap:10px;">${matches.map((p) => renderPostCard(p)).join('')}</div>`
-          : `<div class="empty-box">未找到包含「${esc(ui.searchQuery)}」的内容，换个关键词试试吧。</div>`
-      }
-    `;
+    $('#searchSheetBody').innerHTML = !q
+      ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">子华 × 三彩大家都在搜</div>
+         <div class="hot-grid">
+           ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
+         </div>`
+      : matchedUsers.length || matches.length
+      ? `${usersBlock}
+         ${
+           matches.length
+             ? `<div style="font-size:12px;color:var(--hig-text-3);margin-bottom:10px;">找到 ${matches.length} 条相关动态</div>
+                <div class="feed-list x-timeline" style="margin:0 -16px;padding-bottom:8px">${matches.map((p) => renderPostCard(p)).join('')}</div>`
+             : ''
+         }`
+      : `<div class="empty-box">未找到包含「${esc(ui.searchQuery)}」的同学或动态，换个关键词试试吧。</div>`;
   }
 
   // ─── SHEET 5：校园个人账号登录 / 注册 ──────────────────────
@@ -3446,12 +3493,107 @@
     });
     $('#chatForm').addEventListener('submit', submitChatMessage);
 
-    // 好友搜索框实时云端查询
+    // 软键盘 visualViewport 实时抬升引擎：保证任何手机打字时输入框永远位于键盘正上方可见
+    function syncMobileKeyboardViewport() {
+      const vv = window.visualViewport;
+      if (vv) {
+        const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+        document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+        document.documentElement.style.setProperty('--vv-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+        document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+        const activeTag = document.activeElement && document.activeElement.tagName;
+        const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+        document.body.classList.toggle('kb-open', kb > 90 || (isTyping && isMobileDevice()));
+        if (isTyping && document.activeElement) {
+          requestAnimationFrame(() => {
+            try {
+              if (ui.activeSheet === 'chatSheet') {
+                const cb = $('#chatSheetBody');
+                if (cb) cb.scrollTop = cb.scrollHeight;
+              } else if (document.activeElement.id !== 'searchInput') {
+                document.activeElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+              }
+            } catch {}
+          });
+        }
+      }
+    }
+
+    if (window.visualViewport) {
+      window.visualViewport.addEventListener('resize', syncMobileKeyboardViewport);
+      window.visualViewport.addEventListener('scroll', syncMobileKeyboardViewport);
+    }
+    syncMobileKeyboardViewport();
+
+    document.addEventListener('focusin', (e) => {
+      const t = e.target;
+      if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
+      if (isMobileDevice()) document.body.classList.add('kb-open');
+      setTimeout(() => {
+        syncMobileKeyboardViewport();
+        try {
+          if (ui.activeSheet === 'chatSheet') {
+            const cb = $('#chatSheetBody');
+            if (cb) cb.scrollTop = cb.scrollHeight;
+          } else if (t.id !== 'searchInput') {
+            t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          }
+        } catch {}
+      }, 220);
+    });
+    document.addEventListener('focusout', () => {
+      setTimeout(() => {
+        const activeTag = document.activeElement && document.activeElement.tagName;
+        if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+          document.body.classList.remove('kb-open');
+          syncMobileKeyboardViewport();
+        }
+      }, 140);
+    });
+
+    // 全校固定搜索栏（兼容中文拼音输入法 compositionstart/compositionend，绝不断字）
+    let searchComposing = false;
+    const searchInpEl = $('#searchInput');
+    if (searchInpEl) {
+      searchInpEl.addEventListener('compositionstart', () => { searchComposing = true; });
+      searchInpEl.addEventListener('compositionend', () => {
+        searchComposing = false;
+        ui.searchQuery = searchInpEl.value;
+        renderSearchSheet();
+      });
+      searchInpEl.addEventListener('input', () => {
+        if (searchComposing) return;
+        ui.searchQuery = searchInpEl.value;
+        renderSearchSheet();
+      });
+    }
+    $('#clearSearchInputBtn')?.addEventListener('click', () => {
+      ui.searchQuery = '';
+      if ($('#searchInput')) {
+        $('#searchInput').value = '';
+        $('#searchInput').focus();
+      }
+      renderSearchSheet();
+    });
+
+    // 好友搜索框实时云端查询（仅更新结果区，绝不重绘输入框、不中断中文拼音）
     let friendSearchTimer = 0;
+    let friendComposing = false;
+    $('#msgList')?.addEventListener('compositionstart', (e) => {
+      if (e.target && e.target.id === 'friendSearchInput') friendComposing = true;
+    });
+    $('#msgList')?.addEventListener('compositionend', (e) => {
+      if (e.target && e.target.id === 'friendSearchInput') {
+        friendComposing = false;
+        ui.friendQuery = e.target.value;
+        renderMessages();
+      }
+    });
     $('#msgList')?.addEventListener('input', (e) => {
       if (e.target && e.target.id === 'friendSearchInput') {
+        if (friendComposing) return;
         ui.friendQuery = e.target.value;
-        const pos = e.target.selectionStart;
+        renderMessages();
         clearTimeout(friendSearchTimer);
         if (!IN_SHOWCASE && Cloud && Cloud.searchProfiles) {
           friendSearchTimer = setTimeout(async () => {
@@ -3461,19 +3603,7 @@
               social.searchResults = null;
             }
             renderMessages();
-            const inp = $('#friendSearchInput');
-            if (inp) {
-              inp.focus();
-              inp.setSelectionRange(pos, pos);
-            }
           }, 260);
-        } else {
-          renderMessages();
-          const inp = $('#friendSearchInput');
-          if (inp) {
-            inp.focus();
-            inp.setSelectionRange(pos, pos);
-          }
         }
       }
     });
@@ -3492,16 +3622,9 @@
       }
     });
 
-    $('#searchSheetBody').addEventListener('input', (e) => {
-      if (e.target.id === 'searchInput') {
-        ui.searchQuery = e.target.value;
-        const pos = e.target.selectionStart;
-        renderSearchSheet();
-        const inp = $('#searchInput');
-        if (inp) {
-          inp.focus();
-          inp.setSelectionRange(pos, pos);
-        }
+    window.addEventListener('popstate', () => {
+      if (ui.activeSheet) {
+        closeAllSheets(true, true);
       }
     });
 
@@ -3591,6 +3714,7 @@
       const hotWord = e.target.closest('[data-hot-word]');
       if (hotWord) {
         ui.searchQuery = hotWord.dataset.hotWord;
+        if ($('#searchInput')) $('#searchInput').value = ui.searchQuery;
         renderSearchSheet();
         return;
       }

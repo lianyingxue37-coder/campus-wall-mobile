@@ -2714,3 +2714,80 @@ body.font-xl .bubble {
   border-radius: 16px;
   border: 0.5px solid var(--hig-border);
 }
+
+/* ─── 原生级二级推送页（Level-2 Push Page）+ 软键盘自动抬升适配 ─── */
+.ios-sheet.l2-page {
+  top: var(--vv-top, 0px);
+  bottom: auto;
+  height: var(--vvh, 100%);
+  max-height: none;
+  border-radius: 0;
+  border-top: none;
+  box-shadow: -12px 0 36px rgba(0, 0, 0, 0.16);
+  transform: translateX(104%);
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.34s;
+}
+.ios-sheet.l2-page.open {
+  transform: translateX(0);
+  transition:
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0s;
+}
+.ios-sheet.l2-page .sheet-grabber-zone {
+  display: none;
+}
+.ios-sheet.l2-page .sheet-header {
+  padding-top: max(12px, env(safe-area-inset-top, 12px));
+}
+.ios-sheet.l2-page .sheet-body {
+  padding-bottom: calc(28px + env(safe-area-inset-bottom, 0px));
+}
+/* 软键盘弹起时紧凑化底部安全区并自动抬升所有输入框 */
+body.kb-open .ios-sheet.l2-page .sheet-composer {
+  padding-bottom: 10px;
+}
+body.kb-open .ios-sheet.l2-page .sheet-body {
+  padding-bottom: 18px;
+}
+body.kb-open .scroll-viewport {
+  padding-bottom: calc(var(--kb-inset, 0px) + 120px) !important;
+}
+body.kb-open .bottom-dock-wrap {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(24px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+}
+
+/* X 风格吸顶固定搜索栏（输入法不中断） */
+.x-search-sheet-head {
+  padding: max(10px, env(safe-area-inset-top, 10px)) 14px 10px !important;
+}
+.x-search-bar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.x-search-top-input {
+  flex: 1;
+  margin-bottom: 0 !important;
+  min-height: 38px;
+  padding: 0 10px 0 12px !important;
+}
+.search-clear-btn {
+  border: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.22);
+  color: var(--hig-text-2);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
