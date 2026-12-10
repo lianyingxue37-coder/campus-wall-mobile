@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.4.0" />
-  <link rel="stylesheet" href="styles/app.css?v=2.4.0" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.5.0" />
+  <link rel="stylesheet" href="styles/app.css?v=2.5.0" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -451,6 +451,18 @@
       <div class="sheet-body" id="editPostSheetBody"></div>
     </aside>
 
+    <!-- ========== 二级页 11：X 风格通知详情页 ========== -->
+    <aside class="ios-sheet l2-page" id="notifDetailSheet" aria-label="通知详情">
+      <div class="sheet-header">
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
+          <span class="sheet-title">通知详情</span>
+          <span style="width:44px"></span>
+        </div>
+      </div>
+      <div class="sheet-body" id="notifDetailSheetBody"></div>
+    </aside>
+
     <!-- 沉浸式小游戏独立窗口（懒加载，关闭自动释放内存） -->
     <div class="game-modal" id="gameModal" aria-label="小游戏窗口" aria-hidden="true">
       <header class="game-modal-bar lg-surface lg-surface-strong">
@@ -501,11 +513,12 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.4.0"></script>
-  <script src="js/config.js?v=2.4.0"></script>
-  <script src="js/moderation.js?v=2.4.0"></script>
-  <script src="js/supabase-client.js?v=2.4.0"></script>
-  <script src="js/data.js?v=2.4.0"></script>
-  <script src="js/app.js?v=2.4.0"></script>
+  <script src="glass/liquid-glass.js?v=2.5.0"></script>
+  <script src="js/config.js?v=2.5.0"></script>
+  <script src="js/feedback.js?v=2.5.0"></script>
+  <script src="js/moderation.js?v=2.5.0"></script>
+  <script src="js/supabase-client.js?v=2.5.0"></script>
+  <script src="js/data.js?v=2.5.0"></script>
+  <script src="js/app.js?v=2.5.0"></script>
 </body>
 </html>

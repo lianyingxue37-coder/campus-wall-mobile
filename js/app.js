@@ -11,6 +11,7 @@
   const LG = window.LiquidGlass;
   const Mod = window.CampusModeration;
   const Cloud = window.CampusCloud;
+  const Feedback = window.CampusFeedback;
 
   const urlParams = new URLSearchParams(window.location.search);
   const IN_SHOWCASE = urlParams.get('showcase') === '1' || window.self !== window.top;
@@ -22,10 +23,29 @@
   let appState = D.loadState({ showcase: IN_SHOWCASE });
   if (!Array.isArray(appState.reportedIds)) appState.reportedIds = [];
   if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
+  if (!Array.isArray(appState.readNotifIds)) appState.readNotifIds = [];
   if (!appState.preferences) appState.preferences = { theme: 'light', glassTier: null, frameMode: 'device' };
   if (!appState.preferences.fontScale) appState.preferences.fontScale = 'md';
   if (typeof appState.preferences.showOnline !== 'boolean') appState.preferences.showOnline = true;
   if (typeof appState.preferences.allowStrangerDm !== 'boolean') appState.preferences.allowStrangerDm = true;
+  if (typeof appState.preferences.hapticEnabled !== 'boolean') appState.preferences.hapticEnabled = true;
+  if (!appState.preferences.hapticLevel) appState.preferences.hapticLevel = 'medium';
+  if (typeof appState.preferences.soundEnabled !== 'boolean') appState.preferences.soundEnabled = true;
+  if (!appState.preferences.soundTheme) appState.preferences.soundTheme = 'droplet';
+  if (!appState.preferences.soundVolume) appState.preferences.soundVolume = 'normal';
+  if (!appState.preferences.accentColor) appState.preferences.accentColor = 'blue';
+  if (!appState.preferences.motionTier) appState.preferences.motionTier = 'rich';
+  if (typeof appState.preferences.notifyComment !== 'boolean') appState.preferences.notifyComment = true;
+  if (typeof appState.preferences.notifyLike !== 'boolean') appState.preferences.notifyLike = true;
+  if (typeof appState.preferences.notifyFriend !== 'boolean') appState.preferences.notifyFriend = true;
+
+  const ACCENT_PRESETS = {
+    blue:   { label: '苹果蓝', light: '#007aff', dark: '#0a84ff', softL: 'rgba(0, 122, 255, 0.12)', softD: 'rgba(10, 132, 255, 0.2)' },
+    pink:   { label: '樱花粉', light: '#ff2d55', dark: '#ff375f', softL: 'rgba(255, 45, 85, 0.12)', softD: 'rgba(255, 55, 95, 0.2)' },
+    green:  { label: '青柚绿', light: '#28a745', dark: '#30d158', softL: 'rgba(40, 167, 69, 0.12)', softD: 'rgba(48, 209, 88, 0.2)' },
+    purple: { label: '暮光紫', light: '#5856d6', dark: '#7d7aff', softL: 'rgba(88, 86, 214, 0.12)', softD: 'rgba(125, 122, 255, 0.2)' },
+    orange: { label: '落日橙', light: '#ff8800', dark: '#ff9f0a', softL: 'rgba(255, 136, 0, 0.13)', softD: 'rgba(255, 159, 10, 0.2)' },
+  };
 
   const AVATAR_COLORS = ['#007AFF', '#34C759', '#5856D6', '#FF9500', '#FF2D55', '#AF52DE', '#1C1C1E'];
   const COMPOSE_DRAFT_KEY = 'campus_wall_compose_draft_v1';
@@ -66,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.4.0';
+  const APP_VERSION = '2.5.0';
 
   function compareVersions(a, b) {
     const pa = String(a || '0').replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0);
@@ -78,10 +98,34 @@
     return 0;
   }
 
+  function fx(type = 'tap', opts = {}) {
+    if (IN_SHOWCASE) return;
+    if (Feedback && Feedback.play) {
+      Feedback.play(type, opts);
+    } else if (opts.haptic !== false && navigator && navigator.vibrate) {
+      try { navigator.vibrate(10); } catch {}
+    }
+  }
+
   function hapticTap(ms = 10) {
-    try {
-      if (navigator.vibrate) navigator.vibrate(ms);
-    } catch {}
+    if (ms >= 12) fx('like', { sound: false });
+    else if (ms <= 7) fx('tap', { sound: false });
+    else fx('refresh', { sound: false });
+  }
+
+  function spawnTapGlow(el, clientX, clientY) {
+    if (!el || appState.preferences.motionTier === 'lite') return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const glow = document.createElement('span');
+    glow.className = 'tap-glow';
+    const size = Math.max(rect.width, rect.height) * 0.95;
+    glow.style.width = `${size}px`;
+    glow.style.height = `${size}px`;
+    glow.style.left = `${clientX ? clientX - rect.left : rect.width / 2}px`;
+    glow.style.top = `${clientY ? clientY - rect.top : rect.height / 2}px`;
+    el.appendChild(glow);
+    setTimeout(() => glow.remove(), 520);
   }
 
   function spawnHeartSparks(anchorEl, color = '#FF2D55') {
@@ -114,6 +158,8 @@
     hubTab: 'market',
     hubFilter: '全部',
     msgTab: 'chats',         // 'chats' | 'friends' | 'notifs'
+    notifFilter: 'all',      // 'all' | 'engage' | 'friend' | 'system'
+    cachedAnnouncement: null,
     profileTab: 'mine',
     authMode: 'login',       // 'login' | 'register'
     authChannel: 'phone',    // 'phone' | 'email'
@@ -391,6 +437,25 @@
     document.body.classList.toggle('theme-dark', theme === 'dark');
     document.body.classList.toggle('font-lg', appState.preferences.fontScale === 'lg');
     document.body.classList.toggle('font-xl', appState.preferences.fontScale === 'xl');
+    document.body.classList.toggle('reduce-fx', appState.preferences.motionTier === 'lite');
+
+    // 应用个性化主题强调色
+    const accent = ACCENT_PRESETS[appState.preferences.accentColor] || ACCENT_PRESETS.blue;
+    const isDark = theme === 'dark';
+    document.documentElement.style.setProperty('--hig-blue', isDark ? accent.dark : accent.light);
+    document.documentElement.style.setProperty('--hig-blue-soft', isDark ? accent.softD : accent.softL);
+
+    // 同步声学微音效与触感震动引擎配置
+    if (Feedback && Feedback.configure) {
+      Feedback.configure({
+        hapticEnabled: Boolean(appState.preferences.hapticEnabled),
+        hapticLevel: appState.preferences.hapticLevel || 'medium',
+        soundEnabled: Boolean(appState.preferences.soundEnabled),
+        soundTheme: appState.preferences.soundTheme || 'droplet',
+        soundVolume: appState.preferences.soundVolume || 'normal',
+      });
+    }
+
     const metaTheme = $('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
 
@@ -469,9 +534,10 @@
 
   function updateUnreadBadge() {
     const chatUnread = appState.chats.reduce((acc, c) => acc + (c.unread || 0), 0);
-    const notifUnread = appState.notifications.filter((n) => n.unread).length;
+    const notifUnread = buildAllNotifications().filter((n) => n.unread).length;
     const reqCount = getIncomingFriendRequests().length;
-    const total = chatUnread + notifUnread + reqCount;
+    // 好友申请已并入通知流，总角标避免重复叠加
+    const total = chatUnread + notifUnread;
     const badge = $('#msgBadge');
     if (badge) {
       badge.textContent = total > 99 ? '99+' : String(total);
@@ -486,6 +552,347 @@
     if (tabDot) {
       tabDot.classList.toggle('hidden', reqCount === 0);
     }
+  }
+
+  // ─── X 风格真实可交互通知汇总引擎 ──────────────────────────
+  function isNotifRead(id) {
+    return (appState.readNotifIds || []).includes(id);
+  }
+
+  function markNotifRead(id) {
+    if (!id) return;
+    if (!Array.isArray(appState.readNotifIds)) appState.readNotifIds = [];
+    if (!appState.readNotifIds.includes(id)) {
+      appState.readNotifIds.push(id);
+      if (appState.readNotifIds.length > 260) appState.readNotifIds = appState.readNotifIds.slice(-220);
+      save();
+    }
+    const localItem = (appState.notifications || []).find((n) => n.id === id);
+    if (localItem) {
+      localItem.unread = false;
+      save();
+    }
+  }
+
+  function buildAllNotifications() {
+    const me = getActiveUser();
+    const prefs = appState.preferences || {};
+    const items = [];
+
+    // 1. 好友申请通知（可直接在卡片点同意/忽略，或点进对方 X 主页）
+    if (prefs.notifyFriend !== false) {
+      getIncomingFriendRequests().forEach((req) => {
+        const u = resolveUserProfile(req.requester_id);
+        const nid = `freq_${req.id}`;
+        items.push({
+          id: nid,
+          category: 'friend',
+          kind: 'friend_req',
+          badgeBg: 'var(--hig-blue)',
+          badgeIcon: '👋',
+          actorId: req.requester_id,
+          actorName: u.nickname || '校园同学',
+          actorCollege: u.college || '子华×三彩同学',
+          actorBg: u.avatar_bg || '#007AFF',
+          titleHtml: `<strong>${esc(u.nickname || '校园同学')}</strong> 请求添加你为纸飞机好友`,
+          quote: req.remark ? `附言：「${req.remark}」` : '点击可查看对方主页，或在下方直接通过好友申请',
+          ctaHint: '查看 TA 的主页 ›',
+          timeTs: new Date(req.created_at).getTime() || Date.now(),
+          time: D.formatRelativeTime(new Date(req.created_at).getTime()),
+          unread: !isNotifRead(nid),
+          friendshipId: req.id,
+        });
+      });
+
+      // 2. 新通过成为好友的通知（最近 7 天）
+      if (me) {
+        const sevenDaysAgo = Date.now() - 7 * 24 * 3600 * 1000;
+        (social.friendships || [])
+          .filter((f) => f.status === 'accepted' && new Date(f.updated_at || f.created_at).getTime() > sevenDaysAgo)
+          .forEach((f) => {
+            const peerId = f.requester_id === me.id ? f.addressee_id : f.requester_id;
+            if (!peerId || isUserBlocked(peerId)) return;
+            const u = resolveUserProfile(peerId);
+            const nid = `facc_${f.id}`;
+            items.push({
+              id: nid,
+              category: 'friend',
+              kind: 'friend_accepted',
+              badgeBg: 'var(--hig-green)',
+              badgeIcon: '✓',
+              actorId: peerId,
+              actorName: u.nickname || '校园同学',
+              actorCollege: u.college || '子华×三彩同学',
+              actorBg: u.avatar_bg || '#34C759',
+              titleHtml: `你与 <strong>${esc(u.nickname || '校园同学')}</strong> 已成为纸飞机好友`,
+              quote: '现在可以看到彼此的「仅好友可见」动态，还能戳一戳或约打《断链》',
+              ctaHint: '去发一条私信 ›',
+              timeTs: new Date(f.updated_at || f.created_at).getTime() || Date.now(),
+              time: D.formatRelativeTime(new Date(f.updated_at || f.created_at).getTime()),
+              unread: !isNotifRead(nid),
+            });
+          });
+      }
+
+      // 3. 收到特殊私信互动（戳一戳 / 约一局《断链》 / 转发帖子）
+      if (me && Array.isArray(social.messages)) {
+        social.messages
+          .filter((m) => m.receiver_id === me.id && m.msg_type && m.msg_type !== 'text' && !isUserBlocked(m.sender_id))
+          .slice(-20)
+          .forEach((m) => {
+            const u = resolveUserProfile(m.sender_id);
+            const nid = `dmsg_${m.id}`;
+            const isGame = m.msg_type === 'game_invite';
+            const isShare = m.msg_type === 'post_share';
+            items.push({
+              id: nid,
+              category: 'friend',
+              kind: isShare && m.post_id ? 'post_share' : isGame ? 'game_invite' : 'poke',
+              badgeBg: isGame ? 'var(--hig-orange)' : isShare ? 'var(--hig-indigo)' : 'var(--hig-purple)',
+              badgeIcon: isGame ? '🎮' : isShare ? '✈️' : '👋',
+              actorId: m.sender_id,
+              actorName: u.nickname || '同学',
+              actorCollege: u.college || '',
+              actorBg: u.avatar_bg || '#5856D6',
+              titleHtml: isGame
+                ? `<strong>${esc(u.nickname || '同学')}</strong> 向你发起了《断链》1V1 约战`
+                : isShare
+                  ? `<strong>${esc(u.nickname || '同学')}</strong> 给你转发了一条校园墙动态`
+                  : `<strong>${esc(u.nickname || '同学')}</strong> 戳了戳你`,
+              quote: m.content || '',
+              ctaHint: isShare && m.post_id ? '打开查看该动态 ›' : isGame ? '进入对话应战 ›' : '回戳 / 回复私信 ›',
+              postId: m.post_id || '',
+              timeTs: new Date(m.created_at).getTime() || Date.now(),
+              time: D.formatRelativeTime(new Date(m.created_at).getTime()),
+              unread: !m.is_read && !isNotifRead(nid),
+            });
+          });
+      }
+    }
+
+    // 4. 我的帖子收到的真实评论与点赞互动（X 风格：直接跳原帖并高亮目标评论）
+    if (me) {
+      const myPosts = (appState.posts || []).filter((p) => p.authorId === me.id);
+      myPosts.forEach((post) => {
+        if (prefs.notifyComment !== false && Array.isArray(post.comments)) {
+          post.comments.forEach((c) => {
+            if (c.authorId && c.authorId === me.id) return;
+            if (c.authorId && isUserBlocked(c.authorId)) return;
+            const nid = `cmt_${post.id}_${c.id}`;
+            const prof = c.authorId && !c.isAnonymous ? resolveUserProfile(c.authorId) : null;
+            items.push({
+              id: nid,
+              category: 'engage',
+              kind: 'comment',
+              badgeBg: 'var(--hig-blue)',
+              badgeIcon: '💬',
+              actorId: c.isAnonymous ? '' : c.authorId || '',
+              actorName: c.author || '同学',
+              actorCollege: prof ? prof.college : '',
+              actorBg: c.isAnonymous ? '#AF52DE' : (prof && prof.avatar_bg) || '#007AFF',
+              titleHtml: `<strong>${esc(c.author || '同学')}</strong> 评论了你的「${TYPE_LABELS[post.type] || '动态'}」`,
+              quote: `「${c.text}」\n原帖：${post.content}`,
+              ctaHint: '打开原帖并定位评论 ›',
+              postId: post.id,
+              commentId: c.id,
+              timeTs: post.createdAt + 1000,
+              time: c.time || '刚刚',
+              unread: !isNotifRead(nid),
+            });
+          });
+        }
+        if (prefs.notifyLike !== false && Number(post.likes || 0) > (post.liked ? 1 : 0)) {
+          const otherLikes = Number(post.likes || 0) - (post.liked ? 1 : 0);
+          const nid = `like_${post.id}_${otherLikes}`;
+          items.push({
+            id: nid,
+            category: 'engage',
+            kind: 'like',
+            badgeBg: 'var(--hig-pink)',
+            badgeIcon: '♥',
+            actorId: '',
+            actorName: `${otherLikes} 位同学`,
+            actorCollege: '',
+            actorBg: '#FF2D55',
+            titleHtml: `有 <strong>${otherLikes} 位同学</strong> 赞了你的「${TYPE_LABELS[post.type] || '动态'}」`,
+            quote: post.content,
+            ctaHint: '查看该条动态详情 ›',
+            postId: post.id,
+            timeTs: post.createdAt + 500,
+            time: D.formatRelativeTime(post.createdAt),
+            unread: !isNotifRead(nid),
+          });
+        }
+      });
+    }
+
+    // 5. 云端置顶帖 / 官方实时公告 / 新版本通知（所有用户包括游客都能点开查看详情！）
+    const ann = ui.cachedAnnouncement;
+    if (ann && ann.text) {
+      const nid = `ann_${ann.text.slice(0, 18)}`;
+      items.push({
+        id: nid,
+        category: 'system',
+        kind: 'announcement',
+        badgeBg: 'var(--hig-blue)',
+        badgeIcon: '📢',
+        actorId: '',
+        actorName: ann.tag || '官方公告',
+        actorCollege: '子华 × 三彩 校园墙',
+        actorBg: '#007AFF',
+        titleHtml: `<strong>${esc(ann.tag || '官方公告')}</strong>`,
+        quote: ann.text,
+        fullText: ann.text,
+        ctaHint: '点开查看公告全文 ›',
+        timeTs: Date.now() - 60000,
+        time: '置顶通知',
+        unread: !isNotifRead(nid),
+      });
+    }
+
+    if (ui.latestRelease && compareVersions(ui.latestRelease.latestVersion, APP_VERSION) > 0) {
+      const nid = `rel_${ui.latestRelease.latestVersion}`;
+      items.push({
+        id: nid,
+        category: 'system',
+        kind: 'update',
+        badgeBg: 'var(--hig-green)',
+        badgeIcon: '✈️',
+        actorId: '',
+        actorName: '纸飞机更新推送',
+        actorCollege: `v${ui.latestRelease.latestVersion}`,
+        actorBg: '#34C759',
+        titleHtml: `纸飞机新版本 <strong>v${esc(ui.latestRelease.latestVersion)}</strong> 已发布`,
+        quote: ui.latestRelease.notes || '包含动画打磨、网络加速与全新功能优化',
+        fullText: ui.latestRelease.notes || '',
+        ctaHint: '点此查看更新日志并升级 ›',
+        timeTs: Date.now(),
+        time: '刚刚',
+        unread: !isNotifRead(nid),
+      });
+    }
+
+    (appState.posts || [])
+      .filter((p) => p.meta && p.meta.pinned)
+      .slice(0, 3)
+      .forEach((p) => {
+        const nid = `pin_${p.id}`;
+        items.push({
+          id: nid,
+          category: 'system',
+          kind: 'pinned_post',
+          badgeBg: 'var(--hig-orange)',
+          badgeIcon: '📌',
+          actorId: p.authorId || '',
+          actorName: p.author || '纸飞机小助手',
+          actorCollege: p.college || '官方运营',
+          actorBg: p.avatarBg || '#FF9500',
+          titleHtml: `<strong>${esc(p.author || '纸飞机小助手')}</strong> 发布了全校置顶动态`,
+          quote: p.content,
+          ctaHint: '打开置顶帖参与互动 ›',
+          postId: p.id,
+          timeTs: p.createdAt || Date.now() - 120000,
+          time: D.formatRelativeTime(p.createdAt),
+          unread: !isNotifRead(nid),
+        });
+      });
+
+    // 6. 兼容本地演示/遗留通知记录（全部支持点开查看详情）
+    (appState.notifications || []).forEach((n) => {
+      items.push({
+        id: n.id,
+        category: n.icon === 'heart' || n.icon === 'comment' ? 'engage' : 'system',
+        kind: n.postId ? 'comment' : 'system_detail',
+        badgeBg: `var(--hig-${n.color || 'blue'})`,
+        badgeIcon: n.icon === 'heart' ? '♥' : n.icon === 'comment' ? '💬' : '✦',
+        actorId: '',
+        actorName: '校园墙提醒',
+        actorCollege: '纸飞机',
+        actorBg: '#007AFF',
+        titleHtml: esc(n.text),
+        quote: n.detail || '点击查看该条提醒的详细内容',
+        fullText: n.detail || n.text,
+        ctaHint: n.postId ? '跳转原帖查看 ›' : '查看通知详情 ›',
+        postId: n.postId || '',
+        timeTs: Date.now() - 300000,
+        time: n.time || '刚刚',
+        unread: Boolean(n.unread) && !isNotifRead(n.id),
+      });
+    });
+
+    // 去重并按时间倒序（未读优先）
+    const seen = new Set();
+    return items
+      .filter((x) => {
+        if (seen.has(x.id)) return false;
+        seen.add(x.id);
+        return true;
+      })
+      .sort((a, b) => {
+        if (a.unread !== b.unread) return a.unread ? -1 : 1;
+        return (b.timeTs || 0) - (a.timeTs || 0);
+      });
+  }
+
+  function openNotifDetailSheet(item) {
+    if (!item) return;
+    $('#notifDetailSheetBody').innerHTML = `
+      <div class="notif-detail-hero">
+        <div style="display:flex;align-items:center;gap:12px;">
+          <div class="x-notif-type-badge" style="width:42px;height:42px;font-size:18px;background:${item.badgeBg}">${item.badgeIcon}</div>
+          <div>
+            <div style="font-size:16px;font-weight:800;color:var(--hig-text-1)">${esc(item.actorName)}</div>
+            <div style="font-size:12px;color:var(--hig-text-3);margin-top:2px">${esc(item.actorCollege || '纸飞机校园墙')} · ${esc(item.time)}</div>
+          </div>
+        </div>
+        <div style="font-size:14px;color:var(--hig-text-2);font-weight:600">${item.titleHtml}</div>
+        <div class="notif-detail-body">${esc(item.fullText || item.quote || '')}</div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;padding-top:6px;">
+          ${
+            item.postId && appState.posts.some((p) => p.id === item.postId)
+              ? `<button type="button" class="cta-chip blue lg-tactile" data-notif-jump-post="${esc(item.postId)}" data-notif-jump-cmt="${esc(item.commentId || '')}">前往原帖查看 ›</button>`
+              : ''
+          }
+          ${
+            item.actorId
+              ? `<button type="button" class="cta-chip muted lg-tactile" data-open-user="${esc(item.actorId)}">查看 TA 的主页</button>`
+              : ''
+          }
+          ${
+            item.kind === 'announcement'
+              ? `<button type="button" class="cta-chip blue lg-tactile" id="notifGoFeedBtn">去校园墙看看 ›</button>`
+              : ''
+          }
+        </div>
+      </div>
+    `;
+    openSheet('notifDetailSheet');
+  }
+
+  function openNotificationItem(item) {
+    if (!item) return;
+    fx('notify');
+    markNotifRead(item.id);
+    updateUnreadBadge();
+    if (ui.activeTab === 'messages' && ui.msgTab === 'notifs') renderMessages();
+
+    if (item.kind === 'update' && ui.latestRelease) {
+      openUpdateModal(ui.latestRelease);
+      return;
+    }
+    if (item.postId && appState.posts.some((p) => p.id === item.postId)) {
+      openDetailSheet(item.postId, item.commentId || '');
+      return;
+    }
+    if (item.kind === 'friend_req' && item.actorId) {
+      openUserProfileSheet(item.actorId);
+      return;
+    }
+    if ((item.kind === 'friend_accepted' || item.kind === 'poke' || item.kind === 'game_invite') && item.actorId) {
+      openChatWithUser(item.actorId, item.kind === 'game_invite' ? '《断链》约战' : '好友私聊');
+      return;
+    }
+    openNotifDetailSheet(item);
   }
 
   // ─── 渲染：校园实时速报 + 液态分类频道 ─────────────────────
@@ -1168,40 +1575,61 @@
         })
         .join('');
     } else {
-      const incoming = getIncomingFriendRequests();
-      const friendNotifs = incoming.map((req) => {
-        const u = resolveUserProfile(req.requester_id);
-        return {
-          id: `freq_${req.id}`,
-          icon: 'sparkle',
-          color: 'blue',
-          text: `${u.nickname || '同学'} 请求添加你为好友${req.remark ? `：${req.remark}` : ''}`,
-          time: D.formatRelativeTime(new Date(req.created_at).getTime()),
-          unread: true,
-          jumpFriends: true,
-        };
-      });
-      const allNotifs = [...friendNotifs, ...appState.notifications];
-      if (!allNotifs.length) {
-        listEl.innerHTML = `<div class="empty-box">暂无赞与互动提醒。</div>`;
+      const allNotifs = buildAllNotifications();
+      const filtered =
+        ui.notifFilter === 'all' ? allNotifs : allNotifs.filter((n) => n.category === ui.notifFilter);
+      const unreadCnt = allNotifs.filter((n) => n.unread).length;
+
+      const filterBar = `
+        <div class="x-notif-bar">
+          <div class="x-notif-filters" id="notifFilterPills">
+            <button type="button" class="x-notif-chip ${ui.notifFilter === 'all' ? 'active' : ''}" data-nfilter="all">全部 (${allNotifs.length})</button>
+            <button type="button" class="x-notif-chip ${ui.notifFilter === 'engage' ? 'active' : ''}" data-nfilter="engage">互动</button>
+            <button type="button" class="x-notif-chip ${ui.notifFilter === 'friend' ? 'active' : ''}" data-nfilter="friend">好友</button>
+            <button type="button" class="x-notif-chip ${ui.notifFilter === 'system' ? 'active' : ''}" data-nfilter="system">公告</button>
+          </div>
+          ${unreadCnt > 0 ? `<button type="button" class="x-text-btn" id="notifMarkReadInline" style="font-size:12.5px;font-weight:700;color:var(--hig-blue)">全部已读</button>` : ''}
+        </div>
+      `;
+
+      if (!filtered.length) {
+        listEl.innerHTML = `${filterBar}<div class="empty-box" style="padding:28px 16px">当前分类下暂无通知，去校园墙互动或加几位同学为好友吧～</div>`;
         return;
       }
-      listEl.innerHTML = allNotifs
+
+      listEl.innerHTML = `${filterBar}${filtered
         .map(
-          (n) => `
-        <article class="chat-row" ${n.jumpFriends ? 'id="jumpFriendsHubBtn" style="cursor:pointer"' : ''}>
-          <div class="avatar" style="background: var(--hig-${n.color}); width: 36px; height: 36px; font-size: 14px;">
-            ${n.icon === 'heart' ? '♥' : n.icon === 'comment' ? '评' : '✦'}
+          (n, idx) => `
+        <article class="x-notif-card ${n.unread ? 'unread' : ''}" style="--stagger:${Math.min(idx, 8)}" data-open-notif="${esc(n.id)}">
+          <div class="x-notif-icon-col">
+            <div class="x-notif-type-badge" style="background:${n.badgeBg}">${n.badgeIcon}</div>
           </div>
-          <div class="chat-row-body">
-            <div style="font-size: 14px; font-weight: 500; color: var(--hig-text-1)">${esc(n.text)}</div>
-            <div class="chat-time" style="margin-top: 3px">${esc(n.time)}</div>
+          <div class="x-notif-main">
+            <div class="x-notif-actor-row">
+              <div class="x-notif-actor-left">
+                <div class="x-notif-mini-avatar" style="background:${esc(n.actorBg)}" ${n.actorId ? `data-open-user="${esc(n.actorId)}"` : ''}>
+                  ${esc((n.actorName || '通').slice(0, 1))}
+                </div>
+                <span class="chat-time tabular-nums">${esc(n.time)}</span>
+              </div>
+              ${n.unread ? `<span class="x-notif-unread-dot" aria-label="未读"></span>` : ''}
+            </div>
+            <div class="x-notif-title">${n.titleHtml}</div>
+            ${n.quote ? `<div class="x-notif-quote">${esc(n.quote)}</div>` : ''}
+            ${
+              n.kind === 'friend_req' && n.friendshipId
+                ? `<div style="display:flex;gap:8px;margin-top:9px;" onclick="event.stopPropagation()">
+                     <button type="button" class="friend-mini-btn primary lg-tactile" data-friend-action="accept" data-uid="${esc(n.actorId)}" data-fid="${esc(n.friendshipId)}">✓ 同意好友</button>
+                     <button type="button" class="friend-mini-btn muted lg-tactile" data-friend-action="reject" data-uid="${esc(n.actorId)}" data-fid="${esc(n.friendshipId)}">忽略</button>
+                   </div>`
+                : `<div class="x-notif-foot">
+                     <span class="x-notif-cta-hint">${esc(n.ctaHint || '点开查看详情 ›')}</span>
+                   </div>`
+            }
           </div>
-          ${n.unread ? `<span class="unread-badge" style="min-width: 10px; height: 10px; padding: 0;"></span>` : ''}
-        </article>
-      `
+        </article>`
         )
-        .join('');
+        .join('')}`;
     }
   }
 
@@ -1439,6 +1867,7 @@
       s.style.transform = '';
     });
     if (clearBackdrop) {
+      if (ui.activeSheet) fx('back');
       sheetBackdrop.classList.remove('open');
       phoneScreen.classList.remove('sheet-open', 'l2-open');
       ui.activeSheet = null;
@@ -1621,7 +2050,7 @@
           const ready = pullDist > 48;
           if (ready && !passedThreshold) {
             passedThreshold = true;
-            hapticTap(10);
+            fx('refresh');
           } else if (!ready) {
             passedThreshold = false;
           }
@@ -2029,6 +2458,7 @@
     });
     renderPulseAndCategories();
     switchTab('feed');
+    fx('send');
     notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
 
     if (Cloud && Cloud.getConfig().enabled) {
@@ -2057,7 +2487,7 @@
   }
 
   // ─── SHEET 2：帖子详情、评论回复与本人删除/他人举报 ────────
-  function openDetailSheet(postId) {
+  function openDetailSheet(postId, highlightCommentId = '') {
     const post = appState.posts.find((p) => p.id === postId);
     if (!post) return;
     ui.detailPostId = postId;
@@ -2067,11 +2497,20 @@
     if (ownerOrReportBtn) {
       ownerOrReportBtn.textContent = me && post.authorId === me.id ? '删除' : '举报';
     }
-    renderDetailSheet(post);
+    renderDetailSheet(post, highlightCommentId);
     openSheet('detailSheet');
+    if (highlightCommentId) {
+      setTimeout(() => {
+        const targetCmt = document.querySelector(`[data-comment-row="${CSS.escape ? CSS.escape(highlightCommentId) : highlightCommentId}"]`);
+        if (targetCmt) {
+          targetCmt.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          targetCmt.classList.add('comment-flash');
+        }
+      }, 320);
+    }
   }
 
-  function renderDetailSheet(post) {
+  function renderDetailSheet(post, highlightCommentId = '') {
     const reportPanel = ui.detailReporting
       ? `<div class="report-box">
            <div style="font-size:13px;font-weight:700;color:var(--hig-red)">选择举报原因（提交后该帖将立刻为你折叠）</div>
@@ -2092,19 +2531,20 @@
       ? visibleComments
           .map((c) => {
             const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
+            const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
             return `
-          <div class="comment-item">
+          <div class="comment-item ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
             <div class="comment-head">
               <span class="comment-author">${esc(c.author)} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
               <span class="comment-time">${esc(c.time)}</span>
             </div>
             <div class="comment-text">${esc(c.text)}</div>
             <div class="comment-foot">
-              <button type="button" class="comment-mini-btn ${c.liked ? 'liked' : ''}" data-like-comment="${c.id}">
+              <button type="button" class="comment-mini-btn x-text-btn ${c.liked ? 'liked' : ''}" data-like-comment="${c.id}">
                 ♥ <span class="tabular-nums">${c.likes || 0}</span>
               </button>
-              <button type="button" class="comment-mini-btn" data-reply-comment="${esc(c.author)}">回复</button>
-              ${isMyCmt ? `<button type="button" class="comment-mini-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
+              <button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.author)}">回复</button>
+              ${isMyCmt ? `<button type="button" class="comment-mini-btn x-text-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
             </div>
           </div>
         `;
@@ -2171,6 +2611,7 @@
         })
         .catch((err) => notifyToast(`评论同步失败：${err.message}`, 'orange'));
     }
+    fx('send');
     notifyToast('评论已送达', 'blue');
   }
 
@@ -2560,7 +3001,7 @@
         }
       </div>
 
-      <div class="settings-group-title">外观与阅读体验</div>
+      <div class="settings-group-title">外观与个性化主题</div>
       <div class="settings-group" style="margin-bottom:14px">
         <div class="setting-row">
           <div>
@@ -2568,6 +3009,20 @@
             <div class="setting-sub">夜间护眼深黑材质</div>
           </div>
           <button type="button" class="ios-switch ${prefs.theme === 'dark' ? 'on' : ''}" id="prefThemeSwitch" aria-label="切换深色模式"></button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">主题强调色</div>
+            <div class="setting-sub">定制你的专属按钮、标签与高亮色调</div>
+          </div>
+          <div class="accent-dot-row">
+            ${Object.entries(ACCENT_PRESETS)
+              .map(
+                ([k, v]) =>
+                  `<button type="button" class="accent-dot ${prefs.accentColor === k ? 'active' : ''}" style="background:${v.light}" data-accent-color="${k}" title="${v.label}" aria-label="${v.label}"></button>`
+              )
+              .join('')}
+          </div>
         </div>
         <div class="setting-row">
           <div>
@@ -2582,10 +3037,106 @@
         </div>
         <div class="setting-row">
           <div>
+            <div class="setting-label">按键与页面动效</div>
+            <div class="setting-sub">丝滑物理弹簧或精简省电模式</div>
+          </div>
+          <div class="font-scale-pills">
+            <button type="button" class="font-scale-pill lg-tactile ${prefs.motionTier !== 'lite' ? 'active' : ''}" data-motion-tier="rich">丝滑高级</button>
+            <button type="button" class="font-scale-pill lg-tactile ${prefs.motionTier === 'lite' ? 'active' : ''}" data-motion-tier="lite">精简省电</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
             <div class="setting-label">WebGL2 真折射（光学实验室）</div>
             <div class="setting-sub">默认轻量 CSS 保障丝滑，高配设备可手动开启</div>
           </div>
           <button type="button" class="ios-switch ${resolveGlassTier() === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
+        </div>
+      </div>
+
+      <div class="settings-group-title">手机震动与交互音效</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">手机触感震动反馈</div>
+            <div class="setting-sub">点赞、下拉刷新、发送与切换按键轻震提示</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.hapticEnabled ? 'on' : ''}" id="prefHapticSwitch" aria-label="手机震动反馈"></button>
+        </div>
+        ${
+          prefs.hapticEnabled
+            ? `<div class="setting-row">
+                 <div>
+                   <div class="setting-label">震动细腻强度</div>
+                   <div class="setting-sub">按你的手机马达手感自由微调</div>
+                 </div>
+                 <div class="font-scale-pills" style="align-items:center">
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.hapticLevel === 'light' ? 'active' : ''}" data-haptic-level="light">轻柔</button>
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.hapticLevel === 'medium' ? 'active' : ''}" data-haptic-level="medium">适中</button>
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.hapticLevel === 'strong' ? 'active' : ''}" data-haptic-level="strong">强韧</button>
+                   <button type="button" class="x-text-btn" id="testHapticBtn" style="font-size:12px;font-weight:700;color:var(--hig-blue);padding:0 7px">试震</button>
+                 </div>
+               </div>`
+            : ''
+        }
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">交互微音效</div>
+            <div class="setting-sub">点赞水滴、发帖起飞、通知叮咚等克制声效</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.soundEnabled ? 'on' : ''}" id="prefSoundSwitch" aria-label="交互提示音效"></button>
+        </div>
+        ${
+          prefs.soundEnabled
+            ? `<div class="setting-row">
+                 <div>
+                   <div class="setting-label">音效风格</div>
+                   <div class="setting-sub">纯声学合成，0 延迟离线可用</div>
+                 </div>
+                 <div class="font-scale-pills" style="align-items:center">
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.soundTheme === 'droplet' ? 'active' : ''}" data-sound-theme="droplet">水滴</button>
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.soundTheme === 'marimba' ? 'active' : ''}" data-sound-theme="marimba">木琴</button>
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.soundTheme === 'minimal' ? 'active' : ''}" data-sound-theme="minimal">极简</button>
+                   <button type="button" class="x-text-btn" id="testSoundBtn" style="font-size:12px;font-weight:700;color:var(--hig-blue);padding:0 7px">试听</button>
+                 </div>
+               </div>
+               <div class="setting-row">
+                 <div>
+                   <div class="setting-label">提示音音量</div>
+                   <div class="setting-sub">上课时可切轻柔或关闭音效</div>
+                 </div>
+                 <div class="font-scale-pills">
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.soundVolume === 'soft' ? 'active' : ''}" data-sound-vol="soft">轻柔</button>
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.soundVolume === 'normal' ? 'active' : ''}" data-sound-vol="normal">适中</button>
+                   <button type="button" class="font-scale-pill lg-tactile ${prefs.soundVolume === 'crisp' ? 'active' : ''}" data-sound-vol="crisp">清亮</button>
+                 </div>
+               </div>`
+            : ''
+        }
+      </div>
+
+      <div class="settings-group-title">通知与互动提醒管理</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">评论与回复提醒</div>
+            <div class="setting-sub">同学评论你的动态时在通知中聚合提醒</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.notifyComment !== false ? 'on' : ''}" id="prefNotifyCommentSwitch" aria-label="评论提醒"></button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">点赞与助力提醒</div>
+            <div class="setting-sub">动态收到同学点赞时展示互动汇总</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.notifyLike !== false ? 'on' : ''}" id="prefNotifyLikeSwitch" aria-label="点赞提醒"></button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">好友申请与约玩提醒</div>
+            <div class="setting-sub">好友验证、戳一戳与《断链》约战即时提醒</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.notifyFriend !== false ? 'on' : ''}" id="prefNotifyFriendSwitch" aria-label="好友提醒"></button>
         </div>
       </div>
 
@@ -2731,6 +3282,7 @@
     const text = input.value.trim();
     if (!text) return;
     input.value = '';
+    fx('send');
     sendChatText(text);
   }
 
@@ -2956,13 +3508,17 @@
     if (IN_SHOWCASE) return;
     try {
       const cached = JSON.parse(localStorage.getItem(ANN_CACHE_KEY) || 'null');
-      if (cached) renderAnnouncementBar(cached);
+      if (cached) {
+        ui.cachedAnnouncement = cached.enabled && cached.text ? cached : null;
+        renderAnnouncementBar(cached);
+      }
     } catch {}
   }
 
   async function syncAnnouncement() {
     if (IN_SHOWCASE || !Cloud || !Cloud.fetchAnnouncement) return;
     const ann = await Cloud.fetchAnnouncement();
+    ui.cachedAnnouncement = ann && ann.enabled && ann.text ? ann : null;
     try {
       localStorage.setItem(ANN_CACHE_KEY, JSON.stringify(ann || { enabled: false }));
     } catch {}
@@ -3336,8 +3892,10 @@
       post.liked = !post.liked;
       post.likes = Math.max(0, post.likes + (post.liked ? 1 : -1));
       if (post.liked) {
-        hapticTap(12);
+        fx('like');
         spawnHeartSparks(targetEl, '#FF2D55');
+      } else {
+        fx('tap');
       }
       save();
       refreshCurrentTab();
@@ -3357,7 +3915,7 @@
 
     if (action === 'bookmark') {
       post.bookmarked = !post.bookmarked;
-      if (post.bookmarked) hapticTap(8);
+      fx(post.bookmarked ? 'like' : 'tap');
       save();
       refreshCurrentTab();
       notifyToast(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
@@ -3367,6 +3925,7 @@
     if (action === 'hug') {
       post.meta.hugged = !post.meta.hugged;
       post.meta.hugs = (post.meta.hugs || 0) + (post.meta.hugged ? 1 : -1);
+      fx(post.meta.hugged ? 'like' : 'tap');
       save();
       refreshCurrentTab();
       if (post.meta.hugged) notifyToast('已向树洞送出隔空抱抱', 'purple');
@@ -3560,11 +4119,25 @@
     scrollViewport.addEventListener('scroll', onViewportScroll, { passive: true });
     appToast.addEventListener('click', () => appToast.classList.remove('show'));
 
+    // 全局轻量柔光水波 + 触感轻音（赋予所有单文字按键、胶囊与标签高质感按压反馈）
+    phoneScreen.addEventListener(
+      'pointerdown',
+      (e) => {
+        const btn = e.target.closest(
+          '.sheet-text-btn, .x-text-btn, .x-feed-tab, .filter-chip, .school-filter-pill, .quick-reply-chip, .cta-chip, .friend-mini-btn, .x-notif-chip, .send-circle-btn, .font-scale-pill'
+        );
+        if (!btn) return;
+        spawnTapGlow(btn, e.clientX, e.clientY);
+        if (!btn.dataset.action) fx('tap');
+      },
+      { passive: true }
+    );
+
     $('#bottomTabBar').addEventListener('click', (e) => {
       const tabBtn = e.target.closest('[data-tab]');
       if (!tabBtn) return;
       const nextTab = tabBtn.dataset.tab;
-      hapticTap(6);
+      fx('tap');
       if (nextTab === ui.activeTab) {
         // 再次轻点当前 Tab：丝滑滚回顶部，若已在顶部则触发刷新
         if (scrollViewport.scrollTop > 20) {
@@ -3705,10 +4278,12 @@
     $('#markAllReadBtn').addEventListener('click', () => {
       appState.chats.forEach((c) => (c.unread = 0));
       appState.notifications.forEach((n) => (n.unread = false));
+      buildAllNotifications().forEach((n) => markNotifRead(n.id));
       save();
       updateUnreadBadge();
       renderMessages();
-      notifyToast('全部消息已标为已读', 'green');
+      fx('switch');
+      notifyToast('全部消息与通知已标为已读', 'green');
     });
 
     $('#submitPostBtn').addEventListener('click', submitNewPost);
@@ -4401,7 +4976,143 @@
         return;
       }
 
+      const nFilterBtn = e.target.closest('[data-nfilter]');
+      if (nFilterBtn) {
+        ui.notifFilter = nFilterBtn.dataset.nfilter;
+        renderMessages();
+        return;
+      }
+      if (e.target.closest('#notifMarkReadInline')) {
+        buildAllNotifications().forEach((n) => markNotifRead(n.id));
+        updateUnreadBadge();
+        renderMessages();
+        fx('switch');
+        notifyToast('全部通知已标为已读', 'green');
+        return;
+      }
+      const notifJumpPost = e.target.closest('[data-notif-jump-post]');
+      if (notifJumpPost) {
+        const pid = notifJumpPost.dataset.notifJumpPost;
+        const cid = notifJumpPost.dataset.notifJumpCmt || '';
+        openDetailSheet(pid, cid);
+        return;
+      }
+      if (e.target.closest('#notifGoFeedBtn')) {
+        closeAllSheets();
+        switchTab('feed');
+        return;
+      }
+      const openNotifCard = e.target.closest('[data-open-notif]');
+      if (openNotifCard && !e.target.closest('[data-friend-action]') && !e.target.closest('[data-open-user]')) {
+        const nid = openNotifCard.dataset.openNotif;
+        const item = buildAllNotifications().find((x) => x.id === nid);
+        if (item) openNotificationItem(item);
+        return;
+      }
+
+      // 个性化主题强调色、震动、音效与通知偏好设置
+      const accentBtn = e.target.closest('[data-accent-color]');
+      if (accentBtn) {
+        appState.preferences.accentColor = accentBtn.dataset.accentColor;
+        save();
+        applyPreferences();
+        fx('switch');
+        renderSettingsSheet();
+        notifyToast(`已切换「${(ACCENT_PRESETS[appState.preferences.accentColor] || {}).label || '主题'}」强调色`, 'blue');
+        return;
+      }
+      const motionBtn = e.target.closest('[data-motion-tier]');
+      if (motionBtn) {
+        appState.preferences.motionTier = motionBtn.dataset.motionTier;
+        save();
+        applyPreferences();
+        fx('switch');
+        renderSettingsSheet();
+        notifyToast(appState.preferences.motionTier === 'lite' ? '已切至精简省电动效' : '已开启丝滑高级动效', 'blue');
+        return;
+      }
+      if (e.target.closest('#prefHapticSwitch')) {
+        appState.preferences.hapticEnabled = !appState.preferences.hapticEnabled;
+        save();
+        applyPreferences();
+        if (appState.preferences.hapticEnabled) fx('switch', { forceHaptic: true, sound: false });
+        renderSettingsSheet();
+        notifyToast(appState.preferences.hapticEnabled ? '手机震动反馈已开启' : '手机震动反馈已关闭', 'blue');
+        return;
+      }
+      const hapLvlBtn = e.target.closest('[data-haptic-level]');
+      if (hapLvlBtn) {
+        appState.preferences.hapticLevel = hapLvlBtn.dataset.hapticLevel;
+        save();
+        applyPreferences();
+        fx('like', { forceHaptic: true, sound: false });
+        renderSettingsSheet();
+        return;
+      }
+      if (e.target.closest('#testHapticBtn')) {
+        fx('send', { forceHaptic: true, sound: false });
+        notifyToast('已触发震感测试（若无感请检查系统静音/马达设置）', 'blue');
+        return;
+      }
+      if (e.target.closest('#prefSoundSwitch')) {
+        appState.preferences.soundEnabled = !appState.preferences.soundEnabled;
+        save();
+        applyPreferences();
+        if (appState.preferences.soundEnabled) fx('notify', { forceSound: true, haptic: false });
+        renderSettingsSheet();
+        notifyToast(appState.preferences.soundEnabled ? '交互提示音效已开启' : '交互提示音效已静音', 'blue');
+        return;
+      }
+      const sndThemeBtn = e.target.closest('[data-sound-theme]');
+      if (sndThemeBtn) {
+        appState.preferences.soundTheme = sndThemeBtn.dataset.soundTheme;
+        save();
+        applyPreferences();
+        fx('like', { forceSound: true, haptic: false });
+        renderSettingsSheet();
+        return;
+      }
+      const sndVolBtn = e.target.closest('[data-sound-vol]');
+      if (sndVolBtn) {
+        appState.preferences.soundVolume = sndVolBtn.dataset.soundVol;
+        save();
+        applyPreferences();
+        fx('notify', { forceSound: true, haptic: false });
+        renderSettingsSheet();
+        return;
+      }
+      if (e.target.closest('#testSoundBtn')) {
+        fx('notify', { forceSound: true, haptic: false });
+        notifyToast('叮咚～已试听当前声学主题', 'green');
+        return;
+      }
+      if (e.target.closest('#prefNotifyCommentSwitch')) {
+        appState.preferences.notifyComment = appState.preferences.notifyComment === false;
+        save();
+        fx('switch');
+        updateUnreadBadge();
+        renderSettingsSheet();
+        return;
+      }
+      if (e.target.closest('#prefNotifyLikeSwitch')) {
+        appState.preferences.notifyLike = appState.preferences.notifyLike === false;
+        save();
+        fx('switch');
+        updateUnreadBadge();
+        renderSettingsSheet();
+        return;
+      }
+      if (e.target.closest('#prefNotifyFriendSwitch')) {
+        appState.preferences.notifyFriend = appState.preferences.notifyFriend === false;
+        save();
+        fx('switch');
+        updateUnreadBadge();
+        renderSettingsSheet();
+        return;
+      }
+
       if (e.target.closest('#prefThemeSwitch')) {
+        fx('switch');
         toggleTheme();
         if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
         return;

@@ -28,10 +28,10 @@
     users: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.4.0',
+      latestVersion: '2.5.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 全面升级 Apple Spring 丝滑动画与二级页左边缘右滑返回手势\n2. 升级三路云端容灾自动切换，手机端刷帖秒同步\n3. 新增云端版本检测、敏感词热更新与流光骨架屏',
+      notes: '1. 通知中心升级为 X 风格，支持点开直达原帖评论/好友主页/通知详情页\n2. 全面打磨单文字按键液态光晕动效、边缘右滑返回与 120Hz 橡皮筋刷新\n3. 新增物理声学微音效、手机分级震动反馈、主题强调色与通知偏好管理',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],

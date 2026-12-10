@@ -3083,3 +3083,366 @@ body.kb-open .bottom-dock-wrap {
     transition-duration: 0.08s !important;
   }
 }
+
+/* ==========================================================================
+   v2.5.0 X 风格可交互通知流 + 高级单文字按键液态微动效 + 个性化外观控件
+   ========================================================================== */
+
+/* 1. 单文字按键与轻量动作按钮：Apple 液态光晕胶囊扩散 + 弹簧按压感 */
+.sheet-text-btn,
+.x-text-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  overflow: hidden;
+  isolation: isolate;
+  transition:
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+    color 0.2s ease,
+    opacity 0.2s ease;
+}
+.sheet-text-btn::before,
+.x-text-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--hig-blue-soft);
+  opacity: 0;
+  transform: scale(0.74);
+  transition:
+    opacity 0.22s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: -1;
+}
+.sheet-text-btn.cancel::before,
+.x-text-btn.muted::before {
+  background: rgba(120, 120, 128, 0.14);
+}
+.sheet-text-btn:hover::before,
+.x-text-btn:hover::before {
+  opacity: 0.72;
+  transform: scale(1);
+}
+.sheet-text-btn:active,
+.x-text-btn:active {
+  transform: scale(0.92);
+}
+.sheet-text-btn:active::before,
+.x-text-btn:active::before {
+  opacity: 1;
+  transform: scale(1.04);
+}
+
+/* 2. 顶部推荐/好友 Tab 与所有胶囊芯片：高级流光按压与弹性指示线 */
+.x-feed-tab {
+  position: relative;
+  overflow: hidden;
+  transition: color 0.2s ease, transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease;
+}
+.x-feed-tab:active {
+  transform: scale(0.95);
+  background: rgba(120, 120, 128, 0.08);
+}
+.x-feed-tab.active::after {
+  animation: xTabBarSpring 0.36s cubic-bezier(0.34, 1.48, 0.64, 1) both;
+}
+@keyframes xTabBarSpring {
+  0% { transform: translateX(-50%) scaleX(0.35); opacity: 0.4; }
+  100% { transform: translateX(-50%) scaleX(1); opacity: 1; }
+}
+
+.filter-chip,
+.school-filter-pill,
+.quick-reply-chip,
+.font-scale-pill,
+.friend-mini-btn,
+.cta-chip,
+.send-circle-btn,
+.icon-orb-btn {
+  position: relative;
+  overflow: hidden;
+  transition:
+    transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    box-shadow 0.24s ease,
+    color 0.2s ease;
+}
+.filter-chip:active,
+.school-filter-pill:active,
+.quick-reply-chip:active,
+.font-scale-pill:active,
+.friend-mini-btn:active,
+.cta-chip:active,
+.send-circle-btn:active,
+.icon-orb-btn:active {
+  transform: scale(0.91);
+}
+
+/* 主操作胶囊高质感镜面微流光 */
+.cta-chip.blue,
+.friend-mini-btn.primary,
+.send-circle-btn {
+  box-shadow: 0 4px 14px var(--hig-blue-soft), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+.cta-chip.blue::after,
+.friend-mini-btn.primary::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: -110%;
+  width: 70%;
+  height: 100%;
+  background: linear-gradient(105deg, transparent 20%, rgba(255, 255, 255, 0.32) 50%, transparent 80%);
+  transition: left 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+.cta-chip.blue:hover::after,
+.cta-chip.blue:active::after,
+.friend-mini-btn.primary:hover::after,
+.friend-mini-btn.primary:active::after {
+  left: 130%;
+}
+
+/* 细腻 Apple 柔光按压扩散波纹 */
+.tap-glow {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.42) 0%, var(--hig-blue-soft) 55%, transparent 74%);
+  transform: translate(-50%, -50%) scale(0);
+  animation: tapGlowExpand 0.48s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+@keyframes tapGlowExpand {
+  0% { opacity: 0.9; transform: translate(-50%, -50%) scale(0.15); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(2.4); }
+}
+
+/* 设置行点击微反馈 */
+.setting-row {
+  transition: background-color 0.16s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.setting-row[style*="cursor:pointer"]:active {
+  background: var(--hig-card-pressed);
+}
+
+/* 精简省电动效模式 */
+body.reduce-fx *,
+body.reduce-fx *::before,
+body.reduce-fx *::after {
+  animation-duration: 0.01ms !important;
+  transition-duration: 0.08s !important;
+}
+
+/* 3. X 风格可交互通知流 */
+.x-notif-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 10px;
+}
+.x-notif-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.x-notif-filters::-webkit-scrollbar {
+  display: none;
+}
+.x-notif-chip {
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-card);
+  color: var(--hig-text-2);
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.18s ease, color 0.18s ease, border-color 0.18s ease;
+}
+.x-notif-chip:active {
+  transform: scale(0.92);
+}
+.x-notif-chip.active {
+  background: var(--hig-blue);
+  border-color: var(--hig-blue);
+  color: #ffffff;
+  box-shadow: 0 4px 12px var(--hig-blue-soft);
+}
+
+.x-notif-card {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  background: var(--hig-card);
+  border: 0.5px solid var(--hig-border);
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease, box-shadow 0.22s ease;
+  animation: cardStaggerIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.x-notif-card:active {
+  transform: scale(0.985);
+  background: var(--hig-card-pressed);
+}
+.x-notif-card.unread {
+  background: linear-gradient(135deg, var(--hig-blue-soft) 0%, var(--hig-card) 42%);
+  border-color: rgba(0, 122, 255, 0.18);
+}
+.x-notif-icon-col {
+  width: 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+.x-notif-type-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.12);
+}
+.x-notif-main {
+  flex: 1;
+  min-width: 0;
+}
+.x-notif-actor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 5px;
+}
+.x-notif-actor-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+.x-notif-mini-avatar {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.x-notif-title {
+  font-size: 13.8px;
+  line-height: 1.44;
+  color: var(--hig-text-1);
+}
+.x-notif-title strong {
+  font-weight: 700;
+}
+.x-notif-quote {
+  margin-top: 7px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--hig-card-subtle);
+  border: 0.5px solid var(--hig-border);
+  font-size: 12.8px;
+  line-height: 1.48;
+  color: var(--hig-text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.x-notif-foot {
+  margin-top: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.x-notif-cta-hint {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--hig-blue);
+}
+.x-notif-unread-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--hig-blue);
+  flex-shrink: 0;
+}
+
+/* 通知跳转原帖并高亮具体评论 */
+.comment-item.comment-flash {
+  animation: commentHighlightPulse 1.8s cubic-bezier(0.22, 1, 0.36, 1) both;
+  border-radius: 12px;
+}
+@keyframes commentHighlightPulse {
+  0% { background: var(--hig-blue-soft); box-shadow: 0 0 0 2px var(--hig-blue-soft); }
+  100% { background: transparent; box-shadow: none; }
+}
+
+/* 通知详情二级页 */
+.notif-detail-hero {
+  background: var(--hig-card);
+  border-radius: 22px;
+  padding: 18px;
+  border: 0.5px solid var(--hig-border);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.notif-detail-body {
+  font-size: 15px;
+  line-height: 1.65;
+  color: var(--hig-text-1);
+  white-space: pre-line;
+}
+
+/* 主题强调色选择器 */
+.accent-dot-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.accent-dot {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  cursor: pointer;
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.accent-dot:active {
+  transform: scale(0.86);
+}
+.accent-dot.active {
+  transform: scale(1.16);
+  border-color: var(--hig-text-1);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.22);
+}
