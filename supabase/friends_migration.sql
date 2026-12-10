@@ -78,19 +78,31 @@ create policy "messages_update_read_receiver" on public.campus_messages
   for update using (auth.uid() = receiver_id);
 
 -- 6. 升级帖子读取策略：支持「仅好友可见（meta.visibility = 'friends'）」服务端级隐私保护
-drop policy if exists "posts_read_active" on public.campus_posts;
-create policy "posts_read_active" on public.campus_posts
-  for select using (
-    status = 'active' and (
-      coalesce(meta->>'visibility', 'public') <> 'friends'
-      or auth.uid()::text = author_id
-      or exists (
+-- 使用 SECURITY DEFINER 包装好友可见性判断，避免游客（anon）读取公开帖子时触发 campus_friendships 401 权限拒绝
+create or replace function public.can_view_campus_post(post_author_id text, post_meta jsonb)
+returns boolean
+language sql
+security definer
+stable
+set search_path = public
+as $$
+  select
+    coalesce(post_meta->>'visibility', 'public') <> 'friends'
+    or (auth.uid() is not null and auth.uid()::text = post_author_id)
+    or (
+      auth.uid() is not null and exists (
         select 1 from public.campus_friendships f
         where f.status = 'accepted'
           and (
-            (f.requester_id = auth.uid() and f.addressee_id::text = author_id)
-            or (f.addressee_id = auth.uid() and f.requester_id::text = author_id)
+            (f.requester_id = auth.uid() and f.addressee_id::text = post_author_id)
+            or (f.addressee_id = auth.uid() and f.requester_id::text = post_author_id)
           )
       )
-    )
-  );
+    );
+$$;
+
+grant execute on function public.can_view_campus_post(text, jsonb) to anon, authenticated;
+
+drop policy if exists "posts_read_active" on public.campus_posts;
+create policy "posts_read_active" on public.campus_posts
+  for select using (status = 'active' and public.can_view_campus_post(author_id, meta));
