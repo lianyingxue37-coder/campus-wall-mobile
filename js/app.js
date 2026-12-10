@@ -21,6 +21,50 @@
 
   let appState = D.loadState({ showcase: IN_SHOWCASE });
   if (!Array.isArray(appState.reportedIds)) appState.reportedIds = [];
+  if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
+  if (!appState.preferences) appState.preferences = { theme: 'light', glassTier: null, frameMode: 'device' };
+  if (!appState.preferences.fontScale) appState.preferences.fontScale = 'md';
+  if (typeof appState.preferences.showOnline !== 'boolean') appState.preferences.showOnline = true;
+  if (typeof appState.preferences.allowStrangerDm !== 'boolean') appState.preferences.allowStrangerDm = true;
+
+  const AVATAR_COLORS = ['#007AFF', '#34C759', '#5856D6', '#FF9500', '#FF2D55', '#AF52DE', '#1C1C1E'];
+  const COMPOSE_DRAFT_KEY = 'campus_wall_compose_draft_v1';
+
+  function isUserBlocked(uid) {
+    if (!uid) return false;
+    return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
+  }
+
+  function loadComposeDraft() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(COMPOSE_DRAFT_KEY) || 'null');
+      return raw && (raw.text || raw.tags) ? raw : null;
+    } catch {
+      return null;
+    }
+  }
+
+  function saveComposeDraft() {
+    if (IN_SHOWCASE) return;
+    try {
+      const text = ($('#composeText') && $('#composeText').value) || ui.compose.draftText || '';
+      const tags = ($('#composeTags') && $('#composeTags').value) || ui.compose.draftTags || '';
+      if (!text.trim() && !tags.trim()) {
+        localStorage.removeItem(COMPOSE_DRAFT_KEY);
+        return;
+      }
+      localStorage.setItem(
+        COMPOSE_DRAFT_KEY,
+        JSON.stringify({ type: ui.compose.type, visibility: ui.compose.visibility, text, tags, savedAt: Date.now() })
+      );
+    } catch {}
+  }
+
+  function clearComposeDraft() {
+    try {
+      localStorage.removeItem(COMPOSE_DRAFT_KEY);
+    } catch {}
+  }
 
   const ui = {
     activeTab: 'feed',
@@ -36,6 +80,11 @@
     authChannel: 'phone',    // 'phone' | 'email'
     authSchool: '子华中学',   // '子华中学' | '三彩实验' | '其他学校'
     editSchool: '子华中学',
+    editAvatarBg: '#007AFF',
+    editingPostId: null,
+    settingsPwdOpen: false,
+    settingsGuidelineOpen: false,
+    pendingDeepLinkPostId: null,
     friendQuery: '',
     viewingUserId: null,
     forwardingPostId: null,
@@ -296,6 +345,8 @@
   function applyPreferences() {
     const { theme } = appState.preferences;
     document.body.classList.toggle('theme-dark', theme === 'dark');
+    document.body.classList.toggle('font-lg', appState.preferences.fontScale === 'lg');
+    document.body.classList.toggle('font-xl', appState.preferences.fontScale === 'xl');
     const metaTheme = $('meta[name="theme-color"]');
     if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
 
@@ -665,7 +716,8 @@
                 canUnreport
                   ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-blue)" data-action="unreport" data-id="${post.id}">恢复</button>`
                   : canDelete
-                  ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-red)" data-action="delete" data-id="${post.id}">删除</button>`
+                  ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-blue)" data-action="edit-post" data-id="${post.id}">编辑</button>
+                     <button type="button" class="action-btn lg-tactile" style="color: var(--hig-red)" data-action="delete" data-id="${post.id}">删除</button>`
                   : `<button type="button" class="action-btn lg-tactile ${post.bookmarked ? 'bookmarked' : ''}" data-action="bookmark" data-id="${post.id}" aria-label="收藏">
                        <svg width="16" height="16" viewBox="0 0 24 24" fill="${post.bookmarked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
                      </button>`
@@ -682,7 +734,7 @@
     if (!me || IN_SHOWCASE) return '';
     const friendIds = getAcceptedFriendIds();
     const candidates = social.profiles
-      .filter((p) => p.id !== me.id && !friendIds.has(p.id))
+      .filter((p) => p.id !== me.id && !friendIds.has(p.id) && !isUserBlocked(p.id))
       .slice(0, 8);
     if (!candidates.length) return '';
     return `
@@ -716,7 +768,7 @@
   function renderFeed() {
     syncHeaderAvatar();
     const reportedSet = new Set(appState.reportedIds || []);
-    let list = appState.posts.filter((p) => !reportedSet.has(p.id));
+    let list = appState.posts.filter((p) => !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
     const feedEl = $('#feedList');
     const me = getActiveUser();
 
@@ -957,7 +1009,7 @@
           })
         : [];
       const discoverList = social.profiles
-        .filter((u) => (!me || u.id !== me.id) && !friendIds.has(u.id))
+        .filter((u) => (!me || u.id !== me.id) && !friendIds.has(u.id) && !isUserBlocked(u.id))
         .slice(0, 12);
 
       listEl.innerHTML = `
@@ -1005,11 +1057,12 @@
     }
 
     if (ui.msgTab === 'chats') {
-      if (!appState.chats.length) {
+      const visibleChats = appState.chats.filter((c) => !c.peerId || !isUserBlocked(c.peerId));
+      if (!visibleChats.length) {
         listEl.innerHTML = `<div class="empty-box">暂无私信会话，去「好友」加同学或在闲置/失物/拼车中发起私聊后会实时显示在这里。</div>`;
         return;
       }
-      listEl.innerHTML = appState.chats
+      listEl.innerHTML = visibleChats
         .map((c) => {
           const last = c.messages[c.messages.length - 1] || { text: '点击开始对话', time: '' };
           const peerProf = c.peerId ? social.profileMap[c.peerId] : null;
@@ -1160,8 +1213,15 @@
 
       ${accountCardHtml}
 
-      <div class="settings-group-title">外观与光学偏好</div>
+      <div class="settings-group-title">设置与偏好</div>
       <div class="settings-group">
+        <div class="setting-row" style="cursor: pointer" id="openSettingsRow">
+          <div>
+            <div class="setting-label">⚙️ 设置中心（安全、隐私、字号、缓存）</div>
+            <div class="setting-sub">修改密码、头像配色、黑名单管理、字体大小与社区公约</div>
+          </div>
+          <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">进入 ›</span>
+        </div>
         <div class="setting-row">
           <div>
             <div class="setting-label">深空暗黑外观</div>
@@ -1169,23 +1229,9 @@
           </div>
           <button type="button" class="ios-switch ${appState.preferences.theme === 'dark' ? 'on' : ''}" id="prefThemeSwitch" aria-label="切换深色模式"></button>
         </div>
-        <div class="setting-row">
-          <div>
-            <div class="setting-label">WebGL2 真折射（光学实验室）</div>
-            <div class="setting-sub">移动端默认轻量 CSS 保障丝滑，可按需开启</div>
-          </div>
-          <button type="button" class="ios-switch ${resolveGlassTier() === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
-        </div>
         ${
           me
             ? `
-          <div class="setting-row">
-            <div>
-              <div class="setting-label">发帖默认启用匿名马甲</div>
-              <div class="setting-sub">自动以「${esc(me.anonAlias)}」发帖保护隐私</div>
-            </div>
-            <button type="button" class="ios-switch ${me.defaultAnon ? 'on' : ''}" id="prefAnonSwitch" aria-label="默认匿名开关"></button>
-          </div>
           <div class="setting-row" style="cursor: pointer" id="signOutRow">
             <div>
               <div class="setting-label" style="color: var(--hig-red)">退出当前账号</div>
@@ -1397,13 +1443,14 @@
   function openComposeSheet(presetType) {
     if (!requireAuth('发布校园动态')) return;
     const me = getActiveUser();
-    ui.compose.type = presetType || 'confess';
-    ui.compose.isAnonymous = ui.compose.type === 'secret' ? true : Boolean(me && me.defaultAnon);
-    ui.compose.visibility = 'public';
+    const savedDraft = !presetType && !IN_SHOWCASE ? loadComposeDraft() : null;
+    ui.compose.type = presetType || (savedDraft && savedDraft.type) || 'confess';
+    ui.compose.visibility = (savedDraft && savedDraft.visibility) || 'public';
+    ui.compose.isAnonymous = ui.compose.visibility === 'friends' ? false : ui.compose.type === 'secret' ? true : Boolean(me && me.defaultAnon);
     ui.compose.mediaId = '';
     ui.compose.uploadedPhoto = null;
-    ui.compose.draftText = '';
-    ui.compose.draftTags = '';
+    ui.compose.draftText = (savedDraft && savedDraft.text) || '';
+    ui.compose.draftTags = (savedDraft && savedDraft.tags) || '';
     renderComposeForm();
     openSheet('composeSheet');
   }
@@ -1563,6 +1610,15 @@
           )
           .join('')}
       </div>
+
+      ${
+        ui.compose.draftText
+          ? `<div class="draft-banner">
+               <span>📝 已自动保存草稿，随时可继续编辑</span>
+               <button type="button" id="clearDraftBtn" style="border:none;background:transparent;color:var(--hig-blue);font-weight:700;cursor:pointer">清空</button>
+             </div>`
+          : ''
+      }
 
       <div class="field-card">
         <textarea class="field-textarea" id="composeText" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
@@ -1732,6 +1788,9 @@
     };
 
     appState.posts.unshift(newPost);
+    clearComposeDraft();
+    ui.compose.draftText = '';
+    ui.compose.draftTags = '';
     save();
     closeAllSheets();
 
@@ -1798,10 +1857,14 @@
          </div>`
       : '';
 
-    const commentsHtml = post.comments.length
-      ? post.comments
-          .map(
-            (c) => `
+    const me = getActiveUser();
+    const isPostOwner = Boolean(me && post.authorId === me.id);
+    const visibleComments = (post.comments || []).filter((c) => !c.authorId || !isUserBlocked(c.authorId));
+    const commentsHtml = visibleComments.length
+      ? visibleComments
+          .map((c) => {
+            const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
+            return `
           <div class="comment-item">
             <div class="comment-head">
               <span class="comment-author">${esc(c.author)} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
@@ -1813,18 +1876,20 @@
                 ♥ <span class="tabular-nums">${c.likes || 0}</span>
               </button>
               <button type="button" class="comment-mini-btn" data-reply-comment="${esc(c.author)}">回复</button>
+              ${isMyCmt ? `<button type="button" class="comment-mini-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
             </div>
           </div>
-        `
-          )
+        `;
+          })
           .join('')
       : `<div class="empty-box" style="padding: 22px">还没有评论，快来发表第一条温暖留言吧～</div>`;
 
     $('#detailSheetBody').innerHTML = `
       ${reportPanel}
+      ${isPostOwner ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" class="cta-chip muted lg-tactile" data-action="edit-post" data-id="${post.id}" style="min-height:30px;padding:0 12px;font-size:12.5px">✏️ 编辑我的动态</button></div>` : ''}
       ${renderPostCard(post)}
       <div style="margin-top: 16px; font-size: 13px; font-weight: 600; color: var(--hig-text-3); padding: 0 4px;">
-        全部评论 (${post.comments.length})
+        全部评论 (${visibleComments.length})
       </div>
       <div class="comment-list">${commentsHtml}</div>
     `;
@@ -1853,6 +1918,7 @@
 
     const newComment = {
       id: `c_${Date.now()}`,
+      authorId: me ? me.id : '',
       author: ui.commentAnon ? me.anonAlias : `${me.name} · ${me.college}`,
       isAnonymous: ui.commentAnon,
       time: '刚刚',
@@ -1867,7 +1933,15 @@
     refreshCurrentTab();
 
     if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.addComment(post.id, newComment).catch((err) => notifyToast(`评论同步失败：${err.message}`, 'orange'));
+      Cloud.addComment(post.id, newComment)
+        .then((savedRow) => {
+          if (savedRow && savedRow.id) {
+            newComment.id = savedRow.id;
+            save();
+            if (ui.activeSheet === 'detailSheet' && ui.detailPostId === post.id) renderDetailSheet(post);
+          }
+        })
+        .catch((err) => notifyToast(`评论同步失败：${err.message}`, 'orange'));
     }
     notifyToast('评论已送达', 'blue');
   }
@@ -2123,6 +2197,13 @@
       `;
     }
 
+    if (relation !== 'self') {
+      const blocked = isUserBlocked(uid);
+      actionBtns += `
+        <button type="button" class="cta-chip muted lg-tactile" style="color:${blocked ? 'var(--hig-blue)' : 'var(--hig-red)'};min-height:34px;padding:0 12px" data-toggle-block="${esc(uid)}">${blocked ? '取消拉黑' : '拉黑'}</button>
+      `;
+    }
+
     $('#userProfileSheetTitle').textContent = u.nickname || '同学主页';
     $('#userProfileSheetBody').innerHTML = `
       <div class="x-user-banner ${schoolCls}"></div>
@@ -2195,6 +2276,217 @@
       }
     `;
     openSheet('forwardSheet');
+  }
+
+  // ─── SHEET 9：完整独立设置中心（安全、隐私、字号、缓存） ──
+  function openSettingsSheet() {
+    ui.settingsPwdOpen = false;
+    renderSettingsSheet();
+    openSheet('settingsSheet');
+  }
+
+  function renderSettingsSheet() {
+    const me = getActiveUser();
+    const prefs = appState.preferences;
+    const blocked = appState.blockedUsers || [];
+    const hasDraft = Boolean(loadComposeDraft());
+    const reportedCount = (appState.reportedIds || []).length;
+
+    $('#settingsSheetBody').innerHTML = `
+      <div class="settings-group-title" style="margin-top:0">账号与安全</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        ${
+          me
+            ? `
+          <div class="setting-row" style="cursor:pointer" id="settingsEditProfileRow">
+            <div>
+              <div class="setting-label">个人资料与头像配色</div>
+              <div class="setting-sub">${esc(me.name)} · ${esc(me.college)}</div>
+            </div>
+            <span style="font-size:13px;color:var(--hig-blue);font-weight:600">编辑 ›</span>
+          </div>
+          <div class="setting-row" style="cursor:pointer" id="togglePwdPanelRow">
+            <div>
+              <div class="setting-label">修改登录密码</div>
+              <div class="setting-sub">定期更换强密码保护你的纸飞机账号</div>
+            </div>
+            <span style="font-size:13px;color:var(--hig-blue);font-weight:600">${ui.settingsPwdOpen ? '收起' : '修改 ›'}</span>
+          </div>
+          ${
+            ui.settingsPwdOpen
+              ? `<div class="settings-subbox">
+                   <input class="field-input" id="settingsNewPwd1" type="password" placeholder="输入新密码（至少 6 位）" style="margin-bottom:8px" />
+                   <input class="field-input" id="settingsNewPwd2" type="password" placeholder="再次确认新密码" style="margin-bottom:10px" />
+                   <button type="button" class="cta-chip blue lg-tactile" id="submitChangePwdBtn" style="width:100%;justify-content:center;min-height:38px">确认修改密码</button>
+                 </div>`
+              : ''
+          }`
+            : `
+          <div class="setting-row" style="cursor:pointer" id="openLoginBtn">
+            <div>
+              <div class="setting-label">尚未登录校园账号</div>
+              <div class="setting-sub">登录后可修改密码、跨设备同步好友与私信</div>
+            </div>
+            <span style="font-size:13px;color:var(--hig-blue);font-weight:600">去登录 ›</span>
+          </div>`
+        }
+      </div>
+
+      <div class="settings-group-title">外观与阅读体验</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">深空暗黑外观</div>
+            <div class="setting-sub">夜间护眼深黑材质</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.theme === 'dark' ? 'on' : ''}" id="prefThemeSwitch" aria-label="切换深色模式"></button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">阅读字体大小</div>
+            <div class="setting-sub">即时调整动态正文与聊天字号</div>
+          </div>
+          <div class="font-scale-pills">
+            <button type="button" class="font-scale-pill lg-tactile ${prefs.fontScale === 'md' ? 'active' : ''}" data-font-scale="md">标准</button>
+            <button type="button" class="font-scale-pill lg-tactile ${prefs.fontScale === 'lg' ? 'active' : ''}" data-font-scale="lg">大号</button>
+            <button type="button" class="font-scale-pill lg-tactile ${prefs.fontScale === 'xl' ? 'active' : ''}" data-font-scale="xl">超大</button>
+          </div>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">WebGL2 真折射（光学实验室）</div>
+            <div class="setting-sub">默认轻量 CSS 保障丝滑，高配设备可手动开启</div>
+          </div>
+          <button type="button" class="ios-switch ${resolveGlassTier() === 'flagship' ? 'on' : ''}" id="prefTierSwitch" aria-label="切换WebGL2折射"></button>
+        </div>
+      </div>
+
+      <div class="settings-group-title">隐私与互动管理</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        ${
+          me
+            ? `<div class="setting-row">
+                 <div>
+                   <div class="setting-label">发帖默认匿名</div>
+                   <div class="setting-sub">自动使用「${esc(me.anonAlias)}」发帖</div>
+                 </div>
+                 <button type="button" class="ios-switch ${me.defaultAnon ? 'on' : ''}" id="prefAnonSwitch" aria-label="默认匿名"></button>
+               </div>`
+            : ''
+        }
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">向好友展示我的在线状态</div>
+            <div class="setting-sub">关闭后他人将看不到你的在线绿点</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.showOnline ? 'on' : ''}" id="prefOnlineSwitch" aria-label="在线状态"></button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">允许非好友给我发私信</div>
+            <div class="setting-sub">用于闲置交易、失物招领与拼车沟通</div>
+          </div>
+          <button type="button" class="ios-switch ${prefs.allowStrangerDm ? 'on' : ''}" id="prefStrangerDmSwitch" aria-label="允许陌生人私信"></button>
+        </div>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">已屏蔽帖子（${reportedCount}）</div>
+            <div class="setting-sub">被你举报折叠的帖子可在此一键恢复</div>
+          </div>
+          ${
+            reportedCount
+              ? `<button type="button" class="friend-mini-btn soft lg-tactile" id="clearReportedBtn">全部恢复</button>`
+              : `<span style="font-size:12px;color:var(--hig-text-4)">暂无</span>`
+          }
+        </div>
+      </div>
+
+      <div class="settings-group-title">黑名单管理（${blocked.length}）</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        ${
+          blocked.length
+            ? blocked
+                .map((item) => {
+                  const bid = typeof item === 'string' ? item : item.id;
+                  const bname = typeof item === 'string' ? resolveUserProfile(bid).nickname : item.name || '已拉黑同学';
+                  return `
+                    <div class="setting-row">
+                      <div>
+                        <div class="setting-label">${esc(bname)}</div>
+                        <div class="setting-sub">已屏蔽其动态、评论与私信</div>
+                      </div>
+                      <button type="button" class="friend-mini-btn muted lg-tactile" data-toggle-block="${esc(bid)}">移出黑名单</button>
+                    </div>`;
+                })
+                .join('')
+            : `<div class="setting-row"><div class="setting-sub">暂无拉黑用户（可在对方主页右上角拉黑）</div></div>`
+        }
+      </div>
+
+      <div class="settings-group-title">存储、缓存与关于</div>
+      <div class="settings-group" style="margin-bottom:14px">
+        <div class="setting-row" style="cursor:pointer" id="settingsClearDraftRow">
+          <div>
+            <div class="setting-label">发帖草稿箱</div>
+            <div class="setting-sub">${hasDraft ? '存在 1 份未发布的草稿，点击可清空' : '当前无未发布草稿'}</div>
+          </div>
+          <span style="font-size:12.5px;color:${hasDraft ? 'var(--hig-red)' : 'var(--hig-text-4)'};font-weight:600">${hasDraft ? '清空' : '空'}</span>
+        </div>
+        <div class="setting-row" style="cursor:pointer" id="clearCacheRow">
+          <div>
+            <div class="setting-label">清理本地缓存</div>
+            <div class="setting-sub">刷新静态资源与公告缓存（不会退出登录）</div>
+          </div>
+          <span style="font-size:13px;color:var(--hig-blue);font-weight:600">清理 ›</span>
+        </div>
+        <div class="setting-row" style="cursor:pointer" id="toggleGuidelineRow">
+          <div>
+            <div class="setting-label">纸飞机社区文明公约</div>
+            <div class="setting-sub">共建友善、真诚的子华 × 三彩校园环境</div>
+          </div>
+          <span style="font-size:13px;color:var(--hig-blue);font-weight:600">${ui.settingsGuidelineOpen ? '收起' : '查看 ›'}</span>
+        </div>
+        ${
+          ui.settingsGuidelineOpen
+            ? `<div class="settings-subbox">
+                 <div class="guideline-box">
+                   1. 尊重每一位子华、三彩及周边同学，禁止人身攻击、造谣传谣与泄露他人隐私（含手机号、微信号、住址）。<br/>
+                   2. 闲置交易与失物认领建议放学后在校门口等公共区域当面核对交接，谨防陌生转账诈骗。<br/>
+                   3. 遇到不良内容可随时点击「举报」或拉黑用户，累计 3 次举报将自动隐藏并进入人工复审。<br/>
+                   4. 问题反馈可联系开发者（18530993088 微信同号）或加入官方 QQ 群 1139631444。
+                 </div>
+               </div>`
+            : ''
+        }
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">关于纸飞机</div>
+            <div class="setting-sub">纸飞机校园墙 · 子华 × 三彩联校社区</div>
+          </div>
+          <span class="tabular-nums" style="font-size:12.5px;color:var(--hig-text-3);font-weight:700">v2.2.0</span>
+        </div>
+      </div>
+    `;
+  }
+
+  // ─── SHEET 10：编辑我的帖子 ────────────────────────────────
+  function openEditPostSheet(postId) {
+    const post = appState.posts.find((p) => p.id === postId);
+    const me = getActiveUser();
+    if (!post || !me || post.authorId !== me.id) return;
+    ui.editingPostId = postId;
+    $('#editPostSheetBody').innerHTML = `
+      <div class="field-card">
+        <label class="field-label">动态正文</label>
+        <textarea class="field-textarea" id="editPostContent" maxlength="800" style="min-height:130px">${esc(post.content)}</textarea>
+      </div>
+      <div class="field-card">
+        <label class="field-label">话题标签（空格分隔）</label>
+        <input class="field-input" id="editPostTags" value="${esc((post.tags || []).join(' '))}" placeholder="子华中学 三彩实验 校园日常" />
+      </div>
+      <p style="font-size:12px;color:var(--hig-text-4);padding:0 4px">修改后将保留原有评论与点赞数，并同步更新至全校动态流。</p>
+    `;
+    openSheet('editPostSheet');
   }
 
   function submitChatMessage(e) {
@@ -2345,10 +2637,17 @@
     requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
   }
 
-  // ─── SHEET 6：编辑个人资料 ─────────────────────────────────
+  // ─── SHEET 6：编辑个人资料（含头像配色与个性签名） ─────────
   function renderEditProfileSheet(me, gradeVal) {
     $('#editProfileSheetBody').innerHTML = `
       <div class="field-card">
+        <label class="field-label">头像背景配色</label>
+        <div class="color-swatch-row">
+          ${AVATAR_COLORS.map(
+            (c) =>
+              `<button type="button" class="color-swatch ${ui.editAvatarBg === c ? 'active' : ''}" data-pick-avatar-bg="${c}" style="background:${c}" aria-label="头像配色"></button>`
+          ).join('')}
+        </div>
         <label class="field-label">个人昵称</label>
         <input class="field-input" id="editNickInput" value="${esc(me.name)}" placeholder="输入昵称" style="margin-bottom:10px" />
         <label class="field-label">所属学校（发帖亮出对应小校徽）</label>
@@ -2376,6 +2675,7 @@
     if (!me) return openAuthSheet('login');
     const parsed = parseSchoolCollege(me.college);
     ui.editSchool = parsed.school;
+    ui.editAvatarBg = me.avatarBg || '#007AFF';
     renderEditProfileSheet(me, parsed.grade);
     openSheet('editProfileSheet');
   }
@@ -2434,7 +2734,7 @@
         return;
       }
 
-      Cloud.touchPresence();
+      if (appState.preferences.showOnline !== false) Cloud.touchPresence();
       const [friendships, cloudMsgs] = await Promise.all([
         Cloud.fetchFriendships().catch(() => []),
         Cloud.fetchMessages(260).catch(() => []),
@@ -2506,6 +2806,7 @@
       });
       save();
       refreshCurrentTab();
+      tryOpenPendingDeepLink();
       if (!silent) notifyToast('校园动态已同步', 'green');
       return true;
     } catch (err) {
@@ -2577,6 +2878,23 @@
     }, 120);
   }
 
+  function tryOpenPendingDeepLink() {
+    const targetId = ui.pendingDeepLinkPostId;
+    if (!targetId) return;
+    if (appState.posts.some((p) => p.id === targetId)) {
+      ui.pendingDeepLinkPostId = null;
+      openDetailSheet(targetId);
+      try {
+        history.replaceState(null, '', `${location.pathname}${location.search}`);
+      } catch {}
+    }
+  }
+
+  function syncOfflineBanner() {
+    const el = $('#offlineBanner');
+    if (el) el.classList.toggle('hidden', navigator.onLine !== false);
+  }
+
   function handleReturnFromGame() {
     const hash = location.hash || '';
     if (!hash) return;
@@ -2589,6 +2907,13 @@
           history.replaceState(null, '', `${location.pathname}${location.search}#tab=games`);
         } catch {}
       }
+      return;
+    }
+    // 支持分享链接 #<postId> 直接打开原帖详情
+    const rawId = hash.replace(/^#/, '').trim();
+    if (rawId && !rawId.includes('=')) {
+      ui.pendingDeepLinkPostId = rawId;
+      tryOpenPendingDeepLink();
     }
   }
 
@@ -2776,6 +3101,11 @@
 
     if (action === 'share') {
       openForwardSheet(post.id);
+      return;
+    }
+
+    if (action === 'edit-post') {
+      openEditPostSheet(post.id);
       return;
     }
 
@@ -3032,7 +3362,7 @@
           nickname,
           college,
           bio,
-          avatar_bg: me.avatarBg,
+          avatar_bg: ui.editAvatarBg || me.avatarBg,
           anon_alias: me.anonAlias,
         });
         closeAllSheets();
@@ -3043,6 +3373,49 @@
       } catch (err) {
         notifyToast(`保存失败：${err.message}`, 'orange');
       }
+    });
+
+    $('#saveEditPostBtn')?.addEventListener('click', async () => {
+      const post = appState.posts.find((p) => p.id === ui.editingPostId);
+      const me = getActiveUser();
+      if (!post || !me || post.authorId !== me.id) return;
+      const nextContent = ($('#editPostContent')?.value || '').trim();
+      const modCheck = Mod ? Mod.checkContent(nextContent) : { ok: Boolean(nextContent), reason: '正文不能为空' };
+      if (!modCheck.ok) {
+        notifyToast(modCheck.reason, 'orange');
+        return;
+      }
+      const rawTags = ($('#editPostTags')?.value || '').trim();
+      const nextTags = rawTags ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4) : post.tags;
+      post.content = nextContent;
+      post.tags = nextTags;
+      save();
+      closeAllSheets();
+      refreshCurrentTab();
+      notifyToast('动态已更新', 'green');
+      if (Cloud && Cloud.getConfig().enabled) {
+        Cloud.updatePostInteraction(post.id, { content: nextContent, tags: nextTags }).catch((err) => {
+          notifyToast(`云端更新失败：${err.message}`, 'orange');
+        });
+      }
+    });
+
+    $('#composeSheetBody')?.addEventListener('input', (e) => {
+      if (e.target && (e.target.id === 'composeText' || e.target.id === 'composeTags')) {
+        ui.compose.draftText = ($('#composeText') && $('#composeText').value) || '';
+        ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
+        saveComposeDraft();
+      }
+    });
+
+    window.addEventListener('offline', () => {
+      syncOfflineBanner();
+      notifyToast('网络已断开，当前为离线浏览', 'orange');
+    });
+    window.addEventListener('online', () => {
+      syncOfflineBanner();
+      notifyToast('网络已恢复，正在同步最新动态', 'green');
+      if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
     });
 
     document.addEventListener('fullscreenchange', () => {
@@ -3162,9 +3535,29 @@
         const c = p && p.comments.find((x) => x.id === likeCmt.dataset.likeComment);
         if (c) {
           c.liked = !c.liked;
-          c.likes = (c.likes || 0) + (c.liked ? 1 : -1);
+          c.likes = Math.max(0, (c.likes || 0) + (c.liked ? 1 : -1));
           save();
           renderDetailSheet(p);
+          if (!IN_SHOWCASE && Cloud && Cloud.updateCommentLikes && !String(c.id).startsWith('c_')) {
+            Cloud.updateCommentLikes(c.id, c.likes).catch(() => {});
+          }
+        }
+        return;
+      }
+
+      const delCmt = e.target.closest('[data-delete-comment]');
+      if (delCmt && ui.detailPostId) {
+        const p = appState.posts.find((x) => x.id === ui.detailPostId);
+        const cid = delCmt.dataset.deleteComment;
+        if (p) {
+          p.comments = (p.comments || []).filter((c) => c.id !== cid);
+          save();
+          renderDetailSheet(p);
+          refreshCurrentTab();
+          notifyToast('评论已删除', 'orange');
+          if (!IN_SHOWCASE && Cloud && Cloud.deleteComment && !String(cid).startsWith('c_')) {
+            Cloud.deleteComment(cid).catch(() => {});
+          }
         }
         return;
       }
@@ -3385,18 +3778,142 @@
         return;
       }
 
+      if (e.target.closest('#openSettingsBtn') || e.target.closest('#openSettingsRow')) {
+        openSettingsSheet();
+        return;
+      }
+      if (e.target.closest('#settingsEditProfileRow')) {
+        openEditProfileSheet();
+        return;
+      }
+      if (e.target.closest('#togglePwdPanelRow')) {
+        ui.settingsPwdOpen = !ui.settingsPwdOpen;
+        renderSettingsSheet();
+        return;
+      }
+      if (e.target.closest('#submitChangePwdBtn')) {
+        const p1 = ($('#settingsNewPwd1')?.value || '').trim();
+        const p2 = ($('#settingsNewPwd2')?.value || '').trim();
+        if (p1.length < 6) {
+          notifyToast('新密码长度至少需要 6 位', 'orange');
+          return;
+        }
+        if (p1 !== p2) {
+          notifyToast('两次输入的新密码不一致', 'orange');
+          return;
+        }
+        const btn = $('#submitChangePwdBtn');
+        btn.disabled = true;
+        btn.textContent = '正在更新密码...';
+        Cloud.changePassword(p1)
+          .then(() => {
+            ui.settingsPwdOpen = false;
+            renderSettingsSheet();
+            notifyToast('登录密码已成功修改', 'green');
+          })
+          .catch((err) => {
+            btn.disabled = false;
+            btn.textContent = '确认修改密码';
+            notifyToast(err.message || '密码修改失败', 'orange');
+          });
+        return;
+      }
+      const fontBtn = e.target.closest('[data-font-scale]');
+      if (fontBtn) {
+        appState.preferences.fontScale = fontBtn.dataset.fontScale;
+        save();
+        applyPreferences();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        notifyToast('已调整阅读字体大小', 'blue');
+        return;
+      }
+      const swatchBtn = e.target.closest('[data-pick-avatar-bg]');
+      if (swatchBtn) {
+        ui.editAvatarBg = swatchBtn.dataset.pickAvatarBg;
+        document.querySelectorAll('[data-pick-avatar-bg]').forEach((b) => b.classList.toggle('active', b === swatchBtn));
+        return;
+      }
+      if (e.target.closest('#prefOnlineSwitch')) {
+        appState.preferences.showOnline = !appState.preferences.showOnline;
+        save();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        notifyToast(appState.preferences.showOnline ? '已开启在线状态展示' : '已隐藏在线状态', 'blue');
+        return;
+      }
+      if (e.target.closest('#prefStrangerDmSwitch')) {
+        appState.preferences.allowStrangerDm = !appState.preferences.allowStrangerDm;
+        save();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        notifyToast(appState.preferences.allowStrangerDm ? '已允许非好友私信' : '已关闭非好友私信', 'blue');
+        return;
+      }
+      if (e.target.closest('#clearReportedBtn')) {
+        appState.reportedIds = [];
+        save();
+        refreshCurrentTab();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        notifyToast('已恢复全部被折叠的帖子', 'green');
+        return;
+      }
+      if (e.target.closest('#clearDraftBtn') || e.target.closest('#settingsClearDraftRow')) {
+        clearComposeDraft();
+        ui.compose.draftText = '';
+        ui.compose.draftTags = '';
+        if (ui.activeSheet === 'composeSheet') renderComposeForm();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        notifyToast('发帖草稿已清空', 'blue');
+        return;
+      }
+      if (e.target.closest('#clearCacheRow')) {
+        try {
+          localStorage.removeItem(ANN_CACHE_KEY);
+          if ('caches' in window) {
+            caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
+          }
+        } catch {}
+        notifyToast('本地缓存已清理，正在同步最新数据', 'green');
+        if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
+        return;
+      }
+      if (e.target.closest('#toggleGuidelineRow')) {
+        ui.settingsGuidelineOpen = !ui.settingsGuidelineOpen;
+        renderSettingsSheet();
+        return;
+      }
+      const blockBtn = e.target.closest('[data-toggle-block]');
+      if (blockBtn) {
+        const targetUid = blockBtn.dataset.toggleBlock;
+        if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
+        if (isUserBlocked(targetUid)) {
+          appState.blockedUsers = appState.blockedUsers.filter((b) => (typeof b === 'string' ? b !== targetUid : b.id !== targetUid));
+          notifyToast('已移出黑名单', 'green');
+        } else {
+          const u = resolveUserProfile(targetUid);
+          appState.blockedUsers.push({ id: targetUid, name: u.nickname || '同学' });
+          notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange');
+        }
+        save();
+        refreshCurrentTab();
+        if (ui.activeSheet === 'userProfileSheet' && ui.viewingUserId === targetUid) renderUserProfileSheet(targetUid);
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        return;
+      }
+
       if (e.target.closest('#prefThemeSwitch')) {
         toggleTheme();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
         return;
       }
       if (e.target.closest('#prefTierSwitch')) {
         toggleGlassTier();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
         return;
       }
       if (e.target.closest('#prefAnonSwitch')) {
         appState.user.defaultAnon = !appState.user.defaultAnon;
         save();
         renderProfile();
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
         notifyToast(appState.user.defaultAnon ? '已开启默认匿名发帖' : '已切换默认实名发帖', 'purple');
         return;
       }
@@ -3577,6 +4094,7 @@
     });
 
     applyPreferences();
+    syncOfflineBanner();
     renderPulseAndCategories();
     hydrateCachedAnnouncement();
     renderFeed();

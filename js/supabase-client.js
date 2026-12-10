@@ -138,7 +138,48 @@
     }
   }
 
-  async function requestJson(endpoint, options = {}) {
+  let refreshInFlight = null;
+
+  async function refreshSession() {
+    if (refreshInFlight) return refreshInFlight;
+    const sess = getSession();
+    if (!sess || !sess.refresh_token) return null;
+    const cfg = getConfig();
+    if (!cfg.enabled) return null;
+
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetchWithTimeout(
+          `${cfg.url}/auth/v1/token?grant_type=refresh_token`,
+          {
+            method: 'POST',
+            headers: {
+              apikey: cfg.anonKey,
+              Authorization: `Bearer ${cfg.anonKey}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ refresh_token: sess.refresh_token }),
+          },
+          8000
+        );
+        if (!res.ok) return null;
+        const data = await res.json();
+        if (data && data.access_token) {
+          setSession(data);
+          return data;
+        }
+        return null;
+      } catch {
+        return null;
+      } finally {
+        refreshInFlight = null;
+      }
+    })();
+
+    return refreshInFlight;
+  }
+
+  async function requestJson(endpoint, options = {}, _retriedAuth = false) {
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
     const init = {
@@ -163,11 +204,30 @@
     } catch {
       data = text;
     }
+    // 自动无感续期：若 401 且本地有 refresh_token，自动刷新 JWT 并重放原请求一次
+    if (res.status === 401 && !_retriedAuth && !endpoint.startsWith('/auth/v1/token')) {
+      const refreshed = await refreshSession();
+      if (refreshed && refreshed.access_token) {
+        return requestJson(endpoint, options, true);
+      }
+    }
     if (!res.ok) {
       const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
       throw new Error(friendlyAuthError(msg));
     }
     return data;
+  }
+
+  async function changePassword(newPassword) {
+    const pw = String(newPassword || '').trim();
+    if (pw.length < 6) throw new Error('新密码长度至少需要 6 位');
+    const sess = getSession();
+    if (!sess || !sess.access_token) throw new Error('请先登录校园账号');
+    return requestJson('/auth/v1/user', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: pw }),
+    });
   }
 
   async function fetchProfile(userId) {
@@ -446,6 +506,7 @@
             .sort((a, b) => new Date(a.created_at) - new Date(b.created_at))
             .map((c) => ({
               id: c.id,
+              authorId: c.author_id || '',
               author: c.author_name || '同学',
               isAnonymous: Boolean(c.is_anonymous),
               time: global.CampusData ? global.CampusData.formatRelativeTime(new Date(c.created_at).getTime()) : '刚刚',
@@ -505,9 +566,9 @@
   async function addComment(postId, comment) {
     const sess = getSession();
     if (!sess || !sess.user) throw new Error('请先登录校园账号');
-    await requestJson('/rest/v1/campus_comments', {
+    const rows = await requestJson('/rest/v1/campus_comments', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
       body: JSON.stringify({
         post_id: postId,
         author_id: sess.user.id,
@@ -515,6 +576,21 @@
         is_anonymous: Boolean(comment.isAnonymous),
         content: comment.text,
       }),
+    });
+    return Array.isArray(rows) ? rows[0] : rows;
+  }
+
+  async function deleteComment(commentId) {
+    await requestJson(`/rest/v1/campus_comments?id=eq.${encodeURIComponent(commentId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async function updateCommentLikes(commentId, likesCount) {
+    await requestJson(`/rest/v1/campus_comments?id=eq.${encodeURIComponent(commentId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ likes_count: Math.max(0, Number(likesCount) || 0) }),
     });
   }
 
@@ -569,12 +645,16 @@
     signUp,
     signIn,
     signOut,
+    refreshSession,
+    changePassword,
     fetchPosts,
     fetchAnnouncement,
     uploadImage,
     createPost,
     deletePost,
     addComment,
+    deleteComment,
+    updateCommentLikes,
     updatePostInteraction,
     submitReport,
   };

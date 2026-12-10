@@ -2615,3 +2615,101 @@ body.theme-dark .x-sticky-head {
   grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
+
+/* ─── 设置中心、字体缩放、色卡与离线状态条 ───────────────── */
+body.font-lg .post-body,
+body.font-lg .detail-body,
+body.font-lg .bubble {
+  font-size: 16.5px !important;
+  line-height: 1.62 !important;
+}
+body.font-xl .post-body,
+body.font-xl .detail-body,
+body.font-xl .bubble {
+  font-size: 18px !important;
+  line-height: 1.68 !important;
+}
+.offline-banner {
+  position: fixed;
+  top: max(8px, env(safe-area-inset-top, 8px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(255, 149, 0, 0.94);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
+  white-space: nowrap;
+}
+.offline-banner.hidden {
+  display: none !important;
+}
+.color-swatch-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  flex-wrap: wrap;
+}
+.color-swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  cursor: pointer;
+  transition: transform 0.18s ease, border-color 0.18s ease;
+}
+.color-swatch.active {
+  transform: scale(1.12);
+  border-color: var(--hig-text-1);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.22);
+}
+.font-scale-pills {
+  display: flex;
+  gap: 6px;
+}
+.font-scale-pill {
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-bg);
+  color: var(--hig-text-2);
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.font-scale-pill.active {
+  background: var(--hig-blue);
+  border-color: var(--hig-blue);
+  color: #ffffff;
+}
+.draft-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+  font-size: 12.5px;
+  font-weight: 600;
+  margin-bottom: 10px;
+}
+.settings-subbox {
+  padding: 12px 14px;
+  background: var(--hig-bg);
+  border-top: 0.5px solid var(--hig-divider);
+}
+.guideline-box {
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--hig-text-2);
+  padding: 12px 14px;
+  background: var(--hig-card);
+  border-radius: 16px;
+  border: 0.5px solid var(--hig-border);
+}

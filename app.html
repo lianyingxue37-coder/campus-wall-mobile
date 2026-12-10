@@ -27,6 +27,11 @@
       </div>
     </div>
 
+    <!-- 断网离线状态提示条 -->
+    <div class="offline-banner hidden" id="offlineBanner" role="alert">
+      <span>📡 当前处于离线状态，恢复网络后将自动同步</span>
+    </div>
+
     <!-- 主内容舞台（Sheet 弹出时执行原生 iOS 空间景深微缩） -->
     <div class="app-stage lg-depth-stage" id="appStage">
       <!-- 顶部滚动坍缩 Liquid Glass 悬浮导航岛 -->
@@ -226,8 +231,13 @@
         <section class="tab-view" id="view-profile" data-title="我的">
           <div class="large-header">
             <div>
-              <div class="large-kicker">校园身份 · 偏好与光学设置</div>
+              <div class="large-kicker">校园身份 · 足迹与设置</div>
               <h1 class="large-title">我的</h1>
+            </div>
+            <div class="header-icon-row">
+              <button type="button" class="icon-orb-btn lg-tactile" id="openSettingsBtn" aria-label="设置中心" title="设置中心">
+                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+              </button>
             </div>
           </div>
           <div class="profile-wrap" id="profileWrap"></div>
@@ -402,6 +412,32 @@
         </div>
       </div>
       <div class="sheet-body" id="forwardSheetBody"></div>
+    </aside>
+
+    <!-- ========== SHEET 9：完整独立设置中心 ========== -->
+    <aside class="ios-sheet" id="settingsSheet" aria-label="设置中心">
+      <div class="sheet-header">
+        <div class="sheet-grabber-zone" data-sheet-drag="settingsSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-title-bar">
+          <span style="width:44px"></span>
+          <span class="sheet-title">设置中心</span>
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>完成</button>
+        </div>
+      </div>
+      <div class="sheet-body" id="settingsSheetBody"></div>
+    </aside>
+
+    <!-- ========== SHEET 10：编辑我的帖子 ========== -->
+    <aside class="ios-sheet" id="editPostSheet" aria-label="编辑帖子">
+      <div class="sheet-header">
+        <div class="sheet-grabber-zone" data-sheet-drag="editPostSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>取消</button>
+          <span class="sheet-title">编辑动态</span>
+          <button type="button" class="sheet-text-btn" id="saveEditPostBtn">保存</button>
+        </div>
+      </div>
+      <div class="sheet-body" id="editPostSheetBody"></div>
     </aside>
 
     <!-- 沉浸式小游戏独立窗口（懒加载，关闭自动释放内存） -->
