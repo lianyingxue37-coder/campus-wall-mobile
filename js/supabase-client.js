@@ -183,9 +183,11 @@
       id: profile.id,
       email: profile.email || '',
       nickname: (profile.nickname || '校园同学').trim().slice(0, 24),
-      college: (profile.college || '本校认证同学').trim().slice(0, 32),
+      college: (profile.college || '子华×三彩同学').trim().slice(0, 32),
       avatar_bg: profile.avatar_bg || '#007AFF',
-      anon_alias: profile.anon_alias || '三教晚风 #409',
+      anon_alias: profile.anon_alias || '纸飞机折痕 #409',
+      bio: String(profile.bio || '').trim().slice(0, 80),
+      last_seen_at: new Date().toISOString(),
       updated_at: new Date().toISOString(),
     };
     const rows = await requestJson('/rest/v1/campus_profiles?on_conflict=id', {
@@ -199,6 +201,155 @@
     const saved = Array.isArray(rows) ? rows[0] : payload;
     setCachedProfile(saved);
     return saved;
+  }
+
+  async function touchPresence() {
+    const sess = getSession();
+    if (!sess || !sess.user || !sess.user.id) return;
+    try {
+      await requestJson(`/rest/v1/campus_profiles?id=eq.${encodeURIComponent(sess.user.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ last_seen_at: new Date().toISOString() }),
+      });
+    } catch {}
+  }
+
+  async function fetchProfiles(limit = 60) {
+    const rows = await requestJson(
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,bio,last_seen_at,created_at&order=last_seen_at.desc.nullslast&limit=${limit}`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function searchProfiles(query = '', limit = 30) {
+    const q = String(query || '').trim().replace(/[,()*]/g, '');
+    if (!q) return fetchProfiles(limit);
+    const enc = encodeURIComponent(`*${q}*`);
+    const rows = await requestJson(
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,bio,last_seen_at&or=(nickname.ilike.${enc},college.ilike.${enc},bio.ilike.${enc})&order=last_seen_at.desc.nullslast&limit=${limit}`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function fetchFriendships() {
+    const sess = getSession();
+    if (!sess || !sess.user) return [];
+    const uid = encodeURIComponent(sess.user.id);
+    const rows = await requestJson(
+      `/rest/v1/campus_friendships?or=(requester_id.eq.${uid},addressee_id.eq.${uid})&order=updated_at.desc&limit=200`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function sendFriendRequest(targetUserId, remark = '') {
+    const sess = getSession();
+    if (!sess || !sess.user) throw new Error('请先登录校园账号');
+    if (!targetUserId || targetUserId === sess.user.id) throw new Error('不能添加自己为好友');
+
+    // 若对方已发来待处理申请，直接双向通过成为好友
+    const existing = await fetchFriendships();
+    const reversePending = existing.find(
+      (f) => f.requester_id === targetUserId && f.addressee_id === sess.user.id && f.status === 'pending'
+    );
+    if (reversePending) {
+      return respondFriendRequest(reversePending.id, true);
+    }
+    const already = existing.find(
+      (f) =>
+        (f.requester_id === sess.user.id && f.addressee_id === targetUserId) ||
+        (f.requester_id === targetUserId && f.addressee_id === sess.user.id)
+    );
+    if (already) {
+      if (already.status === 'accepted') return already;
+      if (already.status === 'pending') return already;
+      // 曾被拒绝则重新激活为 pending
+      const rows = await requestJson(`/rest/v1/campus_friendships?id=eq.${encodeURIComponent(already.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+        body: JSON.stringify({
+          status: 'pending',
+          remark: String(remark || '').trim().slice(0, 60),
+          updated_at: new Date().toISOString(),
+        }),
+      });
+      return Array.isArray(rows) ? rows[0] : already;
+    }
+
+    const rows = await requestJson('/rest/v1/campus_friendships', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({
+        requester_id: sess.user.id,
+        addressee_id: targetUserId,
+        status: 'pending',
+        remark: String(remark || '').trim().slice(0, 60),
+      }),
+    });
+    return Array.isArray(rows) ? rows[0] : rows;
+  }
+
+  async function respondFriendRequest(friendshipId, accept = true) {
+    const rows = await requestJson(`/rest/v1/campus_friendships?id=eq.${encodeURIComponent(friendshipId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({
+        status: accept ? 'accepted' : 'rejected',
+        updated_at: new Date().toISOString(),
+      }),
+    });
+    return Array.isArray(rows) ? rows[0] : rows;
+  }
+
+  async function removeFriendship(friendshipId) {
+    await requestJson(`/rest/v1/campus_friendships?id=eq.${encodeURIComponent(friendshipId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async function fetchMessages(limit = 260) {
+    const sess = getSession();
+    if (!sess || !sess.user) return [];
+    const uid = encodeURIComponent(sess.user.id);
+    const rows = await requestJson(
+      `/rest/v1/campus_messages?or=(sender_id.eq.${uid},receiver_id.eq.${uid})&order=created_at.asc&limit=${limit}`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function sendMessage({ receiverId, content, msgType = 'text', contextBadge = '', postId = '' }) {
+    const sess = getSession();
+    if (!sess || !sess.user) throw new Error('请先登录校园账号');
+    const text = String(content || '').trim().slice(0, 600);
+    if (!text) throw new Error('消息不能为空');
+    const rows = await requestJson('/rest/v1/campus_messages', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
+      body: JSON.stringify({
+        sender_id: sess.user.id,
+        receiver_id: receiverId,
+        content: text,
+        msg_type: msgType,
+        context_badge: String(contextBadge || '').slice(0, 80),
+        post_id: String(postId || '').slice(0, 64),
+      }),
+    });
+    return Array.isArray(rows) ? rows[0] : rows;
+  }
+
+  async function markMessagesRead(senderId) {
+    const sess = getSession();
+    if (!sess || !sess.user || !senderId) return;
+    try {
+      await requestJson(
+        `/rest/v1/campus_messages?sender_id=eq.${encodeURIComponent(senderId)}&receiver_id=eq.${encodeURIComponent(sess.user.id)}&is_read=eq.false`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_read: true }),
+        }
+      );
+    } catch {}
   }
 
   async function signUp({ email, account, channel, password, nickname, college, anonAlias }) {
@@ -405,6 +556,16 @@
     formatDisplayAccount,
     fetchProfile,
     upsertProfile,
+    touchPresence,
+    fetchProfiles,
+    searchProfiles,
+    fetchFriendships,
+    sendFriendRequest,
+    respondFriendRequest,
+    removeFriendship,
+    fetchMessages,
+    sendMessage,
+    markMessagesRead,
     signUp,
     signIn,
     signOut,

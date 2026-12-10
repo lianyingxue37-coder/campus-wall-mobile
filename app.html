@@ -60,69 +60,82 @@
 
       <!-- 主滚动视图 -->
       <main class="scroll-viewport" id="scrollViewport">
-        <!-- ========== TAB 1：墙上广场（Feed） ========== -->
+        <!-- ========== TAB 1：X 风格双流时间线广场（Feed） ========== -->
         <section class="tab-view active" id="view-feed" data-title="纸飞机">
-          <div class="large-header">
-            <div>
-              <div class="large-kicker school-kicker">
-                <span class="live-pulse-dot"></span>
-                <span class="school-emblem-pair">
-                  <img src="icons/school-zihua.png" alt="巩义市子华初级中学" width="18" height="18" />
-                  <span class="emblem-x">×</span>
-                  <img src="icons/school-sancai.png" alt="巩义市三彩实验学校" width="18" height="18" />
+          <!-- X 风格吸顶极简顶栏 + 推荐/好友双信息流下划线切换 -->
+          <div class="x-sticky-head">
+            <div class="x-top-bar">
+              <button type="button" class="x-me-avatar lg-tactile" id="xHeaderAvatarBtn" aria-label="个人主页">校</button>
+              <div class="x-brand-center">
+                <img src="icons/icon-192.png" alt="纸飞机" width="24" height="24" class="x-brand-icon" />
+                <span class="x-brand-name">纸飞机</span>
+                <span class="x-school-mini">
+                  <img src="icons/school-zihua.png" alt="子华" width="15" height="15" />
+                  <img src="icons/school-sancai.png" alt="三彩" width="15" height="15" />
                 </span>
-                <span>子华 × 三彩 · 联校社区</span>
               </div>
-              <h1 class="large-title">纸飞机</h1>
+              <div class="header-icon-row" style="gap:6px">
+                <button type="button" class="icon-orb-btn x-orb lg-tactile fullscreen-btn" data-toggle-fullscreen aria-label="全屏模式" title="全屏模式">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+                </button>
+                <button type="button" class="icon-orb-btn x-orb lg-tactile" data-open-search aria-label="搜索全校内容">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+                </button>
+                <button type="button" class="icon-orb-btn x-orb lg-tactile" data-toggle-theme aria-label="切换浅深外观">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                </button>
+              </div>
             </div>
-            <div class="header-icon-row">
-              <button type="button" class="icon-orb-btn lg-tactile fullscreen-btn" data-toggle-fullscreen aria-label="全屏模式" title="全屏模式">
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+
+            <div class="x-feed-tabs" id="xFeedTabs" role="tablist">
+              <button type="button" class="x-feed-tab active" data-feed-scope="all" role="tab">
+                <span>推荐</span>
               </button>
-              <button type="button" class="icon-orb-btn lg-tactile" data-open-search aria-label="搜索全校内容">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-              </button>
-              <button type="button" class="icon-orb-btn lg-tactile" data-toggle-theme aria-label="切换浅深外观">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+              <button type="button" class="x-feed-tab" data-feed-scope="friends" role="tab">
+                <span>好友</span>
+                <span class="x-tab-dot hidden" id="xFriendsTabDot"></span>
               </button>
             </div>
           </div>
 
-          <!-- 紧凑校园实时速报条 -->
+          <!-- 紧凑校园实时公告条 -->
           <div class="pulse-strip" id="pulseStrip"></div>
 
-          <!-- 液态透镜分类频道 -->
-          <div class="category-scroll">
-            <div class="lg-tabs category-tabs" id="categoryTabs" role="tablist" aria-label="校园墙分类"></div>
-          </div>
+          <!-- 精简双校 + 分类筛选带 -->
+          <div class="x-filter-ribbon">
+            <div class="school-filter-row" id="schoolFilterRow" role="group" aria-label="按学校筛选">
+              <button type="button" class="school-filter-chip active lg-tactile" data-school-filter="all">
+                <span>全部双校</span>
+              </button>
+              <button type="button" class="school-filter-chip lg-tactile" data-school-filter="zihua">
+                <img src="icons/school-zihua.png" alt="" width="15" height="15" />
+                <span>子华中学</span>
+              </button>
+              <button type="button" class="school-filter-chip lg-tactile" data-school-filter="sancai">
+                <img src="icons/school-sancai.png" alt="" width="15" height="15" />
+                <span>三彩实验</span>
+              </button>
+              <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="margin-left:auto;color:var(--hig-blue)">
+                <span>+ 找同学</span>
+              </button>
+            </div>
 
-          <!-- 双校专属快捷筛选条（主打服务子华 × 三彩） -->
-          <div class="school-filter-row" id="schoolFilterRow" role="group" aria-label="按学校筛选">
-            <button type="button" class="school-filter-chip active lg-tactile" data-school-filter="all">
-              <span>全部动态</span>
-            </button>
-            <button type="button" class="school-filter-chip lg-tactile" data-school-filter="zihua">
-              <img src="icons/school-zihua.png" alt="" width="16" height="16" />
-              <span>子华中学</span>
-            </button>
-            <button type="button" class="school-filter-chip lg-tactile" data-school-filter="sancai">
-              <img src="icons/school-sancai.png" alt="" width="16" height="16" />
-              <span>三彩实验</span>
-            </button>
-          </div>
+            <div class="category-scroll">
+              <div class="lg-tabs category-tabs" id="categoryTabs" role="tablist" aria-label="校园墙分类"></div>
+            </div>
 
-          <!-- 精简排序行 -->
-          <div class="feed-toolbar">
-            <span class="feed-count tabular-nums" id="feedCount">加载中...</span>
-            <div class="sort-pills" id="sortPills">
-              <button type="button" class="sort-pill active lg-tactile" data-sort="hot">热门</button>
-              <button type="button" class="sort-pill lg-tactile" data-sort="latest">最新</button>
-              <button type="button" class="sort-pill lg-tactile" data-sort="anon">匿名</button>
+            <div class="feed-toolbar">
+              <span class="feed-count tabular-nums" id="feedCount">加载中...</span>
+              <div class="sort-pills" id="sortPills">
+                <button type="button" class="sort-pill active lg-tactile" data-sort="latest">最新</button>
+                <button type="button" class="sort-pill lg-tactile" data-sort="hot">热门</button>
+                <button type="button" class="sort-pill lg-tactile" data-sort="anon">匿名</button>
+              </div>
             </div>
           </div>
 
-          <!-- 高对比纯净实底动态流 -->
-          <div class="feed-list" id="feedList"></div>
+          <!-- X 风格高对比时间线动态流 -->
+          <div class="feed-list x-timeline" id="feedList"></div>
         </section>
 
         <!-- ========== TAB 2：集市与校园服务（Hub） ========== -->
@@ -188,20 +201,21 @@
           </div>
         </section>
 
-        <!-- ========== TAB 4：消息与私信（Messages） ========== -->
-        <section class="tab-view" id="view-messages" data-title="消息">
+        <!-- ========== TAB 4：消息与好友中枢（Messages & Friends） ========== -->
+        <section class="tab-view" id="view-messages" data-title="消息与好友">
           <div class="large-header">
             <div>
-              <div class="large-kicker">校内点对点私聊 · 互动提醒</div>
-              <h1 class="large-title">消息</h1>
+              <div class="large-kicker">好友列表 · 实时私信 · 互动提醒</div>
+              <h1 class="large-title">消息与好友</h1>
             </div>
             <button type="button" class="sheet-text-btn lg-tactile" id="markAllReadBtn">全部已读</button>
           </div>
 
           <div class="hub-segment-wrap">
             <div class="lg-tabs hub-segment" id="msgSegment" role="tablist">
-              <button type="button" class="lg-tab active" data-msgtab="chats">校内私信</button>
-              <button type="button" class="lg-tab" data-msgtab="notifs">赞与互动</button>
+              <button type="button" class="lg-tab active" data-msgtab="chats">私信</button>
+              <button type="button" class="lg-tab" data-msgtab="friends">好友 <span class="tab-mini-badge hidden" id="friendReqBadge">0</span></button>
+              <button type="button" class="lg-tab" data-msgtab="notifs">通知</button>
             </div>
           </div>
 
@@ -313,10 +327,10 @@
       </div>
       <div class="sheet-body" id="chatSheetBody"></div>
       <div class="quick-reply-bar" id="quickReplyBar">
+        <button type="button" class="quick-reply-chip lg-tactile" data-chat-special="poke">👋 戳一戳</button>
+        <button type="button" class="quick-reply-chip lg-tactile" data-chat-special="game">🎮 约一局《断链》</button>
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="同学你好，请问还在吗？">还在吗？</button>
-        <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="可以校内当面验货/核对吗？">校内面交？</button>
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="我放学后校门口见！">校门口见</button>
-        <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="太感谢啦！马上联系你～">谢谢同学</button>
       </div>
       <form class="sheet-composer" id="chatForm">
         <input type="text" id="chatInput" placeholder="发条校内消息..." autocomplete="off" />
@@ -362,6 +376,32 @@
         </div>
       </div>
       <div class="sheet-body" id="editProfileSheetBody"></div>
+    </aside>
+
+    <!-- ========== SHEET 7：X 风格用户个人主页抽屉 ========== -->
+    <aside class="ios-sheet" id="userProfileSheet" aria-label="同学主页">
+      <div class="sheet-header">
+        <div class="sheet-grabber-zone" data-sheet-drag="userProfileSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>关闭</button>
+          <span class="sheet-title" id="userProfileSheetTitle">同学主页</span>
+          <span style="width:44px"></span>
+        </div>
+      </div>
+      <div class="sheet-body" id="userProfileSheetBody" style="padding:0 0 24px"></div>
+    </aside>
+
+    <!-- ========== SHEET 8：转发帖子给好友 ========== -->
+    <aside class="ios-sheet" id="forwardSheet" aria-label="转发给好友">
+      <div class="sheet-header">
+        <div class="sheet-grabber-zone" data-sheet-drag="forwardSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>取消</button>
+          <span class="sheet-title">转发纸飞机</span>
+          <span style="width:44px"></span>
+        </div>
+      </div>
+      <div class="sheet-body" id="forwardSheetBody"></div>
     </aside>
 
     <!-- 沉浸式小游戏独立窗口（懒加载，关闭自动释放内存） -->
