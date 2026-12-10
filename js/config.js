@@ -6,5 +6,5 @@ window.CAMPUS_BACKEND_CONFIG = {
   supabaseUrl: 'https://aqwzuowsamushbyqclnx.supabase.co',
   supabaseAnonKey:
     'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImFxd3p1b3dzYW11c2hieXFjbG54Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTY4MjczODgsImV4cCI6MjExMjQwMzM4OH0.sEiV6a6j4wLCd5cUSNy3h2ieggIDTfHihwNCKzEdRz8',
-  campusName: '青柚',
+  campusName: '主子华 × 三彩',
 };

@@ -25,6 +25,8 @@
     announcement: { enabled: false, tag: '官方公告', text: '' },
     posterBgImg: null,
     iconImg: null,
+    zihuaImg: null,
+    sancaiImg: null,
   };
 
   // 冷启动精选运营模板包（勾选后一键写入真实云端）
@@ -389,7 +391,7 @@
     const sub = ($('#posterSubInput')?.value || '表白 · 树洞 · 失物 · 闲置 · 拼车 · 内置《断链》小游戏').trim();
     const phone = ($('#posterPhoneInput')?.value || '18530993088').trim();
     const qq = ($('#posterQqInput')?.value || '1139631444').trim();
-    const url = ($('#posterUrlInput')?.value || 'https://lianyingxue37-coder.github.io/campus-wall-mobile/').trim();
+    const url = ($('#posterUrlInput')?.value || 'https://campus-wall-mobile.pages.dev/').trim();
 
     // 背景底图（优先使用生成的 Apple 级 Liquid Glass 海报底图，加载前平滑渐变兜底）
     const grad = ctx.createLinearGradient(0, 0, W, H);
@@ -436,6 +438,35 @@
     ctx.fillStyle = '#48484a';
     ctx.font = '500 28px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillText(sub, W / 2, 444);
+
+    // 主子华 × 三彩 双校徽联名磨砂徽章胶囊
+    const pillW = 420;
+    const pillH = 74;
+    const pillX = (W - pillW) / 2;
+    const pillY = 472;
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 122, 255, 0.14)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 8;
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+    roundRectPath(ctx, pillX, pillY, pillW, pillH, 37);
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(0, 122, 255, 0.22)';
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, pillX, pillY, pillW, pillH, 37);
+    ctx.stroke();
+
+    if (state.zihuaImg && state.zihuaImg.complete && state.zihuaImg.naturalWidth > 0) {
+      ctx.drawImage(state.zihuaImg, pillX + 16, pillY + 9, 56, 56);
+    }
+    if (state.sancaiImg && state.sancaiImg.complete && state.sancaiImg.naturalWidth > 0) {
+      ctx.drawImage(state.sancaiImg, pillX + pillW - 72, pillY + 9, 56, 56);
+    }
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1c1c1e';
+    ctx.font = '800 32px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('主子华 × 三彩', W / 2, pillY + 49);
 
     // 底部 Liquid Glass 信息卡（包含网址、电话 18530993088、QQ 1139631444）
     const cardX = 64;
@@ -514,6 +545,14 @@
     const ic = new Image();
     ic.onload = () => { state.iconImg = ic; drawPoster(); };
     ic.src = 'icons/icon-512.png';
+
+    const zh = new Image();
+    zh.onload = () => { state.zihuaImg = zh; drawPoster(); };
+    zh.src = 'icons/school-zihua.png';
+
+    const sc = new Image();
+    sc.onload = () => { state.sancaiImg = sc; drawPoster(); };
+    sc.src = 'icons/school-sancai.png';
   }
 
   function switchPanel(name) {

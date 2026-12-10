@@ -1962,3 +1962,110 @@ body.in-showcase .scroll-viewport {
   display: block;
   background: transparent;
 }
+
+/* ─── 主子华 × 三彩 双校联名标识组件 ─────────────────────── */
+.school-kicker {
+  gap: 6px;
+}
+.school-emblem-pair {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  vertical-align: middle;
+}
+.school-emblem-pair img,
+.school-mini-chip img,
+.school-collab-emblem {
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14), 0 0 0 1px rgba(255, 255, 255, 0.72);
+}
+.emblem-x {
+  font-size: 11px;
+  font-weight: 800;
+  color: var(--hig-blue);
+  line-height: 1;
+}
+.school-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px 2px 4px;
+  border-radius: 999px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+.school-mini-chip img + img {
+  margin-left: -4px;
+}
+.school-collab-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--hig-card);
+  border: 0.5px solid var(--hig-border);
+}
+.school-collab-logos {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.school-collab-emblem {
+  width: 38px;
+  height: 38px;
+}
+.school-collab-x {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--hig-blue);
+}
+.school-collab-meta {
+  min-width: 0;
+  flex: 1;
+}
+.school-collab-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--hig-text-1);
+  letter-spacing: -0.01em;
+}
+.school-collab-sub {
+  font-size: 11.5px;
+  color: var(--hig-text-3);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+.school-auth-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-blue);
+  font-size: 12.5px;
+  font-weight: 700;
+  margin: 0 auto 12px;
+}
+.school-auth-pill-wrap {
+  display: flex;
+  justify-content: center;
+}
+.school-empty-logos {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}

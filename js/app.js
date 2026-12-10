@@ -532,7 +532,16 @@
     $('#feedCount').textContent = `共 ${list.length} 条校园动态`;
     const feedEl = $('#feedList');
     if (!list.length) {
-      feedEl.innerHTML = `<div class="empty-box">该频道暂时还没有内容，点击右下角「+」抢个沙发吧！</div>`;
+      feedEl.innerHTML = `
+        <div class="empty-box">
+          <div class="school-empty-logos">
+            <img class="school-collab-emblem" src="icons/school-zihua.png" alt="子华" style="width:34px;height:34px" />
+            <span class="school-collab-x">×</span>
+            <img class="school-collab-emblem" src="icons/school-sancai.png" alt="三彩" style="width:34px;height:34px" />
+          </div>
+          <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">主子华 × 三彩 · 青柚校园墙</div>
+          <div>该频道暂时还没有内容，点击右下角「+」抢个沙发吧！</div>
+        </div>`;
       return;
     }
     feedEl.innerHTML = list.map((p) => renderPostCard(p)).join('');
@@ -753,6 +762,18 @@
       </div>`;
 
     $('#profileWrap').innerHTML = `
+      <div class="school-collab-card">
+        <div class="school-collab-logos">
+          <img class="school-collab-emblem" src="icons/school-zihua.png" alt="巩义市子华初级中学" />
+          <span class="school-collab-x">×</span>
+          <img class="school-collab-emblem" src="icons/school-sancai.png" alt="巩义市三彩实验学校" />
+        </div>
+        <div class="school-collab-meta">
+          <div class="school-collab-title">主子华 × 三彩</div>
+          <div class="school-collab-sub">巩义市子华初级中学 × 巩义市三彩实验学校 · 青柚专属校园墙</div>
+        </div>
+      </div>
+
       ${accountCardHtml}
 
       <div class="settings-group-title">外观与光学偏好</div>
@@ -1624,6 +1645,16 @@
     const isReg = ui.authMode === 'register';
     const isPhone = ui.authChannel === 'phone';
     $('#authSheetBody').innerHTML = `
+      <div class="school-auth-pill-wrap">
+        <div class="school-auth-pill">
+          <span class="school-emblem-pair">
+            <img src="icons/school-zihua.png" alt="子华" width="20" height="20" />
+            <span class="emblem-x">×</span>
+            <img src="icons/school-sancai.png" alt="三彩" width="20" height="20" />
+          </span>
+          <span>主子华 × 三彩 · 专属校园墙</span>
+        </div>
+      </div>
       <div class="hub-segment-wrap" style="padding: 0 0 12px;">
         <div class="lg-tabs hub-segment" id="authModeTabs">
           <button type="button" class="lg-tab ${!isReg ? 'active' : ''}" data-auth-mode="login">登录账号</button>
