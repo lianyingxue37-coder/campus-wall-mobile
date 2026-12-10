@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.6.3';
+  const APP_VERSION = '2.7.0';
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {
@@ -225,6 +225,18 @@
     commentAnon: false,
     activeChatId: null,
     searchQuery: '',
+    ai: {
+      messages: [],
+      sending: false,
+      deepThink: false,
+      status: null,
+      plans: [],
+      codes: [],
+      orders: [],
+      selectedPlanId: 'ai_15d',
+      activeOrder: null,
+      countdownTimer: 0,
+    },
     compose: {
       type: 'confess',
       isAnonymous: false,
@@ -1619,12 +1631,35 @@
     }
 
     if (ui.msgTab === 'chats') {
+      const aiSt = ui.ai.status;
+      const aiSubHint =
+        aiSt && aiSt.is_sub
+          ? aiSt.is_official
+            ? '官方畅聊 · 深度大模型在线'
+            : aiSt.expires_at
+              ? `已订阅至 ${new Date(aiSt.expires_at).toLocaleDateString('zh-CN')} · 今日剩 ${aiSt.remaining}/${aiSt.limit}`
+              : `已订阅 · 今日剩 ${aiSt.remaining}/${aiSt.limit}`
+          : `大语言模型（非普通聊天机器人）· 纯文字聊天伙伴`;
+      const fishCardHtml = `
+        <article class="fish-entry-card lg-tactile" id="openAiFishMsgCard">
+          <img class="fish-entry-avatar" src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" />
+          <div style="flex:1;min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:15px;color:var(--hig-text-1)">蓝色大肥鱼</strong>
+              <span class="ai-llm-tag">大模型</span>
+              <span style="font-size:11px;color:#0284c7;font-weight:700">纯文字聊天</span>
+            </div>
+            <div style="font-size:12px;color:var(--hig-text-3);margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(aiSubHint)}</div>
+          </div>
+          <span style="font-size:13px;font-weight:700;color:var(--hig-blue);flex-shrink:0">开聊 ›</span>
+        </article>`;
+
       const visibleChats = appState.chats.filter((c) => !c.peerId || !isUserBlocked(c.peerId));
       if (!visibleChats.length) {
-        listEl.innerHTML = `<div class="empty-box">暂无私信会话，去「好友」加同学或在闲置/失物/拼车中发起私聊后会实时显示在这里。</div>`;
+        listEl.innerHTML = `${fishCardHtml}<div class="empty-box">暂无其他同学私信会话，去「好友」加同学或在闲置/失物/拼车中发起私聊后会实时显示在这里。</div>`;
         return;
       }
-      listEl.innerHTML = visibleChats
+      listEl.innerHTML = `${fishCardHtml}${visibleChats
         .map((c) => {
           const last = c.messages[c.messages.length - 1] || { text: '点击开始对话', time: '' };
           const peerProf = c.peerId ? social.profileMap[c.peerId] : null;
@@ -1647,7 +1682,7 @@
             </article>
           `;
         })
-        .join('');
+        .join('')}`;
     } else {
       const allNotifs = buildAllNotifications();
       const filtered =
@@ -3386,6 +3421,373 @@
     sendChatText(text);
   }
 
+  // ─── 二级页 12 & 13：「蓝色大肥鱼」DeepSeek 大模型纯文字聊天 + 扫码订阅 ──
+  const AI_HISTORY_PREFIX = 'campus_blue_fish_chat_v1_';
+  const DEFAULT_AI_PLANS = [
+    { id: 'ai_7d', name: '周卡 · 7天', days: 7, price_cny: 2, badge: '尝鲜推荐', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 7天高频纯文字畅聊' },
+    { id: 'ai_15d', name: '半月卡 · 15天', days: 15, price_cny: 5, badge: '人气之选', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 15天高频纯文字畅聊' },
+    { id: 'ai_30d', name: '月卡 · 30天', days: 30, price_cny: 9, badge: '超值划算', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 30天高频纯文字畅聊' },
+  ];
+
+  function getAiHistoryKey() {
+    const me = getActiveUser();
+    return `${AI_HISTORY_PREFIX}${(me && me.id) || 'guest'}`;
+  }
+
+  function loadAiHistory() {
+    try {
+      const arr = JSON.parse(localStorage.getItem(getAiHistoryKey()) || '[]');
+      ui.ai.messages = Array.isArray(arr) ? arr.slice(-24) : [];
+    } catch {
+      ui.ai.messages = [];
+    }
+  }
+
+  function saveAiHistory() {
+    try {
+      localStorage.setItem(getAiHistoryKey(), JSON.stringify((ui.ai.messages || []).slice(-24)));
+    } catch {}
+  }
+
+  async function refreshAiStatus() {
+    if (IN_SHOWCASE || !Cloud || !Cloud.fetchAiStatus) return null;
+    const st = await Cloud.fetchAiStatus();
+    if (st) ui.ai.status = st;
+    if (ui.activeSheet === 'aiChatSheet') renderAiStatusStrip();
+    if (ui.activeTab === 'messages' && ui.msgTab === 'chats') renderMessages();
+    return st;
+  }
+
+  function renderAiStatusStrip() {
+    const strip = $('#aiStatusStrip');
+    if (!strip) return;
+    const st = ui.ai.status;
+    const me = getActiveUser();
+    if (!me && !IN_SHOWCASE) {
+      strip.innerHTML = `
+        <span>大模型驱动 · 非普通聊天机器人（登录后开启对话）</span>
+        <button type="button" class="ai-mode-pill active" id="openLoginBtn">去登录</button>
+      `;
+      return;
+    }
+    const isSub = Boolean(st && st.is_sub);
+    const leftText = st
+      ? isSub
+        ? st.is_official
+          ? `官方大模型特权 · 今日剩 ${st.remaining}/${st.limit}`
+          : `已订阅大模型 · 今日剩 ${st.remaining}/${st.limit}`
+        : `免费体验大模型 · 今日剩 ${st.remaining}/${st.limit}`
+      : 'DeepSeek 大模型 · 纯文字聊天';
+    strip.innerHTML = `
+      <span class="tabular-nums">${esc(leftText)}</span>
+      <div style="display:flex;align-items:center;gap:5px">
+        <button type="button" class="ai-mode-pill ${!ui.ai.deepThink ? 'active' : ''}" data-ai-mode="chat">随聊</button>
+        <button type="button" class="ai-mode-pill ${ui.ai.deepThink ? 'active' : ''}" data-ai-mode="deep" title="订阅用户可开启深度思考">${isSub ? '深度思考' : '深度🔒'}</button>
+      </div>
+    `;
+  }
+
+  function renderAiChatBody() {
+    const body = $('#aiChatBody');
+    if (!body) return;
+    const msgs = ui.ai.messages || [];
+    if (!msgs.length) {
+      body.innerHTML = `
+        <div class="ai-welcome-box">
+          <img src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" />
+          <div class="ai-welcome-title">你好呀，我是蓝色大肥鱼</div>
+          <div class="ai-welcome-badge">DeepSeek 大模型驱动 · 非普通聊天机器人</div>
+          <div class="ai-welcome-desc">
+            我住在纸飞机校园墙里，只和你做纯粹、真诚、有温度的文字聊天。<br/>
+            不管是子华还是三彩的日常小烦恼、树洞心事、想写一段不尴尬的表白纸条，还是初中数理化卡壳了，随时拍拍我～
+          </div>
+          <div class="ai-starters">
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="帮我写一条发在校园墙表白墙上、温柔又不尴尬的短文案">💘 帮我写一条温柔又不尴尬的表白墙短文案</button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="最近学习有点累，感觉压力好大，你能像朋友一样陪我聊聊吗？">🌙 最近学习有点累，像朋友一样陪我聊聊</button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="初三物理电学压轴题老是理不清串联并联变化，能用通俗易懂的文字给我讲个万能思路吗？">📚 讲讲初中物理电学电路分析的通俗思路</button>
+          </div>
+        </div>
+      `;
+      return;
+    }
+
+    body.innerHTML = msgs
+      .map((m, idx) => {
+        if (m.role === 'user') {
+          return `
+            <div class="ai-msg-row user">
+              <div class="ai-msg-bubble">${esc(m.content)}</div>
+            </div>`;
+        }
+        return `
+          <div class="ai-msg-row assistant">
+            <img class="ai-msg-avatar" src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" />
+            <div class="ai-msg-bubble" data-ai-bubble-idx="${idx}">${esc(m.content || '蓝色大肥鱼正在组织语言…')}</div>
+          </div>`;
+      })
+      .join('');
+    body.scrollTop = body.scrollHeight;
+  }
+
+  async function openAiChatSheet() {
+    loadAiHistory();
+    renderAiStatusStrip();
+    renderAiChatBody();
+    openSheet('aiChatSheet');
+    fx('tap');
+    await refreshAiStatus();
+  }
+
+  async function sendAiPrompt(rawText) {
+    const text = String(rawText || '').trim();
+    if (!text || ui.ai.sending) return;
+    if (!requireAuth('和蓝色大肥鱼聊天')) return;
+
+    ui.ai.sending = true;
+    const sendBtn = $('#aiSendBtn');
+    if (sendBtn) sendBtn.disabled = true;
+
+    ui.ai.messages.push({ role: 'user', content: text });
+    ui.ai.messages.push({ role: 'assistant', content: '' });
+    const replyIdx = ui.ai.messages.length - 1;
+    saveAiHistory();
+    renderAiChatBody();
+    fx('send');
+
+    const payloadMessages = ui.ai.messages.slice(0, replyIdx).slice(-14);
+    try {
+      const finalReply = await Cloud.streamAiChat({
+        messages: payloadMessages,
+        deepThink: ui.ai.deepThink,
+        onMeta: (meta) => {
+          if (meta && meta.remaining !== null && ui.ai.status) {
+            ui.ai.status.remaining = Number(meta.remaining);
+            ui.ai.status.limit = Number(meta.limit || ui.ai.status.limit);
+            renderAiStatusStrip();
+          }
+        },
+        onDelta: (_piece, fullText) => {
+          ui.ai.messages[replyIdx].content = fullText;
+          const bubble = document.querySelector(`[data-ai-bubble-idx="${replyIdx}"]`);
+          if (bubble) {
+            bubble.textContent = fullText;
+            const body = $('#aiChatBody');
+            if (body) body.scrollTop = body.scrollHeight;
+          }
+        },
+      });
+      if (!finalReply) {
+        ui.ai.messages[replyIdx].content = '刚才脑子打了个盹，你再发一次试试看呀～';
+        renderAiChatBody();
+      }
+      saveAiHistory();
+      refreshAiStatus();
+    } catch (err) {
+      ui.ai.messages.pop(); // 移除空气泡
+      saveAiHistory();
+      renderAiChatBody();
+      fx('warn');
+      if (err && err.code === 'QUOTA_EXCEEDED') {
+        notifyToast(err.message, 'orange');
+        setTimeout(() => openAiSubSheet(), 420);
+      } else {
+        notifyToast((err && err.message) || '发送失败，请稍后重试', 'orange');
+      }
+    } finally {
+      ui.ai.sending = false;
+      if (sendBtn) sendBtn.disabled = false;
+    }
+  }
+
+  function clearAiCountdown() {
+    if (ui.ai.countdownTimer) {
+      clearInterval(ui.ai.countdownTimer);
+      ui.ai.countdownTimer = 0;
+    }
+  }
+
+  function startAiOrderCountdown() {
+    clearAiCountdown();
+    const tick = () => {
+      const ord = ui.ai.activeOrder;
+      const el = $('#aiOrderCountdown');
+      if (!ord || !el) return clearAiCountdown();
+      const leftMs = new Date(ord.expires_at).getTime() - Date.now();
+      if (leftMs <= 0) {
+        el.textContent = '二维码已超时，请点击「重新生成收款码」继续付款';
+        clearAiCountdown();
+        return;
+      }
+      const sec = Math.floor(leftMs / 1000);
+      const m = String(Math.floor(sec / 60)).padStart(2, '0');
+      const s = String(sec % 60).padStart(2, '0');
+      el.textContent = `⏱ 请在 ${m}:${s} 内扫码并备注订单号付款`;
+    };
+    tick();
+    ui.ai.countdownTimer = setInterval(tick, 1000);
+  }
+
+  function formatMoney(n) {
+    const v = Number(n || 0);
+    return Number.isInteger(v) ? String(v) : v.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
+  }
+
+  function renderAiSubBody() {
+    const body = $('#aiSubBody');
+    if (!body) return;
+    const plans = ui.ai.plans.length ? ui.ai.plans : DEFAULT_AI_PLANS;
+    const codes = ui.ai.codes || [];
+    const st = ui.ai.status;
+    const me = getActiveUser();
+    const ord = ui.ai.activeOrder;
+
+    const statusLine = !me
+      ? '请先登录校园账号后订阅'
+      : st && st.is_official
+        ? '你的官方账号已内置全量畅聊权限（也可体验订阅流程）'
+        : st && st.is_sub && st.expires_at
+          ? `已开通 · 有效期至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}（续费自动顺延天数）`
+          : `当前为免费体验（每日 ${st ? st.limit : 3} 次）· 开通即享每日 60 次高频纯文字畅聊 + 深度思考`;
+
+    const hasChannelForAmount = (amt, ch) =>
+      codes.some((c) => c.channel === ch && Math.abs(Number(c.amount) - Number(amt)) < 0.005);
+
+    const plansHtml = plans
+      .map((p) => {
+        const selected = ui.ai.selectedPlanId === p.id;
+        const hasWx = hasChannelForAmount(p.price_cny, 'wechat');
+        const hasAli = hasChannelForAmount(p.price_cny, 'alipay');
+        const noCodes = !hasWx && !hasAli;
+        return `
+          <div class="ai-plan-card ${selected ? 'active' : ''}" data-select-ai-plan="${esc(p.id)}">
+            <div class="ai-plan-top">
+              <div>
+                <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <strong style="font-size:15.5px;color:var(--hig-text-1)">${esc(p.name)}</strong>
+                  ${p.badge ? `<span class="ai-llm-tag">${esc(p.badge)}</span>` : ''}
+                </div>
+                <div style="font-size:12px;color:var(--hig-text-3);margin-top:4px;line-height:1.45">${esc(p.description || 'DeepSeek 大模型驱动（非普通聊天机器人）')}</div>
+              </div>
+              <div class="ai-plan-price tabular-nums">¥${formatMoney(p.price_cny)}</div>
+            </div>
+            ${
+              selected
+                ? noCodes
+                  ? `<div style="margin-top:10px;padding:9px 11px;border-radius:12px;background:var(--hig-card-subtle);font-size:12px;color:var(--hig-text-3)">
+                       暂未在后台上传 ¥${formatMoney(p.price_cny)} 对应收款码。管理员在桌面「纸飞机管理后台 → 订单与AI」上传微信/支付宝收款码后即可直接扫码开通！
+                     </div>`
+                  : `<div class="ai-channel-row">
+                       <button type="button" class="friend-mini-btn ${hasWx ? 'primary' : 'muted'} lg-tactile" style="height:36px;background:${hasWx ? '#07C160' : ''}" data-create-order="${esc(p.id)}" data-channel="wechat" ${hasWx ? '' : 'disabled'}>${hasWx ? '💚 微信扫码开通' : '微信码未上架'}</button>
+                       <button type="button" class="friend-mini-btn ${hasAli ? 'primary' : 'muted'} lg-tactile" style="height:36px;background:${hasAli ? '#1677FF' : ''}" data-create-order="${esc(p.id)}" data-channel="alipay" ${hasAli ? '' : 'disabled'}>${hasAli ? '💙 支付宝扫码开通' : '支付宝码未上架'}</button>
+                     </div>`
+                : ''
+            }
+          </div>`;
+      })
+      .join('');
+
+    const qrHtml = ord
+      ? `
+        <div class="ai-qr-panel" id="aiActiveOrderPanel">
+          <div style="font-size:14px;font-weight:800;color:var(--hig-text-1)">
+            ${ord.channel === 'wechat' ? '💚 微信' : '💙 支付宝'}扫码支付 · ¥${formatMoney(ord.amount)}（${esc(ord.plan_name)}）
+          </div>
+          <div style="margin-top:8px">
+            <span class="ai-order-code-box tabular-nums">
+              <span>订单号 ${esc(ord.code)}</span>
+              <button type="button" class="x-text-btn" data-copy-order="${esc(ord.code)}" style="font-size:12px;color:var(--hig-blue);min-height:24px;padding:0 6px">复制</button>
+            </span>
+          </div>
+          <div style="font-size:12px;color:var(--hig-text-2);margin-top:6px">付款时请务必在转账备注里填写订单号 <strong>${esc(ord.code)}</strong></div>
+          <div class="ai-countdown-pill tabular-nums" id="aiOrderCountdown"></div>
+          ${ord.qr_image ? `<img src="${esc(ord.qr_image)}" alt="收款码" />` : ''}
+          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的微信/支付宝昵称（方便秒速核对）" style="margin:8px 0" />
+          <div style="display:flex;gap:8px">
+            <button type="button" class="friend-mini-btn muted lg-tactile" style="height:38px;flex:1" data-cancel-order="${ord.id}">取消订单</button>
+            <button type="button" class="friend-mini-btn primary lg-tactile" style="height:38px;flex:1.6" data-claim-order="${ord.id}">✓ 我已付款，通知审核</button>
+          </div>
+        </div>`
+      : '';
+
+    const statusBadge = {
+      open: { txt: '待确认', cls: 'orange' },
+      paid: { txt: '已到账生效', cls: 'green' },
+      rejected: { txt: '已驳回', cls: 'red' },
+      cancelled: { txt: '已取消', cls: 'muted' },
+    };
+
+    const ordersHtml = (ui.ai.orders || []).length
+      ? ui.ai.orders
+          .map((o) => {
+            const sb = statusBadge[o.status] || statusBadge.open;
+            const stText = o.status === 'open' ? (o.claimed_at ? '已提交核单 · 等待站长确认' : '待付款') : sb.txt;
+            return `
+              <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:5px">
+                <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px">
+                  <strong style="font-size:13.5px">${esc(o.plan_name || o.plan_id)} · ¥${formatMoney(o.amount)}</strong>
+                  <span class="tabular-nums" style="font-size:11.5px;font-weight:700;color:var(--hig-${sb.cls === 'muted' ? 'text-4' : sb.cls})">${stText}</span>
+                </div>
+                <div style="font-size:11.8px;color:var(--hig-text-3)" class="tabular-nums">
+                  订单号 ${esc(o.code)} · ${o.channel === 'wechat' ? '微信' : '支付宝'} · ${D.formatRelativeTime(new Date(o.created_at).getTime())}
+                </div>
+                ${o.reason ? `<div style="font-size:11.8px;color:var(--hig-text-2)">说明：${esc(o.reason)}</div>` : ''}
+                ${
+                  o.status === 'open' && !o.claimed_at
+                    ? `<div style="display:flex;gap:8px;margin-top:2px">
+                         <button type="button" class="friend-mini-btn soft lg-tactile" data-create-order="${esc(o.plan_id)}" data-channel="${esc(o.channel)}">继续付款</button>
+                         <button type="button" class="friend-mini-btn muted lg-tactile" data-cancel-order="${o.id}">取消</button>
+                       </div>`
+                    : ''
+                }
+              </div>`;
+          })
+          .join('')
+      : `<div class="setting-row"><div class="setting-sub">暂无订阅订单记录</div></div>`;
+
+    body.innerHTML = `
+      <div class="ai-welcome-box" style="padding:16px;margin-bottom:14px">
+        <div style="display:flex;align-items:center;gap:12px;text-align:left">
+          <img src="icons/blue-fat-fish.png" alt="蓝色大肥鱼" style="width:52px;height:52px;margin:0;flex-shrink:0" />
+          <div style="min-width:0">
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+              <strong style="font-size:16px">蓝色大肥鱼 · 大模型订阅</strong>
+              <span class="ai-llm-tag">DeepSeek</span>
+            </div>
+            <div style="font-size:12px;color:#0284c7;font-weight:700;margin-top:3px">※ 真实大语言模型驱动，非普通聊天机器人（仅纯净文字聊天）</div>
+            <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:4px">${esc(statusLine)}</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="ai-plan-list">${plansHtml}</div>
+      ${qrHtml}
+
+      <div class="settings-group-title" style="margin-top:16px">我的订阅订单</div>
+      <div class="settings-group" style="margin-bottom:16px">${ordersHtml}</div>
+    `;
+
+    if (ord) startAiOrderCountdown();
+  }
+
+  async function openAiSubSheet() {
+    if (!requireAuth('订阅蓝色大肥鱼大模型')) return;
+    openSheet('aiSubSheet');
+    renderAiSubBody();
+    try {
+      const [st, plans, codes, orders] = await Promise.all([
+        Cloud.fetchAiStatus(),
+        Cloud.fetchPayPlans(),
+        Cloud.fetchPayCodes(),
+        Cloud.fetchMyPayOrders(),
+      ]);
+      if (st) ui.ai.status = st;
+      if (plans && plans.length) ui.ai.plans = plans;
+      ui.ai.codes = codes || [];
+      ui.ai.orders = orders || [];
+      renderAiSubBody();
+    } catch {}
+  }
+
   // ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──
   function openSearchSheet() {
     const inp = $('#searchInput');
@@ -4450,6 +4852,27 @@
       notifyToast('全部消息与通知已标为已读', 'green');
     });
 
+    $('#aiChatForm')?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const inp = $('#aiChatInput');
+      const val = (inp && inp.value || '').trim();
+      if (!val) return;
+      inp.value = '';
+      sendAiPrompt(val);
+    });
+    $('#aiClearChatBtn')?.addEventListener('click', () => {
+      ui.ai.messages = [];
+      saveAiHistory();
+      renderAiChatBody();
+      fx('switch');
+      notifyToast('已开启与蓝色大肥鱼的新对话', 'blue');
+    });
+    $('#openAiSubBtn')?.addEventListener('click', () => openAiSubSheet());
+    $('#refreshAiSubBtn')?.addEventListener('click', () => {
+      fx('refresh');
+      openAiSubSheet().then(() => notifyToast('订单与订阅状态已刷新', 'green'));
+    });
+
     $('#submitPostBtn').addEventListener('click', submitNewPost);
     $('#commentForm').addEventListener('submit', submitComment);
     $('#commentAnonToggle').addEventListener('click', () => {
@@ -5077,6 +5500,115 @@
         }
         fx('like');
         notifyToast(ui.editEquippedTitle ? '已选中装配，点击右上角保存生效' : '已取消装配，点击保存生效', 'blue');
+        return;
+      }
+
+      if (e.target.closest('#openAiFishTopBtn') || e.target.closest('#openAiFishMsgCard')) {
+        openAiChatSheet();
+        return;
+      }
+      const starterBtn = e.target.closest('[data-ai-starter]');
+      if (starterBtn) {
+        sendAiPrompt(starterBtn.dataset.aiStarter);
+        return;
+      }
+      const aiModeBtn = e.target.closest('[data-ai-mode]');
+      if (aiModeBtn) {
+        const wantDeep = aiModeBtn.dataset.aiMode === 'deep';
+        if (wantDeep && !(ui.ai.status && ui.ai.status.is_sub)) {
+          fx('warn');
+          notifyToast('深度思考模式为订阅专属，开通周卡/半月卡/月卡即可解锁', 'blue');
+          openAiSubSheet();
+          return;
+        }
+        ui.ai.deepThink = wantDeep;
+        fx('switch');
+        renderAiStatusStrip();
+        notifyToast(wantDeep ? '已切换「深度思考」大模型模式' : '已切换「随聊」流畅模式', 'blue');
+        return;
+      }
+      const planCard = e.target.closest('[data-select-ai-plan]');
+      if (planCard && !e.target.closest('[data-create-order]')) {
+        ui.ai.selectedPlanId = planCard.dataset.selectAiPlan;
+        fx('tap');
+        renderAiSubBody();
+        return;
+      }
+      const createOrdBtn = e.target.closest('[data-create-order]');
+      if (createOrdBtn) {
+        const planId = createOrdBtn.dataset.createOrder;
+        const channel = createOrdBtn.dataset.channel;
+        createOrdBtn.disabled = true;
+        Cloud.createPayOrder(planId, channel)
+          .then((ord) => {
+            ui.ai.activeOrder = ord;
+            fx('notify');
+            renderAiSubBody();
+            Cloud.fetchMyPayOrders().then((list) => {
+              ui.ai.orders = list || [];
+              renderAiSubBody();
+            });
+          })
+          .catch((err) => {
+            createOrdBtn.disabled = false;
+            fx('warn');
+            notifyToast(err.message || '下单失败', 'orange');
+          });
+        return;
+      }
+      const copyOrdBtn = e.target.closest('[data-copy-order]');
+      if (copyOrdBtn) {
+        const code = copyOrdBtn.dataset.copyOrder;
+        try { navigator.clipboard.writeText(code); } catch {}
+        fx('like');
+        notifyToast(`已复制订单号 ${code}，请粘贴到付款备注`, 'green');
+        return;
+      }
+      const claimOrdBtn = e.target.closest('[data-claim-order]');
+      if (claimOrdBtn) {
+        const oid = claimOrdBtn.dataset.claimOrder;
+        const note = ($('#aiPayerNoteInput')?.value || '').trim();
+        claimOrdBtn.disabled = true;
+        Cloud.claimPayOrder(oid, note)
+          .then(() => {
+            ui.ai.activeOrder = null;
+            clearAiCountdown();
+            fx('send');
+            notifyToast('已提交核单！站长确认到账后自动激活订阅', 'green');
+            return Cloud.fetchMyPayOrders();
+          })
+          .then((list) => {
+            ui.ai.orders = list || [];
+            renderAiSubBody();
+          })
+          .catch((err) => {
+            claimOrdBtn.disabled = false;
+            fx('warn');
+            notifyToast(err.message || '提交失败', 'orange');
+          });
+        return;
+      }
+      const cancelOrdBtn = e.target.closest('[data-cancel-order]');
+      if (cancelOrdBtn) {
+        const oid = cancelOrdBtn.dataset.cancelOrder;
+        Cloud.cancelPayOrder(oid)
+          .then(() => {
+            if (ui.ai.activeOrder && String(ui.ai.activeOrder.id) === String(oid)) {
+              ui.ai.activeOrder = null;
+              clearAiCountdown();
+            }
+            fx('switch');
+            notifyToast('订单已取消', 'blue');
+            return Cloud.fetchMyPayOrders();
+          })
+          .then((list) => {
+            ui.ai.orders = list || [];
+            renderAiSubBody();
+          })
+          .catch((err) => {
+            fx('warn');
+            notifyToast(err.message || '取消失败', 'orange');
+          });
         return;
       }
 

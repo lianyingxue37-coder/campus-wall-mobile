@@ -9,8 +9,8 @@
   <link rel="manifest" href="admin-manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩 运营管理后台</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.6.0" />
-  <link rel="stylesheet" href="styles/admin.css?v=2.6.0" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.7.0" />
+  <link rel="stylesheet" href="styles/admin.css?v=2.7.0" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -88,6 +88,7 @@
         <button type="button" class="lg-tab" data-panel="coldstart">冷启动发帖</button>
         <button type="button" class="lg-tab" data-panel="posts">帖子审核</button>
         <button type="button" class="lg-tab" data-panel="reports">举报 <span class="mini-badge hidden" id="reportCountBadge">0</span></button>
+        <button type="button" class="lg-tab" data-panel="aipay">订单与AI <span class="mini-badge hidden" id="payOrderBadge">0</span></button>
         <button type="button" class="lg-tab" data-panel="users">用户</button>
         <button type="button" class="lg-tab" data-panel="release">版本与配置</button>
         <button type="button" class="lg-tab" data-panel="poster">推广海报</button>
@@ -285,6 +286,95 @@
         <div class="admin-list" id="adminReportList"></div>
       </section>
 
+      <!-- PANEL 4B：蓝色大肥鱼大模型配置、收款码与扫码订单审核 -->
+      <section class="admin-panel" id="panel-aipay">
+        <div class="split-grid">
+          <div class="card-box">
+            <div class="card-head">
+              <div>
+                <h2>🐟 蓝色大肥鱼 · 扫码订单核单队列</h2>
+                <p>同学扫码备注 6 位订单号并点「我已付款」后会出现在此，核对微信/支付宝账单后一键确认即自动发货顺延天数。</p>
+              </div>
+              <div class="lg-tabs" id="orderFilterTabs">
+                <button type="button" class="lg-tab active" data-ofilter="open">待处理</button>
+                <button type="button" class="lg-tab" data-ofilter="paid">已发货</button>
+                <button type="button" class="lg-tab" data-ofilter="all">全部</button>
+              </div>
+            </div>
+            <div class="admin-list" id="adminOrderList"></div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card-box">
+              <div class="card-head">
+                <div>
+                  <h2>微信 / 支付宝固定金额收款码</h2>
+                  <p>按套餐金额（¥2 / ¥5 / ¥9）上传对应收款码，上传后前台即可自动亮起对应支付通道。</p>
+                </div>
+              </div>
+              <div class="form-row-2" style="margin-bottom:10px">
+                <div>
+                  <label class="field-label">收款渠道</label>
+                  <select class="field-input" id="qrChannelSelect">
+                    <option value="wechat">💚 微信收款码</option>
+                    <option value="alipay">💙 支付宝收款码</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="field-label">对应固定金额 (¥)</label>
+                  <input class="field-input tabular-nums" id="qrAmountInput" type="number" step="0.01" value="2" placeholder="如：2、5、9" />
+                </div>
+              </div>
+              <label class="field-label">选择收款码图片（自动压缩入库）</label>
+              <input class="field-input" id="qrFileInput" type="file" accept="image/*" style="padding-top:7px;margin-bottom:10px" />
+              <div class="card-actions">
+                <button type="button" class="btn-primary lg-tactile" id="uploadQrCodeBtn">⬆️ 上传并启用该收款码</button>
+              </div>
+              <div id="adminQrList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:14px"></div>
+            </div>
+
+            <div class="card-box">
+              <div class="card-head">
+                <div>
+                  <h2>大模型总控与每日额度</h2>
+                  <p>随时可关闭 AI 保护 DeepSeek 余额，或调整免费/订阅每日对话次数。</p>
+                </div>
+                <button type="button" class="ios-switch on" id="aiEnabledSwitch" aria-label="AI总开关"></button>
+              </div>
+              <div class="form-row-2" style="margin-bottom:10px">
+                <div>
+                  <label class="field-label">免费用户每日体验次数</label>
+                  <input class="field-input tabular-nums" id="aiFreeLimitInput" type="number" value="3" />
+                </div>
+                <div>
+                  <label class="field-label">订阅用户每日高频次数</label>
+                  <input class="field-input tabular-nums" id="aiSubLimitInput" type="number" value="60" />
+                </div>
+              </div>
+              <div id="adminPlanPriceRows" style="display:flex;flex-direction:column;gap:8px;margin:10px 0"></div>
+              <div class="card-actions">
+                <button type="button" class="btn-primary lg-tactile" id="saveAiConfigBtn">💾 保存 AI 配置与套餐定价</button>
+              </div>
+            </div>
+
+            <div class="card-box">
+              <div class="card-head">
+                <div>
+                  <h2>手机订单实时推送（同《断链》）</h2>
+                  <p>支持企业微信 / 钉钉 / 飞书群机器人、Server酱、PushPlus、Bark（密钥仅存私有表，前端不可见）。</p>
+                </div>
+                <button type="button" class="ios-switch" id="payNotifySwitch" aria-label="订单推送开关"></button>
+              </div>
+              <div style="font-size:12px;color:var(--hig-text-3);margin-bottom:8px" id="payNotifyStatus">尚未配置推送地址</div>
+              <input class="field-input" id="payNotifyUrlInput" type="url" placeholder="粘贴 https:// 推送 Webhook 地址（留空不改原地址）" />
+              <div class="card-actions">
+                <button type="button" class="btn-primary lg-tactile" id="savePayNotifyBtn">🔔 保存推送配置</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- PANEL 5：冷启动推广海报生成器（含电话 18530993088 & 官方 QQ 群 1139631444） -->
       <section class="admin-panel" id="panel-poster">
         <div class="split-grid poster-grid">
@@ -356,7 +446,7 @@
             <div class="form-row-2" style="margin-bottom:10px">
               <div>
                 <label class="field-label">当前线上最新版本号</label>
-                <input class="field-input tabular-nums" id="relLatestVer" value="2.6.0" placeholder="如：2.6.0" />
+                <input class="field-input tabular-nums" id="relLatestVer" value="2.7.0" placeholder="如：2.7.0" />
               </div>
               <div>
                 <label class="field-label">最低兼容版本（强制升级阈值）</label>
@@ -427,11 +517,11 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.6.0"></script>
-  <script src="js/config.js?v=2.6.0"></script>
-  <script src="js/moderation.js?v=2.6.0"></script>
-  <script src="js/supabase-client.js?v=2.6.0"></script>
-  <script src="js/data.js?v=2.6.0"></script>
-  <script src="js/admin.js?v=2.6.0"></script>
+  <script src="glass/liquid-glass.js?v=2.7.0"></script>
+  <script src="js/config.js?v=2.7.0"></script>
+  <script src="js/moderation.js?v=2.7.0"></script>
+  <script src="js/supabase-client.js?v=2.7.0"></script>
+  <script src="js/data.js?v=2.7.0"></script>
+  <script src="js/admin.js?v=2.7.0"></script>
 </body>
 </html>

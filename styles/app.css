@@ -3618,3 +3618,259 @@ body.theme-dark .official-content-pill {
   background: linear-gradient(135deg, rgba(255, 92, 151, 0.1) 0%, rgba(56, 189, 248, 0.11) 100%);
   border: 0.5px solid rgba(255, 92, 151, 0.28);
 }
+
+/* ==========================================================================
+   v2.7.0 「蓝色大肥鱼」DeepSeek 大模型纯文字对话 + 扫码订阅页
+   ========================================================================== */
+.fish-orb-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(56, 189, 248, 0.55);
+  padding: 0;
+  background: #e0f2fe;
+  overflow: hidden;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(14, 165, 233, 0.24);
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.fish-orb-btn:active { transform: scale(0.88); }
+.fish-orb-btn img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.fish-entry-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 18px;
+  margin-bottom: 10px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.11) 0%, rgba(56, 189, 248, 0.04) 55%, var(--hig-card) 100%);
+  border: 0.5px solid rgba(14, 165, 233, 0.28);
+  cursor: pointer;
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.18s ease;
+}
+.fish-entry-card:active { transform: scale(0.985); }
+.fish-entry-avatar {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(56, 189, 248, 0.5);
+  box-shadow: 0 4px 12px rgba(14, 165, 233, 0.22);
+}
+
+.ai-llm-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+  color: #ffffff;
+  letter-spacing: 0.02em;
+}
+
+.ai-status-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 14px;
+  background: var(--hig-card-subtle);
+  border-bottom: 0.5px solid var(--hig-divider);
+  font-size: 12px;
+  color: var(--hig-text-3);
+}
+.ai-mode-pill {
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-card);
+  color: var(--hig-text-2);
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ai-mode-pill.active {
+  background: #0ea5e9;
+  border-color: #0ea5e9;
+  color: #ffffff;
+}
+
+.ai-welcome-box {
+  background: var(--hig-card);
+  border-radius: 22px;
+  padding: 20px 16px;
+  border: 0.5px solid var(--hig-border);
+  text-align: center;
+  margin-bottom: 14px;
+}
+.ai-welcome-box img {
+  width: 68px;
+  height: 68px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 8px 22px rgba(14, 165, 233, 0.26);
+  margin-bottom: 10px;
+}
+.ai-welcome-title {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--hig-text-1);
+}
+.ai-welcome-badge {
+  display: inline-block;
+  margin: 5px 0 8px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0284c7;
+}
+body.theme-dark .ai-welcome-badge { color: #38bdf8; }
+.ai-welcome-desc {
+  font-size: 13px;
+  line-height: 1.58;
+  color: var(--hig-text-2);
+  margin-bottom: 12px;
+}
+.ai-starters {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+.ai-starter-btn {
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-card-subtle);
+  color: var(--hig-text-1);
+  border-radius: 13px;
+  padding: 9px 12px;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease;
+}
+.ai-starter-btn:active { transform: scale(0.97); }
+
+.ai-msg-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-bottom: 12px;
+  animation: bubbleIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.ai-msg-row.user {
+  flex-direction: row-reverse;
+}
+.ai-msg-avatar {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+.ai-msg-bubble {
+  max-width: 82%;
+  padding: 10px 13px;
+  border-radius: 18px;
+  font-size: 14.5px;
+  line-height: 1.56;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.ai-msg-row.assistant .ai-msg-bubble {
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  border: 0.5px solid var(--hig-border);
+  border-top-left-radius: 5px;
+}
+.ai-msg-row.user .ai-msg-bubble {
+  background: var(--hig-blue);
+  color: #ffffff;
+  border-top-right-radius: 5px;
+}
+
+/* 蓝色大肥鱼订阅页 & 扫码支付卡 */
+.ai-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.ai-plan-card {
+  background: var(--hig-card);
+  border-radius: 20px;
+  padding: 14px 16px;
+  border: 1px solid var(--hig-border);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.ai-plan-card.active {
+  border-color: #0ea5e9;
+  box-shadow: 0 6px 20px rgba(14, 165, 233, 0.14);
+}
+.ai-plan-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.ai-plan-price {
+  font-size: 24px;
+  font-weight: 800;
+  color: var(--hig-blue);
+  letter-spacing: -0.02em;
+}
+.ai-channel-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.ai-qr-panel {
+  margin-top: 12px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--hig-card-subtle);
+  border: 0.5px solid var(--hig-border);
+  text-align: center;
+}
+.ai-qr-panel img {
+  width: 210px;
+  max-width: 100%;
+  border-radius: 14px;
+  background: #ffffff;
+  padding: 6px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  margin: 10px auto;
+  display: block;
+}
+.ai-order-code-box {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(14, 165, 233, 0.12);
+  color: #0284c7;
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+body.theme-dark .ai-order-code-box { color: #38bdf8; }
+.ai-countdown-pill {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hig-orange);
+  margin-top: 6px;
+}

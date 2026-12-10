@@ -3,27 +3,28 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.6.3';
+const CACHE_NAME = 'campus-wall-v2.7.0';
 const ASSETS = [
   './manifest.webmanifest',
-  './glass/liquid-glass.css?v=2.6.3',
-  './glass/liquid-glass.js?v=2.6.3',
-  './styles/app.css?v=2.6.3',
+  './glass/liquid-glass.css?v=2.7.0',
+  './glass/liquid-glass.js?v=2.7.0',
+  './styles/app.css?v=2.7.0',
   './styles/landing.css',
-  './styles/admin.css?v=2.6.0',
-  './js/config.js?v=2.6.3',
-  './js/feedback.js?v=2.6.3',
-  './js/moderation.js?v=2.6.3',
-  './js/supabase-client.js?v=2.6.3',
-  './js/data.js?v=2.6.3',
-  './js/app.js?v=2.6.3',
+  './styles/admin.css?v=2.7.0',
+  './js/config.js?v=2.7.0',
+  './js/feedback.js?v=2.7.0',
+  './js/moderation.js?v=2.7.0',
+  './js/supabase-client.js?v=2.7.0',
+  './js/data.js?v=2.7.0',
+  './js/app.js?v=2.7.0',
   './js/landing.js',
-  './js/admin.js?v=2.6.0',
+  './js/admin.js?v=2.7.0',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
   './icons/school-zihua.png',
   './icons/school-sancai.png',
+  './icons/blue-fat-fish.png',
 ];
 
 self.addEventListener('message', (event) => {

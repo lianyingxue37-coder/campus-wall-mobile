@@ -717,6 +717,170 @@
     });
   }
 
+  async function fetchAiStatus() {
+    try {
+      const res = await requestJson('/rest/v1/rpc/campus_ai_status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      return res || null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchPayPlans() {
+    const rows = await requestJson('/rest/v1/campus_pay_plans?active=eq.true&order=sort_order.asc');
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function fetchPayCodes() {
+    const rows = await requestJson('/rest/v1/campus_pay_codes?active=eq.true&select=id,channel,amount');
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function fetchMyPayOrders() {
+    const sess = getSession();
+    if (!sess || !sess.user) return [];
+    const rows = await requestJson(
+      `/rest/v1/campus_pay_orders?uid=eq.${encodeURIComponent(sess.user.id)}&order=created_at.desc&limit=20`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function createPayOrder(planId, channel) {
+    return requestJson('/rest/v1/rpc/campus_pay_order_create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_plan_id: planId, p_channel: channel }),
+    });
+  }
+
+  async function claimPayOrder(orderId, payerNote = '') {
+    return requestJson('/rest/v1/rpc/campus_pay_order_claim', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_order_id: Number(orderId), p_note: String(payerNote || '').trim() }),
+    });
+  }
+
+  async function cancelPayOrder(orderId) {
+    return requestJson('/rest/v1/rpc/campus_pay_order_cancel', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_order_id: Number(orderId) }),
+    });
+  }
+
+  function buildAiEndpoints() {
+    const host = (global.location && global.location.hostname) || '';
+    const origin = (global.location && global.location.origin) || '';
+    const eo = 'https://campus-wall-mobile.edgeone.dev/api/ai/chat';
+    const cf = 'https://campus-wall-mobile.pages.dev/api/ai/chat';
+    if (/\.edgeone\.(dev|app|site|cool)$/i.test(host)) return [`${origin}/api/ai/chat`, cf];
+    if (/\.pages\.dev$/i.test(host)) return [`${origin}/api/ai/chat`, eo];
+    return [eo, cf];
+  }
+
+  async function streamAiChat({ messages, deepThink = false, onDelta, onMeta, signal }) {
+    const cfg = getConfig();
+    const sess = getSession();
+    if (!sess || !sess.access_token) throw new Error('请先登录纸飞机校园账号');
+
+    const endpoints = buildAiEndpoints();
+    let res = null;
+    let lastNetErr = null;
+    const reqInit = {
+      method: 'POST',
+      headers: {
+        apikey: cfg.anonKey,
+        Authorization: `Bearer ${sess.access_token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ messages, deepThink: Boolean(deepThink) }),
+      signal,
+    };
+
+    for (let i = 0; i < endpoints.length; i++) {
+      try {
+        const r = await fetch(endpoints[i], reqInit);
+        // 503 NO_API_KEY / 502 / 504 时尝试另一条边缘线路（防止只配了一个平台的环境变量）
+        if ((r.status === 502 || r.status === 503 || r.status === 504) && i < endpoints.length - 1) {
+          res = r;
+          continue;
+        }
+        res = r;
+        break;
+      } catch (e) {
+        if (e && e.name === 'AbortError') throw e;
+        lastNetErr = e;
+      }
+    }
+
+    if (!res) throw lastNetErr || new Error('连接蓝色大肥鱼失败，请稍后重试');
+
+    if (res.status === 401) {
+      const refreshed = await refreshSession();
+      if (refreshed && refreshed.access_token) {
+        return streamAiChat({ messages, deepThink, onDelta, onMeta, signal });
+      }
+    }
+
+    if (!res.ok) {
+      let errData = null;
+      try {
+        errData = await res.json();
+      } catch {}
+      const err = new Error((errData && errData.error) || `对话请求失败 (HTTP ${res.status})`);
+      err.code = (errData && errData.code) || '';
+      err.quota = errData && errData.quota;
+      throw err;
+    }
+
+    if (onMeta) {
+      onMeta({
+        remaining: res.headers.get('x-ai-remaining'),
+        limit: res.headers.get('x-ai-limit'),
+        isSub: res.headers.get('x-ai-sub') === '1',
+      });
+    }
+
+    const reader = res.body && res.body.getReader ? res.body.getReader() : null;
+    if (!reader) {
+      const txt = await res.text();
+      if (onDelta && txt) onDelta(txt);
+      return txt;
+    }
+
+    const decoder = new TextDecoder('utf-8');
+    let buf = '';
+    let fullText = '';
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const payload = line.slice(5).trim();
+        if (!payload || payload === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(payload);
+          const delta = obj && obj.choices && obj.choices[0] && obj.choices[0].delta;
+          const piece = delta && typeof delta.content === 'string' ? delta.content : '';
+          if (piece) {
+            fullText += piece;
+            if (onDelta) onDelta(piece, fullText);
+          }
+        } catch {}
+      }
+    }
+    return fullText;
+  }
+
   global.CampusCloud = {
     getConfig,
     resetRoutes,
@@ -746,6 +910,14 @@
     fetchAnnouncement,
     fetchAppRelease,
     fetchSensitiveWords,
+    fetchAiStatus,
+    fetchPayPlans,
+    fetchPayCodes,
+    fetchMyPayOrders,
+    createPayOrder,
+    claimPayOrder,
+    cancelPayOrder,
+    streamAiChat,
     uploadImage,
     uploadAvatar,
     createPost,

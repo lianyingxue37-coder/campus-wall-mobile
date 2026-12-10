@@ -26,12 +26,18 @@
     posts: [],
     reports: [],
     users: [],
+    orders: [],
+    payCodes: [],
+    payPlans: [],
+    orderFilter: 'open',
+    aiConfig: { enabled: true, freeDailyLimit: 3, subDailyLimit: 60, orderLimitSeconds: 600 },
+    payNotify: { enabled: false, has_url: false, masked: '' },
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.6.0',
+      latestVersion: '2.7.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 新增自定义头像上传裁剪，同步展示全站\n2. 新增权益称号系统与「樱雪の恋花（雪花×樱花×恋心）」官方认证徽章\n3. 精简我的页面重复设置入口，交互更清爽',
+      notes: '1. 全新接入「蓝色大肥鱼」DeepSeek 大模型纯文字聊天伙伴（非普通聊天机器人）\n2. 新增周卡 ¥2 / 半月卡 ¥5 / 月卡 ¥9 扫码订阅与订单核单闭环\n3. 桌面管理后台新增订单审核、收款码管理与手机推送提醒',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
@@ -164,15 +170,23 @@
   }
 
   async function loadAllData() {
-    const [posts, reports, users, settings] = await Promise.all([
+    const [posts, reports, users, settings, orders, payCodes, payPlans, notifyInfo] = await Promise.all([
       api('/rest/v1/campus_posts?order=created_at.desc&limit=160&select=*,campus_comments(*)'),
       api('/rest/v1/campus_reports?order=created_at.desc&limit=100'),
       api('/rest/v1/campus_profiles?order=created_at.desc&limit=300'),
       api('/rest/v1/campus_settings?select=key,value'),
+      api('/rest/v1/campus_pay_orders?order=created_at.desc&limit=120').catch(() => []),
+      api('/rest/v1/campus_pay_codes?order=channel.asc,amount.asc').catch(() => []),
+      api('/rest/v1/campus_pay_plans?order=sort_order.asc').catch(() => []),
+      api('/rest/v1/rpc/campus_admin_get_notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
     ]);
     state.posts = Array.isArray(posts) ? posts : [];
     state.reports = Array.isArray(reports) ? reports : [];
     state.users = Array.isArray(users) ? users : [];
+    state.orders = Array.isArray(orders) ? orders : [];
+    state.payCodes = Array.isArray(payCodes) ? payCodes : [];
+    state.payPlans = Array.isArray(payPlans) ? payPlans : [];
+    if (notifyInfo) state.payNotify = notifyInfo;
     const map = {};
     (Array.isArray(settings) ? settings : []).forEach((row) => {
       if (row && row.key) map[row.key] = row.value;
@@ -183,6 +197,9 @@
         tag: map.announcement.tag || '官方公告',
         text: map.announcement.text || '',
       };
+    }
+    if (map.ai_config) {
+      state.aiConfig = { ...state.aiConfig, ...map.ai_config };
     }
     if (map.app_release && map.app_release.latestVersion) {
       state.release = { ...state.release, ...map.app_release };
@@ -197,11 +214,109 @@
     renderOverview();
     renderPosts();
     renderReports();
+    renderAiPayPanel();
     renderUsers();
     renderReleasePanel();
     const badge = $('#reportCountBadge');
     badge.textContent = String(state.reports.length);
     badge.classList.toggle('hidden', state.reports.length === 0);
+    const openOrdCount = state.orders.filter((o) => o.status === 'open').length;
+    const payBadge = $('#payOrderBadge');
+    if (payBadge) {
+      payBadge.textContent = String(openOrdCount);
+      payBadge.classList.toggle('hidden', openOrdCount === 0);
+    }
+  }
+
+  function renderAiPayPanel() {
+    const ordEl = $('#adminOrderList');
+    if (ordEl) {
+      const userMap = new Map(state.users.map((u) => [u.id, u]));
+      let list = state.orders.slice();
+      if (state.orderFilter === 'open') list = list.filter((o) => o.status === 'open');
+      else if (state.orderFilter === 'paid') list = list.filter((o) => o.status === 'paid');
+      if (!list.length) {
+        ordEl.innerHTML = `<div class="empty-card">当前筛选下暂无扫码订阅订单。</div>`;
+      } else {
+        ordEl.innerHTML = list
+          .map((o) => {
+            const u = userMap.get(o.uid);
+            const chText = o.channel === 'wechat' ? '💚 微信' : '💙 支付宝';
+            const badgeCls = o.status === 'paid' ? 'green' : o.status === 'open' ? (o.claimed_at ? 'orange' : 'blue') : 'red';
+            const badgeTxt =
+              o.status === 'paid' ? '已到账发货' : o.status === 'open' ? (o.claimed_at ? '待确认到账' : '等待付款') : o.status === 'rejected' ? '已驳回' : '已取消';
+            return `
+              <article class="item-card">
+                <div class="item-head">
+                  <div class="item-badges">
+                    <span class="badge ${badgeCls}">${badgeTxt}</span>
+                    <span class="badge blue tabular-nums">订单号 ${esc(o.code)}</span>
+                    <strong>¥${Number(o.amount)} · ${esc(o.plan_name || o.plan_id)}</strong>
+                    <span style="font-size:12px;color:var(--hig-text-3)">${chText} · ${D.formatRelativeTime(new Date(o.created_at).getTime())}</span>
+                  </div>
+                </div>
+                <div style="font-size:13px;color:var(--hig-text-2)">
+                  用户：<strong>${esc((u && u.nickname) || o.uid)}</strong>（${esc((u && u.email) || '')}） · 付款备注：<strong>${esc(o.payer_note || '未填')}</strong>
+                </div>
+                ${o.reason ? `<div style="font-size:12px;color:var(--hig-text-3)">处理说明：${esc(o.reason)}</div>` : ''}
+                ${
+                  o.status === 'open'
+                    ? `<div class="item-actions">
+                         <button type="button" class="btn-primary lg-tactile" style="height:32px;padding:0 14px;font-size:12.5px" data-order-decide="ok" data-oid="${o.id}">✅ 确认到账并发货 (${o.days}天)</button>
+                         <button type="button" class="btn-ghost btn-danger lg-tactile" data-order-decide="reject" data-oid="${o.id}">✕ 驳回</button>
+                       </div>`
+                    : ''
+                }
+              </article>`;
+          })
+          .join('');
+      }
+    }
+
+    const qrEl = $('#adminQrList');
+    if (qrEl) {
+      if (!state.payCodes.length) {
+        qrEl.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--hig-text-3);text-align:center;padding:12px;background:var(--hig-card-subtle);border-radius:12px">暂未上传收款码，请先上传 ¥2 / ¥5 / ¥9 收款码</div>`;
+      } else {
+        qrEl.innerHTML = state.payCodes
+          .map(
+            (c) => `
+          <div style="background:var(--hig-card-subtle);border-radius:14px;padding:10px;border:0.5px solid var(--hig-border);text-align:center">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px">${c.channel === 'wechat' ? '💚 微信' : '💙 支付宝'} ¥${Number(c.amount)}</div>
+            <img src="${esc(c.image)}" alt="收款码" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:#fff;border-radius:10px;padding:4px" />
+            <button type="button" class="btn-ghost btn-danger" style="height:26px;padding:0 10px;font-size:11.5px;margin-top:6px;width:100%" data-del-qr="${c.id}">删除</button>
+          </div>`
+          )
+          .join('');
+      }
+    }
+
+    if ($('#aiEnabledSwitch')) {
+      $('#aiEnabledSwitch').classList.toggle('on', Boolean(state.aiConfig.enabled));
+      $('#aiFreeLimitInput').value = state.aiConfig.freeDailyLimit ?? 3;
+      $('#aiSubLimitInput').value = state.aiConfig.subDailyLimit ?? 60;
+    }
+
+    const planRowsEl = $('#adminPlanPriceRows');
+    if (planRowsEl && state.payPlans.length) {
+      planRowsEl.innerHTML = state.payPlans
+        .map(
+          (p) => `
+        <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.8fr;gap:8px;align-items:center">
+          <span style="font-size:13px;font-weight:700">${esc(p.name)}</span>
+          <input class="field-input tabular-nums" style="height:34px" type="number" step="0.01" data-plan-price="${esc(p.id)}" value="${Number(p.price_cny)}" title="价格(元)" />
+          <input class="field-input tabular-nums" style="height:34px" type="number" data-plan-days="${esc(p.id)}" value="${Number(p.days)}" title="天数" />
+        </div>`
+        )
+        .join('');
+    }
+
+    if ($('#payNotifySwitch')) {
+      $('#payNotifySwitch').classList.toggle('on', Boolean(state.payNotify.enabled));
+      $('#payNotifyStatus').textContent = state.payNotify.has_url
+        ? `已绑定推送：${state.payNotify.masked}（${state.payNotify.enabled ? '已开启' : '已暂停'}）`
+        : '尚未配置推送地址';
+    }
   }
 
   function isUserOnline(u) {
@@ -531,6 +646,8 @@
         const pCount = postCountMap[u.id] || 0;
         const ents = Array.isArray(u.entitlements) ? u.entitlements : [];
         const hasOfficial = ents.includes('official');
+        const hasAiSub = Boolean(u.ai_expires_at && new Date(u.ai_expires_at).getTime() > Date.now());
+        const aiExpLabel = hasAiSub ? ` · 🐟AI至 ${new Date(u.ai_expires_at).toLocaleDateString('zh-CN')}` : '';
         const avatarInner = u.avatar_url
           ? `<img src="${esc(u.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" />`
           : esc((u.nickname || '校').slice(0, 1));
@@ -545,13 +662,14 @@
               ${esc(u.nickname)}
               ${hasOfficial ? officialSvg : ''}
               ${online ? '<span class="online-dot-inline" title="5 分钟内在线"></span>' : ''}
-              <span style="font-size:12px;font-weight:500;color:var(--hig-text-3);margin-left:4px">${esc(u.college)}</span>
+              <span style="font-size:12px;font-weight:500;color:var(--hig-text-3);margin-left:4px">${esc(u.college)}${esc(aiExpLabel)}</span>
             </div>
             <div style="font-size:12.5px;color:var(--hig-text-3)">账号：${esc(u.email)} · 花名：${esc(u.anon_alias)} · 发帖 ${pCount} 条</div>
             ${u.bio ? `<div style="font-size:12px;color:var(--hig-text-2);margin-top:2px">签名：${esc(u.bio)}</div>` : ''}
           </div>
         </div>
-        <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="btn-ghost lg-tactile" style="height:32px;padding:0 11px;font-size:12px" data-grant-ai="${esc(u.id)}">🐟 赠30天AI</button>
           <button type="button" class="btn-ghost ${hasOfficial ? 'btn-danger' : ''} lg-tactile" style="height:32px;padding:0 12px;font-size:12px" data-toggle-official="${esc(u.id)}">
             ${hasOfficial ? '收回官方权益' : '❄️🌸 授予官方权益并装配'}
           </button>
@@ -1028,6 +1146,24 @@
       renderUsers();
     });
     $('#adminUserList')?.addEventListener('click', async (e) => {
+      const grantBtn = e.target.closest('[data-grant-ai]');
+      if (grantBtn) {
+        const uid = grantBtn.dataset.grantAi;
+        grantBtn.disabled = true;
+        try {
+          await api('/rest/v1/rpc/campus_admin_grant_ai', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ p_uid: uid, p_days: 30 }),
+          });
+          toast('已为该用户赠送/顺延 30 天蓝色大肥鱼大模型权益', 'green');
+          await loadAllData();
+        } catch (err) {
+          grantBtn.disabled = false;
+          toast(`操作失败：${err.message}`, 'red');
+        }
+        return;
+      }
       const btn = e.target.closest('[data-toggle-official]');
       if (!btn) return;
       const uid = btn.dataset.toggleOfficial;
@@ -1049,6 +1185,129 @@
       } catch (err) {
         btn.disabled = false;
         toast(`操作失败：${err.message}`, 'red');
+      }
+    });
+
+    // 订单与 AI 控制面板事件
+    $('#orderFilterTabs')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-ofilter]');
+      if (!btn) return;
+      state.orderFilter = btn.dataset.ofilter;
+      $$('#orderFilterTabs .lg-tab').forEach((b) => b.classList.toggle('active', b === btn));
+      window.LiquidGlass && window.LiquidGlass.syncTabGroup($('#orderFilterTabs'));
+      renderAiPayPanel();
+    });
+    $('#adminOrderList')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-order-decide]');
+      if (!btn) return;
+      const ok = btn.dataset.orderDecide === 'ok';
+      const oid = Number(btn.dataset.oid);
+      let reason = '';
+      if (!ok) {
+        reason = window.prompt('请输入驳回原因（将展示给用户）：', '未查到对应金额收款，请核对账单后重新提交') || '';
+        if (!reason.trim()) return;
+      }
+      btn.disabled = true;
+      try {
+        await api('/rest/v1/rpc/campus_admin_pay_decide', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_order_id: oid, p_ok: ok, p_reason: reason }),
+        });
+        toast(ok ? '已确认到账并自动发放蓝色大肥鱼订阅权益' : '已驳回该订单', ok ? 'green' : 'orange');
+        await loadAllData();
+      } catch (err) {
+        btn.disabled = false;
+        toast(`操作失败：${err.message}`, 'red');
+      }
+    });
+    $('#uploadQrCodeBtn')?.addEventListener('click', async () => {
+      const channel = $('#qrChannelSelect').value;
+      const amount = Number($('#qrAmountInput').value);
+      const file = $('#qrFileInput').files && $('#qrFileInput').files[0];
+      if (!amount || amount <= 0) return toast('请填写正确的固定金额', 'orange');
+      if (!file) return toast('请先选择收款码图片', 'orange');
+      try {
+        const compressed = await Mod.compressImageFile(file, 560, 0.85);
+        await api('/rest/v1/campus_pay_codes?on_conflict=channel,amount', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({ channel, amount, image: compressed.dataUrl, active: true }),
+        });
+        $('#qrFileInput').value = '';
+        toast(`已上传 ${channel === 'wechat' ? '微信' : '支付宝'} ¥${amount} 收款码`, 'green');
+        await loadAllData();
+      } catch (err) {
+        toast(`上传失败：${err.message}`, 'red');
+      }
+    });
+    $('#adminQrList')?.addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-del-qr]');
+      if (!btn) return;
+      try {
+        await api(`/rest/v1/campus_pay_codes?id=eq.${encodeURIComponent(btn.dataset.delQr)}`, { method: 'DELETE' });
+        toast('收款码已删除', 'orange');
+        await loadAllData();
+      } catch (err) {
+        toast(err.message, 'red');
+      }
+    });
+    $('#aiEnabledSwitch')?.addEventListener('click', () => {
+      state.aiConfig.enabled = !state.aiConfig.enabled;
+      $('#aiEnabledSwitch').classList.toggle('on', state.aiConfig.enabled);
+    });
+    $('#saveAiConfigBtn')?.addEventListener('click', async () => {
+      const nextCfg = {
+        ...state.aiConfig,
+        enabled: Boolean(state.aiConfig.enabled),
+        freeDailyLimit: Math.max(0, Number($('#aiFreeLimitInput').value) || 0),
+        subDailyLimit: Math.max(1, Number($('#aiSubLimitInput').value) || 60),
+      };
+      try {
+        await api('/rest/v1/campus_settings?on_conflict=key', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({ key: 'ai_config', value: nextCfg, updated_at: new Date().toISOString() }),
+        });
+        for (const p of state.payPlans) {
+          const prEl = document.querySelector(`[data-plan-price="${p.id}"]`);
+          const dyEl = document.querySelector(`[data-plan-days="${p.id}"]`);
+          if (prEl && dyEl) {
+            await api(`/rest/v1/campus_pay_plans?id=eq.${encodeURIComponent(p.id)}`, {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                price_cny: Number(prEl.value) || p.price_cny,
+                days: Math.max(1, Number(dyEl.value) || p.days),
+                updated_at: new Date().toISOString(),
+              }),
+            });
+          }
+        }
+        toast('AI 配置与套餐价格已保存生效', 'green');
+        await loadAllData();
+      } catch (err) {
+        toast(`保存失败：${err.message}`, 'red');
+      }
+    });
+    $('#payNotifySwitch')?.addEventListener('click', () => {
+      state.payNotify.enabled = !state.payNotify.enabled;
+      $('#payNotifySwitch').classList.toggle('on', state.payNotify.enabled);
+    });
+    $('#savePayNotifyBtn')?.addEventListener('click', async () => {
+      const url = ($('#payNotifyUrlInput').value || '').trim();
+      try {
+        const res = await api('/rest/v1/rpc/campus_admin_save_notify', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_url: url, p_enabled: Boolean(state.payNotify.enabled) }),
+        });
+        if (res) state.payNotify = res;
+        $('#payNotifyUrlInput').value = '';
+        renderAiPayPanel();
+        toast('手机订单推送配置已保存', 'green');
+      } catch (err) {
+        toast(`保存失败：${err.message}`, 'red');
       }
     });
 
