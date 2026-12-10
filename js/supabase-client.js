@@ -9,20 +9,30 @@
   const SESSION_KEY = 'campus_wall_auth_session_v2';
   const PROFILE_CACHE_KEY = 'campus_wall_profile_cache_v2';
 
-  let forceProxyFallback = false;
+  let useFallbackRoute = false;
+  const CF_PROXY_FALLBACK = 'https://campus-wall-mobile.pages.dev/api/sb';
 
   function getConfig() {
     const cfg = global.CAMPUS_BACKEND_CONFIG || {};
     const directUrl = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
     const anonKey = (cfg.supabaseAnonKey || '').trim();
     const host = (global.location && global.location.hostname) || '';
-    const hasEdgeProxy = Boolean(
-      cfg.edgeProxy !== false && /\.(pages\.dev|edgeone\.(app|site|cool|dev))$/i.test(host)
-    );
-    const proxyUrl = hasEdgeProxy ? `${global.location.origin}/api/sb` : '';
-    // 默认优先直连东京 Supabase（实测 ~207ms，比绕道 CF 免费美西节点快 2 倍+），若直连受阻自动无感切换 /api/sb 反代
-    const url = forceProxyFallback && proxyUrl ? proxyUrl : directUrl;
-    return { url, directUrl, proxyUrl, anonKey, useEdgeProxy: Boolean(forceProxyFallback && proxyUrl), enabled: Boolean(directUrl && anonKey) };
+    const isCfPages = Boolean(cfg.edgeProxy !== false && /\.pages\.dev$/i.test(host));
+    // 实测最优路由：
+    // - 在 Cloudflare Pages 上：同源 /api/sb 实测 197ms 且免 CORS 预检（主），直连东京 243ms（备）
+    // - 在 EdgeOne / GitHub Pages / Android APK 上：直连东京 243ms（主），CF 边缘反代 197ms（备）
+    const primaryUrl = isCfPages ? `${global.location.origin}/api/sb` : directUrl;
+    const fallbackUrl = isCfPages ? directUrl : CF_PROXY_FALLBACK;
+    const url = useFallbackRoute && fallbackUrl ? fallbackUrl : primaryUrl;
+    return {
+      url,
+      primaryUrl,
+      fallbackUrl,
+      directUrl,
+      anonKey,
+      useEdgeProxy: url !== directUrl,
+      enabled: Boolean(directUrl && anonKey),
+    };
   }
 
   function getSession() {
@@ -137,11 +147,11 @@
     };
     let res;
     try {
-      res = await fetchWithTimeout(`${cfg.url}${endpoint}`, init, cfg.proxyUrl && !forceProxyFallback ? 4500 : 12000);
+      res = await fetchWithTimeout(`${cfg.url}${endpoint}`, init, cfg.fallbackUrl && !useFallbackRoute ? 4000 : 12000);
     } catch (netErr) {
-      if (cfg.proxyUrl && !forceProxyFallback) {
-        forceProxyFallback = true;
-        res = await fetchWithTimeout(`${cfg.proxyUrl}${endpoint}`, init, 12000);
+      if (cfg.fallbackUrl && !useFallbackRoute) {
+        useFallbackRoute = true;
+        res = await fetchWithTimeout(`${cfg.fallbackUrl}${endpoint}`, init, 12000);
       } else {
         throw netErr;
       }

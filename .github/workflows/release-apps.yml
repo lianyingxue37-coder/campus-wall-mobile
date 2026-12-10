@@ -131,10 +131,11 @@ jobs:
 
             > 主打服务 **巩义市子华初级中学 × 巩义市三彩实验学校**，同时欢迎周边同学加入交流。
 
-            ### 🌐 在线网页版 & 苹果 iPhone 推荐安装方式（PWA）
-            - **高速主力站（Cloudflare Pages + 东京后端）**：https://campus-wall-mobile.pages.dev/
-            - **备用镜像站（GitHub Pages）**：https://lianyingxue37-coder.github.io/campus-wall-mobile/
-            - **iPhone 推荐安装**：使用 Safari 打开上方链接 → 点击底部「分享」→ 选择 **「添加到主屏幕」**，即可获得无「未验证」警告、完整适配底部安全区（`safe-area-inset-bottom`）与离线缓存的原生全屏体验。
+            ### 🌐 在线网页版 & 苹果 iPhone 推荐安装方式（PWA · 零实名三线互通）
+            - **腾讯云 EdgeOne 国际版（亚太稳速 / 游戏最快）**：https://campus-wall-mobile.edgeone.dev/
+            - **Cloudflare Pages 边缘站（低延迟直达）**：https://campus-wall-mobile.pages.dev/
+            - **GitHub Pages 备用镜像**：https://lianyingxue37-coder.github.io/campus-wall-mobile/
+            - **iPhone 推荐安装**：使用 Safari 打开上方任一链接 → 点击底部「分享」→ 选择 **「添加到主屏幕」**，即可获得无「未验证」警告、完整适配底部安全区（`safe-area-inset-bottom`）与离线缓存的原生全屏体验。
 
             ### 🤖 安卓安装包（Android）
             - 下载 **`${{ steps.sign.outputs.apk_name }}`**（签名模式：`${{ steps.sign.outputs.mode }}`）。

@@ -246,6 +246,7 @@
 
     if (tabName === 'feed') renderFeed();
     if (tabName === 'hub') renderHub();
+    if (tabName === 'games') prefetchDuanlianOnce();
     if (tabName === 'messages') renderMessages();
     if (tabName === 'profile') renderProfile();
 
@@ -860,8 +861,24 @@
       ${
         showInstallGroup
           ? `
-        <div class="settings-group-title">官网与多端安装</div>
+        <div class="settings-group-title">高速线路与多端安装</div>
         <div class="settings-group">
+          ${(() => {
+            const h = location.hostname || '';
+            const isEdgeOne = /edgeone\.(dev|app|site|cool)$/i.test(h);
+            const isCf = /\.pages\.dev$/i.test(h);
+            const curLabel = isEdgeOne ? '腾讯云 EdgeOne 国际版' : isCf ? 'Cloudflare Pages 边缘线路' : 'GitHub Pages 镜像站';
+            const altHref = isEdgeOne ? 'https://campus-wall-mobile.pages.dev/app' : 'https://campus-wall-mobile.edgeone.dev/app.html';
+            const altName = isEdgeOne ? 'Cloudflare 边缘线路' : '腾讯云 EdgeOne 线路';
+            return `
+              <a class="setting-row" style="text-decoration:none" href="${altHref}">
+                <div>
+                  <div class="setting-label">当前线路：${curLabel}</div>
+                  <div class="setting-sub">数据实时互通 · 如感延迟可一键切至${altName}</div>
+                </div>
+                <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">切换 ›</span>
+              </a>`;
+          })()}
           <div class="setting-row" style="cursor: pointer" id="iosPwaGuideRow">
             <div>
               <div class="setting-label">iPhone 添加到主屏幕（推荐）</div>
@@ -1799,9 +1816,9 @@
     openSheet('editProfileSheet');
   }
 
-  async function syncAnnouncement() {
-    if (IN_SHOWCASE || !Cloud || !Cloud.fetchAnnouncement) return;
-    const ann = await Cloud.fetchAnnouncement();
+  const ANN_CACHE_KEY = 'campus_wall_ann_cache_v1';
+
+  function renderAnnouncementBar(ann) {
     const pulseEl = $('#pulseStrip');
     if (!pulseEl) return;
     if (ann && ann.enabled && ann.text) {
@@ -1815,6 +1832,23 @@
       pulseEl.innerHTML = '';
       pulseEl.style.display = 'none';
     }
+  }
+
+  function hydrateCachedAnnouncement() {
+    if (IN_SHOWCASE) return;
+    try {
+      const cached = JSON.parse(localStorage.getItem(ANN_CACHE_KEY) || 'null');
+      if (cached) renderAnnouncementBar(cached);
+    } catch {}
+  }
+
+  async function syncAnnouncement() {
+    if (IN_SHOWCASE || !Cloud || !Cloud.fetchAnnouncement) return;
+    const ann = await Cloud.fetchAnnouncement();
+    try {
+      localStorage.setItem(ANN_CACHE_KEY, JSON.stringify(ann || { enabled: false }));
+    } catch {}
+    renderAnnouncementBar(ann);
   }
 
   async function syncFromCloud(silent = false) {
@@ -1838,7 +1872,29 @@
 
   // ─── 《断链 · 1V1 格斗》直跳强制横屏与连贯返回桥 ───────────
   const GAME_DUANLIAN_URL = 'https://duanliangame.github.io/';
-  const GAME_BRIDGE_ORIGIN = 'https://campus-wall-mobile.pages.dev';
+  // 实测腾讯云 EdgeOne 国际版拉取 1.43MB 游戏单文件比 CF 快 1 倍+，全平台优先走 EdgeOne 极速桥
+  const GAME_BRIDGE_ORIGIN = 'https://campus-wall-mobile.edgeone.dev';
+  let gamePrefetched = false;
+
+  function buildDuanlianBridgeUrl() {
+    const returnUrl = `${location.origin}${location.pathname}#tab=games&from=game`;
+    const bridgeOrigin = /\.edgeone\.(dev|app|site|cool)$/i.test(location.hostname)
+      ? location.origin
+      : GAME_BRIDGE_ORIGIN;
+    return `${bridgeOrigin}/api/game/duanlian?return=${encodeURIComponent(returnUrl)}`;
+  }
+
+  function prefetchDuanlianOnce() {
+    if (gamePrefetched || IN_SHOWCASE) return;
+    gamePrefetched = true;
+    try {
+      const link = document.createElement('link');
+      link.rel = 'prefetch';
+      link.as = 'document';
+      link.href = buildDuanlianBridgeUrl();
+      document.head.appendChild(link);
+    } catch {}
+  }
 
   function unlockAppOrientation() {
     try {
@@ -1849,11 +1905,7 @@
   }
 
   function launchDuanlianGame() {
-    const returnUrl = `${location.origin}${location.pathname}#tab=games&from=game`;
-    const bridgeOrigin = /\.(pages\.dev|edgeone\.(app|site|cool|dev))$/i.test(location.hostname)
-      ? location.origin
-      : GAME_BRIDGE_ORIGIN;
-    const targetUrl = `${bridgeOrigin}/api/game/duanlian?return=${encodeURIComponent(returnUrl)}`;
+    const targetUrl = buildDuanlianBridgeUrl();
 
     if (IN_SHOWCASE) {
       window.open(targetUrl, '_blank', 'noopener');
@@ -2683,6 +2735,7 @@
 
     applyPreferences();
     renderPulseAndCategories();
+    hydrateCachedAnnouncement();
     renderFeed();
     updateUnreadBadge();
     bindEvents();
