@@ -861,24 +861,8 @@
       ${
         showInstallGroup
           ? `
-        <div class="settings-group-title">高速线路与多端安装</div>
+        <div class="settings-group-title">官网与多端安装</div>
         <div class="settings-group">
-          ${(() => {
-            const h = location.hostname || '';
-            const isEdgeOne = /edgeone\.(dev|app|site|cool)$/i.test(h);
-            const isCf = /\.pages\.dev$/i.test(h);
-            const curLabel = isEdgeOne ? '腾讯云 EdgeOne 国际版' : isCf ? 'Cloudflare Pages 边缘线路' : 'GitHub Pages 镜像站';
-            const altHref = isEdgeOne ? 'https://campus-wall-mobile.pages.dev/app' : 'https://campus-wall-mobile.edgeone.dev/app.html';
-            const altName = isEdgeOne ? 'Cloudflare 边缘线路' : '腾讯云 EdgeOne 线路';
-            return `
-              <a class="setting-row" style="text-decoration:none" href="${altHref}">
-                <div>
-                  <div class="setting-label">当前线路：${curLabel}</div>
-                  <div class="setting-sub">数据实时互通 · 如感延迟可一键切至${altName}</div>
-                </div>
-                <span style="font-size: 13px; color: var(--hig-blue); font-weight: 600">切换 ›</span>
-              </a>`;
-          })()}
           <div class="setting-row" style="cursor: pointer" id="iosPwaGuideRow">
             <div>
               <div class="setting-label">iPhone 添加到主屏幕（推荐）</div>
