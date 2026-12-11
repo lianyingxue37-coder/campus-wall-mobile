@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.11.1';
+  const APP_VERSION = '2.12.0';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
@@ -3663,6 +3663,14 @@
     return st;
   }
 
+  function formatAiTextHtml(raw) {
+    let html = esc(String(raw || ''));
+    // 安全轻量排版：行内代码、加粗、清晰换行（100% 纯文字聚焦，绝无 XSS 风险）
+    html = html.replace(/`([^`\n]{1,80})`/g, '<code>$1</code>');
+    html = html.replace(/\*\*([^*\n]{1,120})\*\*/g, '<strong>$1</strong>');
+    return html;
+  }
+
   function renderAiStatusStrip() {
     const strip = $('#aiStatusStrip');
     if (!strip) return;
@@ -3670,22 +3678,31 @@
     const me = getActiveUser();
     if (!me && !IN_SHOWCASE) {
       strip.innerHTML = `
-        <span>大模型驱动 · 非普通聊天机器人（登录后开启对话）</span>
+        <div class="ai-quota-meta">
+          <span class="ai-quota-label">DeepSeek 大模型驱动 · 登录后即可纯文字畅聊</span>
+        </div>
         <button type="button" class="ai-mode-pill active" id="openLoginBtn">去登录</button>
       `;
       return;
     }
     const isSub = Boolean(st && st.is_sub);
+    const lim = Math.max(1, Number((st && st.limit_tokens) || (isSub ? 1000000 : 100000)));
+    const rem = Math.max(0, Math.min(lim, Number(st && st.remaining_tokens != null ? st.remaining_tokens : lim)));
+    const pct = Math.max(2, Math.round((rem / lim) * 100));
+    const isLow = pct <= 18;
     const leftText = st
       ? isSub
         ? st.is_official
-          ? `官方特权 · 今日剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}`
-          : `已订阅 · 今日剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}`
-        : `免费额度 · 本周剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}`
+          ? `官方特权 · 今日剩 ${formatTok(rem)} / ${formatTok(lim)}`
+          : `已订阅 · 今日剩 ${formatTok(rem)} / ${formatTok(lim)}`
+        : `免费额度 · 本周剩 ${formatTok(rem)} / ${formatTok(lim)}`
       : 'DeepSeek 大模型 · 每周免费 10万 tok';
     strip.innerHTML = `
-      <span class="tabular-nums">${esc(leftText)}</span>
-      <div style="display:flex;align-items:center;gap:5px">
+      <div class="ai-quota-meta">
+        <span class="ai-quota-label tabular-nums">${esc(leftText)}</span>
+        <div class="ai-quota-bar-track"><div class="ai-quota-bar-fill ${isLow ? 'low' : ''}" style="width:${pct}%"></div></div>
+      </div>
+      <div class="ai-mode-seg" role="group" aria-label="对话模式">
         <button type="button" class="ai-mode-pill ${!ui.ai.deepThink ? 'active' : ''}" data-ai-mode="chat">随聊</button>
         <button type="button" class="ai-mode-pill ${ui.ai.deepThink ? 'active' : ''}" data-ai-mode="deep" title="订阅用户可开启深度思考">${isSub ? '深度思考' : '深度🔒'}</button>
       </div>
@@ -3699,7 +3716,9 @@
     if (!msgs.length) {
       body.innerHTML = `
         <div class="ai-welcome-box">
-          <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
+          <div class="ai-hero-halo">
+            <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
+          </div>
           <div class="ai-welcome-title">你好呀，我是蓝色大肥鱼</div>
           <div class="ai-welcome-badge">DeepSeek 大模型驱动 · 非普通聊天机器人</div>
           <div class="ai-welcome-desc">
@@ -3707,9 +3726,21 @@
             不管是子华还是三彩的日常小烦恼、树洞心事、想写一段不尴尬的表白纸条，还是初中数理化卡壳了，随时拍拍我～
           </div>
           <div class="ai-starters">
-            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="帮我写一条发在校园墙表白墙上、温柔又不尴尬的短文案">💘 帮我写一条温柔又不尴尬的表白墙短文案</button>
-            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="最近学习有点累，感觉压力好大，你能像朋友一样陪我聊聊吗？">🌙 最近学习有点累，像朋友一样陪我聊聊</button>
-            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="初三物理电学压轴题老是理不清串联并联变化，能用通俗易懂的文字给我讲个万能思路吗？">📚 讲讲初中物理电学电路分析的通俗思路</button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="帮我写一条发在校园墙表白墙上、温柔又不尴尬的短文案">
+              <span class="ai-starter-icon">💘</span>
+              <span class="ai-starter-text">帮我写一条温柔又不尴尬的表白墙短文案</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="最近学习有点累，感觉压力好大，你能像朋友一样陪我聊聊吗？">
+              <span class="ai-starter-icon">🌙</span>
+              <span class="ai-starter-text">最近学习有点累，像朋友一样陪我聊聊</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="初三物理电学压轴题老是理不清串联并联变化，能用通俗易懂的文字给我讲个万能思路吗？">
+              <span class="ai-starter-icon">📚</span>
+              <span class="ai-starter-text">讲讲初中物理电学电路分析的通俗思路</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
           </div>
         </div>
       `;
@@ -3721,13 +3752,30 @@
         if (m.role === 'user') {
           return `
             <div class="ai-msg-row user">
-              <div class="ai-msg-bubble">${esc(m.content)}</div>
+              <div class="ai-msg-col">
+                <div class="ai-msg-bubble">${esc(m.content)}</div>
+              </div>
             </div>`;
         }
+        const isLast = idx === msgs.length - 1;
+        const isStreamingThis = isLast && ui.ai.sending;
+        const innerHtml = m.content
+          ? `${formatAiTextHtml(m.content)}${isStreamingThis ? '<span class="ai-stream-caret"></span>' : ''}`
+          : `<span class="ai-typing-wave"><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><span>${ui.ai.deepThink ? '蓝色大肥鱼深度推理中…' : '蓝色大肥鱼思考中…'}</span></span>`;
+        const actionsHtml =
+          m.content && !isStreamingThis
+            ? `<div class="ai-msg-actions">
+                 <button type="button" class="ai-msg-act-btn lg-tactile" data-ai-copy="${idx}">📋 复制</button>
+                 ${isLast ? `<button type="button" class="ai-msg-act-btn lg-tactile" data-ai-regen="${idx}">↻ 重新生成</button>` : ''}
+               </div>`
+            : '';
         return `
           <div class="ai-msg-row assistant">
             <img class="ai-msg-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
-            <div class="ai-msg-bubble" data-ai-bubble-idx="${idx}">${esc(m.content || '蓝色大肥鱼正在组织语言…')}</div>
+            <div class="ai-msg-col">
+              <div class="ai-msg-bubble" data-ai-bubble-idx="${idx}">${innerHtml}</div>
+              ${actionsHtml}
+            </div>
           </div>`;
       })
       .join('');
@@ -3787,7 +3835,7 @@
           ui.ai.messages[replyIdx].content = fullText;
           const bubble = document.querySelector(`[data-ai-bubble-idx="${replyIdx}"]`);
           if (bubble) {
-            bubble.textContent = fullText;
+            bubble.innerHTML = `${formatAiTextHtml(fullText)}<span class="ai-stream-caret"></span>`;
             const body = $('#aiChatBody');
             if (body) body.scrollTop = body.scrollHeight;
           }
@@ -3795,8 +3843,9 @@
       });
       if (!finalReply) {
         ui.ai.messages[replyIdx].content = '刚才脑子打了个盹，你再发一次试试看呀～';
-        renderAiChatBody();
       }
+      ui.ai.sending = false;
+      renderAiChatBody();
       saveAiHistory();
       refreshAiStatus();
     } catch (err) {
@@ -4051,7 +4100,7 @@
       : `<div class="setting-row"><div class="setting-sub">暂无订阅订单记录</div></div>`;
 
     body.innerHTML = `
-      <div class="ai-welcome-box" style="padding:16px;margin-bottom:14px">
+      <div class="ai-welcome-box ai-sub-hero" style="padding:18px;margin-bottom:14px">
         <div style="display:flex;align-items:center;gap:12px;text-align:left">
           <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" style="width:52px;height:52px;margin:0;flex-shrink:0" />
           <div style="min-width:0">
@@ -6169,6 +6218,30 @@
 
       if (e.target.closest('#openAiFishTopBtn') || e.target.closest('#openAiFishMsgCard')) {
         openAiChatSheet();
+        return;
+      }
+      const aiCopyBtn = e.target.closest('[data-ai-copy]');
+      if (aiCopyBtn) {
+        const idx = Number(aiCopyBtn.dataset.aiCopy);
+        const msg = ui.ai.messages && ui.ai.messages[idx];
+        if (msg && msg.content) {
+          try { navigator.clipboard.writeText(msg.content); } catch {}
+          fx('like');
+          notifyToast('已复制蓝色大肥鱼的回复', 'green');
+        }
+        return;
+      }
+      const aiRegenBtn = e.target.closest('[data-ai-regen]');
+      if (aiRegenBtn && !ui.ai.sending) {
+        const msgs = ui.ai.messages || [];
+        const lastUserIdx = msgs.map((m) => m.role).lastIndexOf('user');
+        if (lastUserIdx >= 0) {
+          const prompt = msgs[lastUserIdx].content;
+          ui.ai.messages.splice(lastUserIdx);
+          saveAiHistory();
+          fx('refresh');
+          sendAiPrompt(prompt);
+        }
         return;
       }
       const starterBtn = e.target.closest('[data-ai-starter]');

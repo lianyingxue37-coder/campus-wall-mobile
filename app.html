@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.11.1" />
-  <link rel="stylesheet" href="styles/app.css?v=2.11.1" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.0" />
+  <link rel="stylesheet" href="styles/app.css?v=2.12.0" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -467,42 +467,51 @@
     </aside>
 
     <!-- ========== 二级页 12：「蓝色大肥鱼」DeepSeek 大模型纯文字对话 ========== -->
-    <aside class="ios-sheet l2-page" id="aiChatSheet" aria-label="蓝色大肥鱼大模型聊天">
-      <div class="sheet-header">
+    <aside class="ios-sheet l2-page ai-aurora-sheet" id="aiChatSheet" aria-label="蓝色大肥鱼大模型聊天">
+      <div class="sheet-header ai-glass-header">
         <div class="sheet-title-bar">
           <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
-          <span class="sheet-title" style="display:inline-flex;align-items:center;gap:6px">
-            <img src="icons/blue-fat-fish.png?v=2.7.1" alt="" width="22" height="22" style="border-radius:50%;object-fit:cover" />
-            <span>蓝色大肥鱼</span>
-            <span class="ai-llm-tag">大模型</span>
+          <span class="sheet-title ai-head-brand">
+            <span class="ai-head-avatar-wrap">
+              <img src="icons/blue-fat-fish.png?v=2.7.1" alt="" width="26" height="26" />
+              <i class="ai-head-online-dot" aria-hidden="true"></i>
+            </span>
+            <span class="ai-head-name-col">
+              <span style="display:inline-flex;align-items:center;gap:5px">
+                <span>蓝色大肥鱼</span>
+                <span class="ai-llm-tag">DeepSeek</span>
+              </span>
+            </span>
           </span>
-          <div style="display:flex;align-items:center;gap:2px">
-            <button type="button" class="sheet-text-btn cancel" id="aiClearChatBtn" style="font-size:13px">清空</button>
-            <button type="button" class="sheet-text-btn" id="openAiSubBtn" style="font-size:13px">订阅</button>
+          <div style="display:flex;align-items:center;gap:4px">
+            <button type="button" class="ai-head-icon-btn lg-tactile" id="aiClearChatBtn" title="清空当前会话" aria-label="清空当前会话">清空</button>
+            <button type="button" class="ai-head-sub-btn lg-tactile" id="openAiSubBtn">订阅</button>
           </div>
         </div>
       </div>
       <div class="ai-status-strip" id="aiStatusStrip"></div>
       <div class="ai-session-bar" id="aiSessionBar"></div>
-      <div class="sheet-body" id="aiChatBody"></div>
-      <form class="sheet-composer" id="aiChatForm">
-        <input type="text" id="aiChatInput" placeholder="跟蓝色大肥鱼随便聊聊（纯文字大模型对话）..." autocomplete="off" maxlength="800" />
-        <button type="submit" class="send-circle-btn lg-tactile" id="aiSendBtn" aria-label="发送给蓝色大肥鱼">
-          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
-        </button>
+      <div class="sheet-body ai-chat-canvas" id="aiChatBody"></div>
+      <form class="sheet-composer ai-floating-composer" id="aiChatForm">
+        <div class="ai-composer-shell">
+          <input type="text" id="aiChatInput" placeholder="跟蓝色大肥鱼聊聊心事、文案或课业..." autocomplete="off" maxlength="800" />
+          <button type="submit" class="send-circle-btn ai-send-orb lg-tactile" id="aiSendBtn" aria-label="发送给蓝色大肥鱼">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+          </button>
+        </div>
       </form>
     </aside>
 
     <!-- ========== 二级页 13：蓝色大肥鱼 · 大模型扫码订阅与我的订单 ========== -->
-    <aside class="ios-sheet l2-page" id="aiSubSheet" aria-label="订阅蓝色大肥鱼">
-      <div class="sheet-header">
+    <aside class="ios-sheet l2-page ai-aurora-sheet" id="aiSubSheet" aria-label="订阅蓝色大肥鱼">
+      <div class="sheet-header ai-glass-header">
         <div class="sheet-title-bar">
           <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
           <span class="sheet-title">订阅蓝色大肥鱼</span>
           <button type="button" class="sheet-text-btn" id="refreshAiSubBtn" style="font-size:13px">刷新</button>
         </div>
       </div>
-      <div class="sheet-body" id="aiSubBody"></div>
+      <div class="sheet-body ai-sub-canvas" id="aiSubBody"></div>
     </aside>
 
     <!-- 沉浸式小游戏独立窗口（懒加载，关闭自动释放内存） -->
@@ -568,12 +577,12 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.11.1"></script>
-  <script src="js/config.js?v=2.11.1"></script>
-  <script src="js/feedback.js?v=2.11.1"></script>
-  <script src="js/moderation.js?v=2.11.1"></script>
-  <script src="js/supabase-client.js?v=2.11.1"></script>
-  <script src="js/data.js?v=2.11.1"></script>
-  <script src="js/app.js?v=2.11.1"></script>
+  <script src="glass/liquid-glass.js?v=2.12.0"></script>
+  <script src="js/config.js?v=2.12.0"></script>
+  <script src="js/feedback.js?v=2.12.0"></script>
+  <script src="js/moderation.js?v=2.12.0"></script>
+  <script src="js/supabase-client.js?v=2.12.0"></script>
+  <script src="js/data.js?v=2.12.0"></script>
+  <script src="js/app.js?v=2.12.0"></script>
 </body>
 </html>

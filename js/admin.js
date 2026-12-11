@@ -36,10 +36,10 @@
     callbackLogs: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.11.1',
+      latestVersion: '2.12.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 修复中国大陆无梯子网络下部分接口因 EdgeOne 国际免费域地域限制报 401 的问题，全面切换东京直连 + Cloudflare 直达\n2. 新增实时新消息悬浮弹窗 + 提示音震动 + 安卓原生后台通知栏\n3. 支持无固定金额收款码随机立减与 3~5 秒自动识别秒到账',
+      notes: '1. 全面重塑「蓝色大肥鱼」DeepSeek 对话与订阅界面质感：海洋微光氛围、呼吸光晕头像、额度进度条、流式光标与一键复制/重生成、液态玻璃悬浮胶囊输入框\n2. 彻底修复中国大陆无梯子网络 401 问题，全面切至东京直连 + Cloudflare 直达\n3. 内置新消息悬浮弹窗 + 提示音震动 + 安卓原生后台通知栏',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],

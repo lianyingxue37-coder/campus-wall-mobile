@@ -1,6 +1,6 @@
 {
   "name": "campus-wall-mobile",
-  "version": "2.11.1",
+  "version": "2.12.0",
   "description": "纸飞机校园墙（子华 × 三彩联校社区）— Apple HIG × Liquid Glass 移动端多功能校园墙（Web PWA / Android APK / iOS IPA）",
   "private": true,
   "scripts": {
