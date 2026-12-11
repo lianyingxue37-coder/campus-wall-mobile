@@ -174,6 +174,15 @@ function tryOpenPendingDeepLink() {
 
 // ─── 帖子业务动作处理 ──────────────────────────────────────
 const postActionsInFlight = new Set();
+function animatePostLike(postId, fallbackButton) {
+  const id = CSS.escape ? CSS.escape(postId) : postId;
+  const button = document.querySelector(`[data-action="like"][data-id="${id}"]`) || fallbackButton;
+  if (!button?.isConnected) return;
+  spawnHeartSparks(button, '#FF2D55');
+  button.classList.add('like-pop');
+  setTimeout(() => button.classList.remove('like-pop'), 440);
+}
+
 async function handleAction(action, postId, targetEl) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
@@ -191,15 +200,61 @@ async function handleAction(action, postId, targetEl) {
     }[action];
     postActionsInFlight.add(postId);
     const uid = getActiveUser()?.id;
+    const choice = targetEl?.dataset.opt || '';
     try {
-      await Cloud.setPostAction(postId, action, enabled, targetEl?.dataset.opt || '');
+      const state = await Cloud.setPostAction(postId, action, enabled, choice);
       if (uid !== getActiveUser()?.id) return;
+      let chatCreated = false;
       if (action === 'carpool' && enabled && post.authorId && !post.isAnonymous) {
         openOrCreateChat(post.author, post.college, post.avatarBg, post.avatarText,
           `拼车 · ${post.meta.from} → ${post.meta.to}`, '', false, post.authorId);
+        chatCreated = true;
       }
-      fx(action === 'like' && enabled ? 'like' : 'tap');
-      await syncFromCloud();
+      if (state) {
+        ++feedRequest;
+        const current = appState.posts.find((item) => item.id === postId);
+        if (current) {
+          if (state.meta) Object.assign(current.meta, state.meta);
+          if (action === 'like') {
+            current.likes = state.likes;
+            current.liked = state.liked;
+          }
+          save();
+          refreshCurrentTab();
+        }
+      } else {
+        await syncFromCloud(true);
+      }
+      if (uid !== getActiveUser()?.id) return;
+      fx(enabled && (action === 'like' || action === 'hug') ? 'like' : 'tap');
+      switch (action) {
+        case 'like':
+          if (enabled) {
+            animatePostLike(postId, targetEl);
+            notifyToast('已赞 · 为同学助力', 'pink');
+          }
+          break;
+        case 'hug':
+          if (enabled) notifyToast('已向树洞送出隔空抱抱', 'purple');
+          break;
+        case 'vote': {
+          const voted = state?.meta?.votedOptionId || choice;
+          const option = post.meta.options.find((item) => item.id === voted);
+          const message = voted !== choice ? '你已经参与过该投票啦' : `投票成功：${option?.label.slice(0, 12) || ''}`;
+          notifyToast(message, 'blue');
+          break;
+        }
+        case 'carpool':
+          notifyToast(enabled ? (chatCreated ? '已上车！已在「消息」建立联系会话' : '已加入该拼车行程')
+            : '已退出该拼车行程', enabled ? 'green' : 'orange');
+          break;
+        case 'toggle-sold':
+          notifyToast(enabled ? '已标记为「已出」' : '已重新上架该闲置', 'green');
+          break;
+        case 'toggle-resolved':
+          notifyToast(enabled ? '已标记为「已找回」' : '已重新开启招领状态', 'green');
+          break;
+      }
     } catch (error) {
       notifyToast(error.message, 'orange');
     } finally {
@@ -213,20 +268,15 @@ async function handleAction(action, postId, targetEl) {
     post.likes = Math.max(0, post.likes + (post.liked ? 1 : -1));
     if (post.liked) {
       fx('like');
-      spawnHeartSparks(targetEl, '#FF2D55');
     } else {
       fx('tap');
     }
     save();
     refreshCurrentTab();
     if (post.liked) {
-      const freshBtn = document.querySelector(`[data-action="like"][data-id="${CSS.escape ? CSS.escape(post.id) : post.id}"]`);
-      if (freshBtn) {
-        freshBtn.classList.add('like-pop');
-        setTimeout(() => freshBtn.classList.remove('like-pop'), 440);
-      }
+      animatePostLike(postId, targetEl);
+      notifyToast('已赞 · 为同学助力', 'pink');
     }
-    if (post.liked) notifyToast('已赞 · 为同学助力', 'pink');
     return;
   }
 

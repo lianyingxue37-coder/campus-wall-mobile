@@ -280,6 +280,7 @@ function handleAccountClick(e) {
     task
       .then(() => {
         closeAllSheets();
+        restoreMessageOutbox();
         syncHeaderAvatar();
         refreshCurrentTab();
         syncFromCloud(true);

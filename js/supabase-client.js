@@ -11,7 +11,10 @@
 
   const EDGEONE_PROXY = 'https://campus-wall-mobile.edgeone.dev/api/sb';
   const CF_PROXY_FALLBACK = 'https://campus-wall-mobile.pages.dev/api/sb';
+  const PRIVATE_MEDIA_TTL_SECONDS = 3600;
+  const PRIVATE_MEDIA_RENEW_MS = 120000;
   let activeRouteIdx = 0;
+  let privateMediaScope;
 
   function buildRoutes(cfg) {
     const directUrl = (cfg.supabaseUrl || '').trim().replace(/\/+$/, '');
@@ -71,6 +74,7 @@
   }
 
   function setSession(session) {
+    if (session?.user?.id !== getSession()?.user?.id) privateMediaScope = null;
     if (!session || !session.access_token) {
       localStorage.removeItem(SESSION_KEY);
       localStorage.removeItem(PROFILE_CACHE_KEY);
@@ -257,7 +261,9 @@
     }
     if (!res.ok) {
       const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
-      throw new Error(friendlyAuthError(msg));
+      const error = new Error(friendlyAuthError(msg));
+      error.status = res.status;
+      throw error;
     }
     return data;
   }
@@ -544,20 +550,53 @@
       .filter((url) => typeof url === 'string' && url.startsWith('private:'))
       .map((url) => url.slice(8)))];
     if (!paths.length) return rows;
-    const signed = await requestJson('/storage/v1/object/sign/campus-private-media', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ paths, expiresIn: 120 }),
-      retrySafe: true,
-    }).catch(() => []);
     const base = `${getConfig().directUrl}/storage/v1`;
-    const urls = new Map((Array.isArray(signed) ? signed : [])
-      .filter((row) => row.signedURL && row.signedURL.startsWith('/object/sign/campus-private-media/'))
-      .map((row) => [`private:${row.path}`, base + row.signedURL]));
+    const uid = getSession()?.user?.id;
+    if (privateMediaScope?.uid !== uid || privateMediaScope?.base !== base) {
+      privateMediaScope = { uid, base, entries: new Map(), pending: new Map() };
+    }
+    const scope = privateMediaScope;
+    const now = Date.now();
+    for (const [path, entry] of scope.entries) {
+      if (entry.expiresAt <= now) scope.entries.delete(path);
+    }
+    const needsSigning = paths.filter((path) =>
+      !scope.pending.has(path) && (scope.entries.get(path)?.expiresAt || 0) - now <= PRIVATE_MEDIA_RENEW_MS);
+    if (needsSigning.length) {
+      const batch = requestJson('/storage/v1/object/sign/campus-private-media', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: needsSigning, expiresIn: PRIVATE_MEDIA_TTL_SECONDS }),
+        retrySafe: true,
+      }).then((signed) => {
+        if (scope !== privateMediaScope || !Array.isArray(signed)) return;
+        for (const row of signed) {
+          if (typeof row.signedURL === 'string' && row.signedURL.startsWith('/object/sign/campus-private-media/')) {
+            scope.entries.set(row.path, { url: base + row.signedURL, expiresAt: now + PRIVATE_MEDIA_TTL_SECONDS * 1000 });
+          } else if (/not found|permission|unauthorized|forbidden|denied/i.test(row.error || '')) {
+            scope.entries.delete(row.path);
+          }
+        }
+      }).catch((error) => {
+        if (error.status === 401 || error.status === 403) {
+          needsSigning.forEach((path) => scope.entries.delete(path));
+        }
+      }).finally(() => {
+        needsSigning.forEach((path) => scope.pending.delete(path));
+      });
+      needsSigning.forEach((path) => scope.pending.set(path, batch));
+    }
+    await Promise.all(new Set(paths.map((path) => scope.pending.get(path))));
+    const validScope = scope === privateMediaScope && uid === getSession()?.user?.id;
+    const resolvedAt = Date.now();
     return rows.map((row) => ({
       ...row,
       media_urls: (row.media_urls || []).filter((url) => typeof url === 'string')
-        .map((url) => url.startsWith('private:') ? urls.get(url) : url).filter(Boolean),
+        .map((url) => {
+          if (!url.startsWith('private:')) return url;
+          const entry = validScope && scope.entries.get(url.slice(8));
+          return entry && entry.expiresAt > resolvedAt ? entry.url : null;
+        }).filter(Boolean),
     }));
   }
 
@@ -796,13 +835,17 @@
         Authorization: `Bearer ${sess.access_token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ messages, deepThink: Boolean(deepThink), requestId }),
       signal,
     };
 
+    let lineRequestId = requestId;
     for (let i = 0; i < endpoints.length; i++) {
+      if (i > 0) lineRequestId = mutationId();
       try {
-        const r = await fetch(endpoints[i], reqInit);
+        const r = await fetch(endpoints[i], {
+          ...reqInit,
+          body: JSON.stringify({ messages, deepThink: Boolean(deepThink), requestId: lineRequestId }),
+        });
         const rct = (r.headers.get('content-type') || '').toLowerCase();
         const isEdgeGeoBlock = (r.status === 401 || r.status === 403) && rct.includes('text/html');
         // 503 NO_API_KEY / 502 / 504 / 边缘地区限制 HTML 401 时自动切另一条边缘线路
@@ -823,7 +866,7 @@
     if (res.status === 401 && !retriedAuth) {
       const refreshed = await refreshSession();
       if (refreshed && refreshed.access_token) {
-        return streamAiChat({ messages, deepThink, onDelta, onMeta, signal, requestId, retriedAuth: true });
+        return streamAiChat({ messages, deepThink, onDelta, onMeta, signal, requestId: lineRequestId, retriedAuth: true });
       }
     }
 

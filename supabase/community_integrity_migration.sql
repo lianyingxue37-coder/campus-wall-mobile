@@ -336,12 +336,13 @@ end;
 $$;
 
 create or replace function public.campus_post_action(p_post uuid, p_action text, p_enabled boolean, p_choice text default '')
-returns void language plpgsql security definer set search_path = ''
+returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare
   v_uid uuid := auth.uid();
   v_post public.campus_posts;
   v_changed boolean;
+  v_state_key text;
 begin
   if v_uid is null or p_enabled is null then raise exception '请先登录'; end if;
   select * into v_post from public.campus_posts where id = p_post for update;
@@ -354,10 +355,10 @@ begin
       or (p_action = 'toggle-resolved' and v_post.type <> 'lost') then
       raise exception '仅发布者可更新该状态';
     end if;
-    update public.campus_posts set meta = jsonb_set(meta,
-      array[case when p_action = 'toggle-sold' then 'sold' else 'resolved' end], to_jsonb(p_enabled))
+    v_state_key := case when p_action = 'toggle-sold' then 'sold' else 'resolved' end;
+    update public.campus_posts set meta = jsonb_set(meta, array[v_state_key], to_jsonb(p_enabled))
       where id = p_post;
-    return;
+    return jsonb_build_object('meta', jsonb_build_object(v_state_key, p_enabled));
   end if;
 
   case p_action
@@ -384,21 +385,37 @@ begin
     delete from public.campus_post_actions where post_id = p_post and uid = v_uid and action = p_action;
   end if;
   v_changed := found;
-  if not v_changed then return; end if;
+  if v_changed then
+    case p_action
+      when 'like' then
+        update public.campus_posts set likes_count = greatest(0, likes_count + case when p_enabled then 1 else -1 end)
+          where id = p_post returning * into v_post;
+      when 'hug' then
+        update public.campus_posts set meta = jsonb_set(meta, '{hugs}',
+          to_jsonb(greatest(0, coalesce((meta->>'hugs')::int, 0) + case when p_enabled then 1 else -1 end)))
+          where id = p_post returning * into v_post;
+      when 'carpool' then
+        update public.campus_posts set meta = jsonb_set(meta, '{takenSeats}',
+          to_jsonb(greatest(1, (meta->>'takenSeats')::int + case when p_enabled then 1 else -1 end)))
+          where id = p_post returning * into v_post;
+      when 'vote' then
+        update public.campus_posts set meta = jsonb_set(meta, '{options}', (
+          select jsonb_agg(case when o->>'id' = p_choice then o || jsonb_build_object('votes', coalesce((o->>'votes')::int,0) + 1)
+            else o end order by i) from jsonb_array_elements(meta->'options') with ordinality as opts(o,i)
+        )) where id = p_post returning * into v_post;
+    end case;
+  end if;
   case p_action
     when 'like' then
-      update public.campus_posts set likes_count = greatest(0, likes_count + case when p_enabled then 1 else -1 end) where id = p_post;
+      return jsonb_build_object('likes', v_post.likes_count, 'liked', p_enabled);
     when 'hug' then
-      update public.campus_posts set meta = jsonb_set(meta, '{hugs}',
-        to_jsonb(greatest(0, coalesce((meta->>'hugs')::int, 0) + case when p_enabled then 1 else -1 end))) where id = p_post;
+      return jsonb_build_object('meta', jsonb_build_object('hugs', v_post.meta->'hugs', 'hugged', p_enabled));
     when 'carpool' then
-      update public.campus_posts set meta = jsonb_set(meta, '{takenSeats}',
-        to_jsonb(greatest(1, (meta->>'takenSeats')::int + case when p_enabled then 1 else -1 end))) where id = p_post;
+      return jsonb_build_object('meta', jsonb_build_object('takenSeats', v_post.meta->'takenSeats', 'joined', p_enabled));
     when 'vote' then
-      update public.campus_posts set meta = jsonb_set(meta, '{options}', (
-        select jsonb_agg(case when o->>'id' = p_choice then o || jsonb_build_object('votes', coalesce((o->>'votes')::int,0) + 1)
-          else o end order by i) from jsonb_array_elements(meta->'options') with ordinality as opts(o,i)
-      )) where id = p_post;
+      return jsonb_build_object('meta', jsonb_build_object('options', v_post.meta->'options', 'votedOptionId', (
+        select choice from public.campus_post_actions where post_id = p_post and uid = v_uid and action = 'vote'
+      )));
   end case;
 end;
 $$;

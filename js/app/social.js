@@ -14,7 +14,7 @@ function formatClockHHMM(ts) {
 function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBadge, starterMsg, openNow = true, peerUserId = '') {
   let chat =
     (peerUserId && appState.chats.find((c) => c.peerId === peerUserId)) ||
-    appState.chats.find((c) => c.peerName === peerName);
+    appState.chats.find((c) => (!peerUserId || !c.peerId) && c.peerName === peerName);
   if (!chat) {
     chat = {
       id: peerUserId ? `u_${peerUserId}` : `chat_${Date.now()}`,
@@ -47,6 +47,19 @@ function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBa
   save();
   if (openNow) openChatSheet(chat.id);
   return chat;
+}
+
+function restoreMessageOutbox() {
+  const uid = getActiveUser()?.id;
+  if (IN_SHOWCASE || !uid) return;
+  for (const entry of D.loadMessageOutbox(uid)) {
+    const peer = resolveUserProfile(entry.peerId);
+    const chat = openOrCreateChat(peer.nickname || '校园同学', peer.college, peer.avatar_bg,
+      (peer.nickname || '同').slice(0, 1), '', '', false, entry.peerId);
+    if (!chat.messages.some((message) => message.id === entry.id)) {
+      chat.messages.push({ id: entry.id, text: entry.text, time: entry.time, from: 'me', msgType: 'text', delivery: 'failed' });
+    }
+  }
 }
 
 function openChatWithUser(uid, contextBadge = '好友私聊') {
@@ -171,6 +184,7 @@ async function deliverChatMessage(chat, message) {
   const uid = getActiveUser()?.id;
   if (!uid || message.delivery === 'pending') return;
   message.delivery = 'pending';
+  D.rememberPendingMessage(uid, chat.peerId, message);
   if (ui.activeChatId === chat.id) renderChatMessages(chat);
   try {
     await Cloud.sendMessage({
@@ -178,8 +192,10 @@ async function deliverChatMessage(chat, message) {
       contextBadge: chat.contextBadge || '好友私聊', postId: message.postId,
     });
     delete message.delivery;
+    D.acknowledgeSentMessages(uid, new Set([message.id]));
   } catch (error) {
     message.delivery = 'failed';
+    D.rememberPendingMessage(uid, chat.peerId, message);
     if (getActiveUser()?.id === uid) notifyToast(`消息发送失败：${error.message}`, 'orange');
   }
   if (getActiveUser()?.id !== uid) return;

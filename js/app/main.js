@@ -44,6 +44,7 @@ function init() {
   });
 
   applyPreferences();
+  restoreMessageOutbox();
   syncOfflineBanner();
   renderPulseAndCategories();
   hydrateCachedAnnouncement();

@@ -97,8 +97,8 @@ export async function onRequest(context) {
     return jsonResp(request, 400, { error: '对话编号无效' });
   }
   const encoder = new TextEncoder();
-  const inputBudget = encoder.encode(SYSTEM_PROMPT).length
-    + cleanMessages.reduce((total, message) => total + encoder.encode(message.content).length + 24, 64);
+  const inputChars = cleanMessages.reduce((total, message) => total + message.content.length, SYSTEM_PROMPT.length);
+  const inputBudget = Math.ceil(inputChars * 1.2) + 24 * cleanMessages.length + 64;
   const reservedTokens = inputBudget + (body.deepThink ? 1800 : 1000);
 
   async function settle(tokens) {
@@ -117,6 +117,15 @@ export async function onRequest(context) {
       }
     }
     return null;
+  }
+
+  let settlement;
+  function finish(tokens) {
+    if (!settlement) {
+      settlement = settle(tokens);
+      if (typeof context.waitUntil === 'function') context.waitUntil(settlement);
+    }
+    return settlement;
   }
 
   let quota;
@@ -185,53 +194,91 @@ export async function onRequest(context) {
         accept: 'text/event-stream',
       },
       body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(120000),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(120000)]),
     });
   } catch {
+    await finish(0);
     return jsonResp(request, 502, { error: '连接 DeepSeek 大模型网络波动，请稍后重试' });
   }
 
   if (!dsRes.ok || !dsRes.body) {
-    if (!dsRes.ok) {
-      const refund = settle(0);
-      if (typeof context.waitUntil === 'function') context.waitUntil(refund);
-      else await refund;
-    }
+    dsRes.body?.cancel().catch(() => {});
+    await finish(0);
     return jsonResp(request, 502, {
       error: '蓝色大肥鱼思考卡壳了，请稍后再试',
     });
   }
 
   const decoder = new TextDecoder('utf-8');
+  const reader = dsRes.body.getReader();
   let sseBuf = '';
   let exactTokens = 0;
+  let outputChars = 0;
+  let cancelled = false;
+  let onAbort;
 
-  const transform = new TransformStream({
-    transform(chunk, controller) {
-      controller.enqueue(chunk);
-      sseBuf += decoder.decode(chunk, { stream: true });
-      const lines = sseBuf.split('\n');
-      sseBuf = lines.pop() || '';
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const dataStr = line.slice(5).trim();
-        if (!dataStr || dataStr === '[DONE]') continue;
-        try {
-          const obj = JSON.parse(dataStr);
-          if (obj && obj.usage && Number(obj.usage.total_tokens) > 0) {
-            exactTokens = Number(obj.usage.total_tokens);
-          }
-        } catch {}
+  function readEvent(rawLine) {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) return;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    try {
+      const event = JSON.parse(data);
+      const tokens = event?.usage?.total_tokens;
+      if (Number.isInteger(tokens) && tokens > 0) exactTokens = tokens;
+      for (const { delta } of event?.choices || []) {
+        if (typeof delta?.content === 'string') outputChars += delta.content.length;
+        if (typeof delta?.reasoning_content === 'string') outputChars += delta.reasoning_content.length;
+      }
+    } catch {}
+  }
+
+  function finishStream() {
+    request.signal.removeEventListener('abort', onAbort);
+    if (settlement) return settlement;
+    readEvent(sseBuf + decoder.decode());
+    const estimatedTokens = outputChars ? Math.min(reservedTokens, inputBudget + Math.ceil(outputChars * 1.2)) : 0;
+    return finish(exactTokens || estimatedTokens);
+  }
+
+  function cancelStream(reason) {
+    cancelled = true;
+    const billing = finishStream();
+    reader.cancel(reason).catch(() => {});
+    return billing;
+  }
+
+  const stream = new ReadableStream({
+    start(controller) {
+      onAbort = () => {
+        controller.error(request.signal.reason);
+        void cancelStream(request.signal.reason);
+      };
+      request.signal.addEventListener('abort', onAbort, { once: true });
+      if (request.signal.aborted) onAbort();
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (cancelled) return;
+        if (done) {
+          const result = await finishStream();
+          if (cancelled) return;
+          if (result) controller.enqueue(encoder.encode(`\ndata: ${JSON.stringify({ zhifeiji_quota: result })}\n\n`));
+          controller.close();
+          return;
+        }
+        const lines = (sseBuf + decoder.decode(value, { stream: true })).split('\n');
+        sseBuf = lines.pop() || '';
+        for (const line of lines) readEvent(line);
+        controller.enqueue(value);
+      } catch (error) {
+        if (cancelled) return;
+        await finishStream();
+        if (!cancelled) controller.error(error);
       }
     },
-    async flush(controller) {
-      if (!exactTokens) return;
-      const settlement = settle(exactTokens);
-      if (typeof context.waitUntil === 'function') context.waitUntil(settlement);
-      const result = await settlement;
-      if (result) controller.enqueue(encoder.encode(`\ndata: ${JSON.stringify({ zhifeiji_quota: result })}\n\n`));
-    },
+    cancel: cancelStream,
   });
 
   const outHeaders = new Headers({
@@ -244,5 +291,5 @@ export async function onRequest(context) {
     ...corsHeaders(request),
   });
 
-  return new Response(dsRes.body.pipeThrough(transform), { status: 200, headers: outHeaders });
+  return new Response(stream, { status: 200, headers: outHeaders });
 }

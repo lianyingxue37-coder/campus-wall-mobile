@@ -8,6 +8,7 @@
   'use strict';
 
   const STORAGE_KEY = 'campus_wall_lg_v2';
+  const OUTBOX_KEY_PREFIX = 'campus_wall_message_outbox_v1_';
 
   // 内置精美矢量校园插画/实景卡片（Data URI SVG，高清自适应）
   function makeSvgCard(theme, title, subtitle, badge) {
@@ -533,6 +534,47 @@
     }
   }
 
+  function loadMessageOutbox(uid) {
+    if (!uid) return [];
+    try {
+      const entries = JSON.parse(localStorage.getItem(OUTBOX_KEY_PREFIX + uid) || '[]');
+      return Array.isArray(entries) ? entries.filter((entry) =>
+        typeof entry?.id === 'string' && typeof entry.peerId === 'string' && typeof entry.text === 'string'
+        && ['pending', 'failed'].includes(entry.delivery)) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveMessageOutbox(uid, entries) {
+    try {
+      if (entries.length) localStorage.setItem(OUTBOX_KEY_PREFIX + uid, JSON.stringify(entries));
+      else localStorage.removeItem(OUTBOX_KEY_PREFIX + uid);
+    } catch {
+      // The live chat still keeps the message available for retry.
+    }
+  }
+
+  function rememberPendingMessage(uid, peerId, message) {
+    if (!uid || !peerId || message.from !== 'me' || message.msgType !== 'text') return;
+    const entries = loadMessageOutbox(uid);
+    const entry = {
+      id: message.id, peerId, text: message.text, time: message.time, delivery: message.delivery,
+    };
+    const index = entries.findIndex((item) => item.id === message.id);
+    if (index >= 0) entries[index] = entry;
+    else if (entry.delivery === 'pending') entries.push(entry);
+    else return;
+    saveMessageOutbox(uid, entries);
+  }
+
+  function acknowledgeSentMessages(uid, ids) {
+    if (!uid || !ids.size) return;
+    const entries = loadMessageOutbox(uid);
+    const remaining = entries.filter((entry) => !ids.has(entry.id));
+    if (remaining.length !== entries.length) saveMessageOutbox(uid, remaining);
+  }
+
   function resetState(options = {}) {
     if (options.showcase) return createShowcaseDemoData();
     const fresh = createEmptyAppData();
@@ -561,6 +603,9 @@
     publicFeedCache,
     loadState,
     saveState,
+    loadMessageOutbox,
+    rememberPendingMessage,
+    acknowledgeSentMessages,
     resetState,
     formatRelativeTime,
   };

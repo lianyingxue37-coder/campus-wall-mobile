@@ -83,6 +83,7 @@ async function syncSocialData() {
     }
     if (!Array.isArray(cloudMsgs)) return;
     social.messages = cloudMsgs;
+    D.acknowledgeSentMessages(me.id, new Set(cloudMsgs.filter((message) => message.sender_id === me.id).map((message) => message.id)));
 
     const byPeer = new Map();
     cloudMsgs.forEach((m) => {
