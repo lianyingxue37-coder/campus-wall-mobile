@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.8.0';
+  const APP_VERSION = '2.9.0';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
@@ -105,16 +105,34 @@
       label: '官方',
       fullTitle: '樱雪の恋花 · 官方认证',
       desc: '雪花 × 樱花 × 恋心官方专属认证徽章，权益解锁后可装饰在昵称右侧',
-      // 雪花六芒冰晶 × 五瓣樱花 × 中心恋心（X 认证核心小徽章尺寸优化）
+      // 雪花六芒冰晶 × 五瓣樱花 × 中心绯红恋心（X 认证核心小徽章尺寸优化）
       svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="pfSnowIce" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="100%" stop-color="#0284C7"/></linearGradient><linearGradient id="pfSakuraPink" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FF5C97"/><stop offset="55%" stop-color="#FF85B3"/><stop offset="100%" stop-color="#FFB8D4"/></linearGradient></defs><g stroke="url(#pfSnowIce)" stroke-width="1.55" stroke-linecap="round" fill="none"><path d="M12 1.4v21.2M2.8 6.7l18.4 10.6M21.2 6.7L2.8 17.3"/><path d="M10.2 3.4L12 5l1.8-1.6M10.2 20.6L12 19l1.8 1.6M4.7 5.7l.4 2.3-2.2.8M19.3 18.3l-.4-2.3 2.2-.8M19.3 5.7l-.4 2.3 2.2.8M4.7 18.3l.4-2.3-2.2-.8" stroke-width="1.2"/></g><g fill="url(#pfSakuraPink)" stroke="#FFFFFF" stroke-width="0.45"><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(72 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(144 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(216 12 12)"/><path d="M12 12c-1.4-2.4-2.8-5.1-1.6-6.9.5-.7 1.1-.4 1.6.4.5-.8 1.1-1.1 1.6-.4 1.2 1.8-.2 4.5-1.6 6.9z" transform="rotate(288 12 12)"/></g><circle cx="12" cy="12" r="4.3" fill="#FF3B7F" stroke="#FFFFFF" stroke-width="0.9"/><path fill="#FFFFFF" d="M12 14.75l-.34-.31C10.1 13.02 9.1 12.1 9.1 11.02c0-.89.7-1.58 1.58-1.58.5 0 .98.24 1.32.61.34-.37.82-.61 1.32-.61.88 0 1.58.69 1.58 1.58 0 1.08-1 2-2.56 3.42l-.34.31z"/></svg>`,
+    },
+    ai_plus: {
+      id: 'ai_plus',
+      label: '订阅蓝标',
+      fullTitle: '蓝色大肥鱼 · 订阅蓝标',
+      desc: '开通蓝色大肥鱼大模型订阅即可解锁的 X 风格标志性蓝标认证，展示在昵称右侧',
+      // X 风格 8 瓣电光蓝认证徽章（订阅用户专属标志性称号）
+      svg: `<svg viewBox="0 0 22 22" aria-hidden="true"><defs><linearGradient id="pfSubBlue" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="48%" stop-color="#1D9BF0"/><stop offset="100%" stop-color="#0066FF"/></linearGradient></defs><path fill="url(#pfSubBlue)" d="M20.396 11c-.018-.646-.215-1.275-.57-1.816-.354-.54-.852-.972-1.438-1.246.223-.607.27-1.264.14-1.897-.131-.634-.437-1.218-.882-1.687-.47-.445-1.053-.75-1.687-.882-.633-.13-1.29-.083-1.897.14-.273-.587-.704-1.086-1.245-1.44S11.647 1.62 11 1.604c-.646.017-1.273.213-1.813.568s-.969.854-1.24 1.44c-.608-.223-1.267-.272-1.902-.14-.635.13-1.22.436-1.69.882-.445.47-.749 1.055-.878 1.688-.13.633-.08 1.29.144 1.896-.587.274-1.087.705-1.443 1.245-.356.54-.555 1.17-.574 1.817.02.647.218 1.276.574 1.817.356.54.856.972 1.443 1.245-.224.606-.274 1.263-.144 1.896.13.634.433 1.218.877 1.688.47.443 1.054.747 1.687.878.633.132 1.29.084 1.897-.136.274.586.705 1.084 1.246 1.439.54.354 1.17.551 1.816.569.647-.016 1.276-.213 1.817-.567s.972-.854 1.245-1.44c.604.239 1.266.296 1.903.164.636-.132 1.22-.447 1.68-.907.46-.46.776-1.044.908-1.681s.075-1.299-.165-1.903c.586-.274 1.084-.705 1.439-1.246.354-.54.551-1.17.569-1.816z"/><path fill="#FFFFFF" d="M9.662 14.85l-3.429-3.428 1.293-1.302 2.072 2.072 4.4-4.794 1.347 1.246z"/></svg>`,
     },
   };
 
-  function renderTitleBadge(equippedTitle, size = 'sm') {
+  function isAiSubProfileActive(p) {
+    if (!p) return true;
+    if (Array.isArray(p.entitlements) && p.entitlements.includes('official')) return true;
+    const exp = p.ai_expires_at || p.aiExpiresAt;
+    if (!exp) return false;
+    return new Date(exp).getTime() > Date.now();
+  }
+
+  function renderTitleBadge(equippedTitle, size = 'sm', profile = null) {
     const id = String(equippedTitle || '').trim();
     const item = id && ENTITLEMENT_CATALOG[id];
     if (!item) return '';
-    return `<span class="title-badge-icon ${size === 'lg' ? 'lg' : ''}" data-badge-info="${esc(item.id)}" title="${esc(item.fullTitle)}" role="img" aria-label="${esc(item.fullTitle)}">${item.svg}</span>`;
+    if (id === 'ai_plus' && profile && !isAiSubProfileActive(profile)) return '';
+    const extraCls = id === 'ai_plus' ? 'blue-seal' : '';
+    return `<span class="title-badge-icon ${size === 'lg' ? 'lg' : ''} ${extraCls}" data-badge-info="${esc(item.id)}" title="${esc(item.fullTitle)}" role="img" aria-label="${esc(item.fullTitle)}">${item.svg}</span>`;
   }
 
   function renderAvatarInner(avatarUrl, fallbackText) {
@@ -236,6 +254,8 @@
     activeChatId: null,
     searchQuery: '',
     ai: {
+      sessions: [],
+      activeSessionId: '',
       messages: [],
       sending: false,
       deepThink: false,
@@ -391,7 +411,10 @@
     const avatarUrl = p.avatar_url || '';
     const entitlements = Array.isArray(p.entitlements) ? p.entitlements : [];
     const isOfficial = entitlements.includes('official');
-    const equippedTitle = p.equipped_title && entitlements.includes(p.equipped_title) ? p.equipped_title : '';
+    const aiExpiresAt = p.ai_expires_at || null;
+    const hasActiveSub = isOfficial || Boolean(aiExpiresAt && new Date(aiExpiresAt).getTime() > Date.now());
+    const rawEquipped = p.equipped_title && entitlements.includes(p.equipped_title) ? p.equipped_title : '';
+    const equippedTitle = rawEquipped === 'ai_plus' && !hasActiveSub ? '' : rawEquipped;
     const anonAlias = p.anon_alias || appState.user.anonAlias || D.pickAnonAlias();
     return {
       id: sess.user.id,
@@ -404,6 +427,8 @@
       avatarText: name.slice(0, 1).toUpperCase(),
       entitlements,
       isOfficial,
+      aiExpiresAt,
+      hasActiveSub,
       equippedTitle,
       bio: p.bio || '',
       anonAlias,
@@ -809,6 +834,72 @@
       });
     }
 
+    // 4B. 蓝色大肥鱼订阅生效 & 专属 X 风格蓝标称号发放通知（以及订单驳回提醒）
+    if (me) {
+      const myOrders = ui.ai.orders || [];
+      myOrders
+        .filter((o) => o.status === 'paid' || o.status === 'rejected')
+        .slice(0, 5)
+        .forEach((o) => {
+          const isPaid = o.status === 'paid';
+          const nid = `payord_${o.id}_${o.status}`;
+          const expTxt = me.aiExpiresAt ? new Date(me.aiExpiresAt).toLocaleDateString('zh-CN') : '';
+          items.push({
+            id: nid,
+            category: 'system',
+            kind: isPaid ? 'ai_sub_paid' : 'ai_sub_rejected',
+            badgeBg: isPaid ? '#1D9BF0' : 'var(--hig-red)',
+            badgeIcon: isPaid ? '✓' : '!',
+            actorId: '',
+            actorName: '蓝色大肥鱼 · 权益通知',
+            actorCollege: isPaid ? '订阅蓝标已解锁' : '订单审核通知',
+            actorBg: '#1D9BF0',
+            titleHtml: isPaid
+              ? `<strong>🎉 订阅已生效 · 专属蓝标称号已解锁！</strong>`
+              : `<strong>订单 ${esc(o.code)} 未通过核对</strong>`,
+            quote: isPaid
+              ? `你开通的「${o.plan_name || o.plan_id}」已到账${expTxt ? `（有效期至 ${expTxt}）` : ''}：每天享 100万 tok + 最多 3 个独立会话，专属 X 风格蓝标认证称号已发放并装配在你的昵称右侧！`
+              : `驳回原因：${o.reason || '未查到对应收款，请核对账单后重新提交'}`,
+            fullText: isPaid
+              ? `恭喜解锁蓝色大肥鱼订阅全部权益：\n1. 每天 100 万 tok DeepSeek 大模型纯文字额度（每日 0 点刷新）\n2. 可同时开设最多 3 个独立聊天会话\n3. 已为你发放并自动装配「蓝色大肥鱼 · 订阅蓝标」称号（紧贴昵称右侧全站展示，可在「头像与资料」中随时切换）\n4. 解锁「深度思考」大模型模式${expTxt ? `\n\n当前订阅有效期至：${expTxt}` : ''}`
+              : `订单号：${o.code}\n套餐：${o.plan_name || o.plan_id}（¥${o.amount}）\n原因：${o.reason || '未查到对应收款，请核对后重新提交'}`,
+            ctaHint: isPaid ? '查看权益详情 / 立即畅聊 ›' : '查看原因并重新下单 ›',
+            timeTs: new Date(o.decided_at || o.created_at).getTime() || Date.now(),
+            time: D.formatRelativeTime(new Date(o.decided_at || o.created_at).getTime()),
+            unread: !isNotifRead(nid),
+          });
+        });
+
+      // 后台直接手动赠送（无订单记录）也照样弹出专属蓝标到账通知！
+      if (
+        me.hasActiveSub &&
+        !me.isOfficial &&
+        me.entitlements.includes('ai_plus') &&
+        !myOrders.some((o) => o.status === 'paid')
+      ) {
+        const expTxt = me.aiExpiresAt ? new Date(me.aiExpiresAt).toLocaleDateString('zh-CN') : '';
+        const nid = `ai_grant_${expTxt || 'active'}`;
+        items.push({
+          id: nid,
+          category: 'system',
+          kind: 'ai_sub_paid',
+          badgeBg: '#1D9BF0',
+          badgeIcon: '✓',
+          actorId: '',
+          actorName: '蓝色大肥鱼 · 权益通知',
+          actorCollege: '订阅蓝标已解锁',
+          actorBg: '#1D9BF0',
+          titleHtml: `<strong>🎉 蓝色大肥鱼订阅权益已生效 · 专属蓝标已点亮！</strong>`,
+          quote: `已为你开通每天 100万 tok + 最多 3 个独立会话 + 专属 X 风格蓝标认证称号${expTxt ? `（有效期至 ${expTxt}）` : ''}！`,
+          fullText: `恭喜获得蓝色大肥鱼订阅全部权益：\n1. 每天 100 万 tok DeepSeek 大模型纯文字额度\n2. 最多开设 3 个独立会话\n3. 专属 X 风格蓝标称号已发放并装配在昵称右侧\n4. 解锁深度思考大模型模式${expTxt ? `\n\n有效期至：${expTxt}` : ''}`,
+          ctaHint: '查看权益详情 / 去聊天 ›',
+          timeTs: Date.now() - 30000,
+          time: '已生效',
+          unread: !isNotifRead(nid),
+        });
+      }
+    }
+
     // 5. 云端置顶帖 / 官方实时公告 / 新版本通知（所有用户包括游客都能点开查看详情！）
     const ann = ui.cachedAnnouncement;
     if (ann && ann.text) {
@@ -940,6 +1031,17 @@
           ${
             item.actorId
               ? `<button type="button" class="cta-chip muted lg-tactile" data-open-user="${esc(item.actorId)}">查看 TA 的主页</button>`
+              : ''
+          }
+          ${
+            item.kind === 'ai_sub_paid'
+              ? `<button type="button" class="cta-chip blue lg-tactile" id="notifGoAiChatBtn">🐟 去和蓝色大肥鱼聊天 ›</button>
+                 <button type="button" class="cta-chip muted lg-tactile" id="notifGoBadgeBtn">✨ 管理我的蓝标称号</button>`
+              : ''
+          }
+          ${
+            item.kind === 'ai_sub_rejected'
+              ? `<button type="button" class="cta-chip blue lg-tactile" id="notifGoAiSubBtn">前往订阅页重新提交 ›</button>`
               : ''
           }
           ${
@@ -1209,7 +1311,7 @@
     const onlineDot = peerProf && isUserOnline(peerProf.last_seen_at) ? '<span class="x-online-dot" title="在线"></span>' : '';
     const postAvatarUrl = !post.isAnonymous ? (peerProf && peerProf.avatar_url) || (post.meta && post.meta.avatarUrl) || '' : '';
     const postTitleBadge = !post.isAnonymous
-      ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''))
+      ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''), 'sm', peerProf)
       : '';
     const submetaText = post.isAnonymous ? '' : officialPost ? '纸飞机官方 · 全双校同步' : post.college || '';
 
@@ -1544,7 +1646,7 @@
         </div>
         <div class="friend-row-info" data-open-user="${esc(u.id)}">
           <div class="friend-row-name">
-            <span>${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title)}</span>
+            <span>${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'sm', u)}</span>
             ${schoolBadge}
           </div>
           <div class="friend-row-sub">${esc(extra.remark ? `验证：${extra.remark}` : u.bio || u.college || '子华×三彩同学')}${online ? ' · 🟢 在线' : ''}</div>
@@ -1684,7 +1786,7 @@
               </div>
               <div class="chat-row-body">
                 <div class="chat-row-top">
-                  <span class="chat-peer-name">${esc(c.peerName)}${renderTitleBadge(peerProf && peerProf.equipped_title)} ${renderSchoolBadge(c.peerCollege)}</span>
+                  <span class="chat-peer-name">${esc(c.peerName)}${renderTitleBadge(peerProf && peerProf.equipped_title, 'sm', peerProf)} ${renderSchoolBadge(c.peerCollege)}</span>
                   <span class="chat-time tabular-nums">${esc(last.time)}</span>
                 </div>
                 <div class="chat-context">${esc(c.contextBadge || '好友私聊')}</div>
@@ -1782,7 +1884,7 @@
           <div class="avatar profile-avatar" style="background: ${esc(me.avatarBg)};cursor:pointer" id="profileAvatarEditBtn" title="点击更换头像">${renderAvatarInner(me.avatarUrl, me.avatarText)}</div>
           <div style="flex:1;min-width:0;">
             <div class="profile-name-row">
-              <span class="profile-name">${esc(me.name)}${renderTitleBadge(me.equippedTitle, 'lg')}</span>
+              <span class="profile-name">${esc(me.name)}${renderTitleBadge(me.equippedTitle, 'lg', me)}</span>
               ${me.isOfficial ? '<span class="official-content-pill">官方特权</span>' : renderSchoolBadge(me.college)}
               <span class="verified-chip">✓ 已登录</span>
             </div>
@@ -2678,7 +2780,7 @@
             const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
             const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
             const cmtProf = !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
-            const cmtBadge = cmtProf ? renderTitleBadge(cmtProf.equipped_title) : '';
+            const cmtBadge = cmtProf ? renderTitleBadge(cmtProf.equipped_title, 'sm', cmtProf) : '';
             return `
           <div class="comment-item ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
             <div class="comment-head">
@@ -3029,7 +3131,7 @@
           <span class="verified-chip" style="background:${online ? 'var(--hig-green-soft)' : 'rgba(120,120,128,0.14)'};color:${online ? 'var(--hig-green)' : 'var(--hig-text-3)'}">${online ? '🟢 在线' : esc(formatPresenceText(u.last_seen_at))}</span>
         </div>
         <div class="profile-name-row">
-          <span class="profile-name">${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'lg')}</span>
+          <span class="profile-name">${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'lg', u)}</span>
           ${isOfficialProfile(u) ? '<span class="official-content-pill">官方</span>' : renderSchoolBadge(u.college)}
           ${relation === 'friend' ? '<span class="verified-chip">✓ 好友</span>' : ''}
         </div>
@@ -3433,39 +3535,111 @@
     sendChatText(text);
   }
 
-  // ─── 二级页 12 & 13：「蓝色大肥鱼」DeepSeek 大模型纯文字聊天 + 扫码订阅 ──
-  const AI_HISTORY_PREFIX = 'campus_blue_fish_chat_v1_';
+  // ─── 二级页 12 & 13：「蓝色大肥鱼」DeepSeek 大模型多会话纯文字聊天 + 扫码订阅 ──
+  const AI_SESSIONS_PREFIX = 'campus_blue_fish_sessions_v2_';
+  const AI_HISTORY_LEGACY_PREFIX = 'campus_blue_fish_chat_v1_';
   const DEFAULT_AI_PLANS = [
-    { id: 'ai_7d', name: '周卡 · 7天', days: 7, price_cny: 2, badge: '尝鲜推荐', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 7天享每天 100 万 tok 纯文字畅聊' },
-    { id: 'ai_15d', name: '半月卡 · 15天', days: 15, price_cny: 5, badge: '人气之选', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 15天享每天 100 万 tok 纯文字畅聊' },
-    { id: 'ai_30d', name: '月卡 · 30天', days: 30, price_cny: 9, badge: '超值划算', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 30天享每天 100 万 tok 纯文字畅聊' },
+    { id: 'ai_7d', name: '周卡 · 7天', days: 7, price_cny: 2, badge: '尝鲜推荐', description: 'DeepSeek 大模型（非普通机器人）· 7天享每天100万tok + 3个会话 + 专属蓝标称号' },
+    { id: 'ai_15d', name: '半月卡 · 15天', days: 15, price_cny: 5, badge: '人气之选', description: 'DeepSeek 大模型（非普通机器人）· 15天享每天100万tok + 3个会话 + 专属蓝标称号' },
+    { id: 'ai_30d', name: '月卡 · 30天', days: 30, price_cny: 9, badge: '超值划算', description: 'DeepSeek 大模型（非普通机器人）· 30天享每天100万tok + 3个会话 + 专属蓝标称号' },
   ];
 
-  function getAiHistoryKey() {
+  function getAiSessionsKey() {
     const me = getActiveUser();
-    return `${AI_HISTORY_PREFIX}${(me && me.id) || 'guest'}`;
+    return `${AI_SESSIONS_PREFIX}${(me && me.id) || 'guest'}`;
+  }
+
+  function getAiMaxSessions() {
+    const me = getActiveUser();
+    const isSub = Boolean((ui.ai.status && ui.ai.status.is_sub) || (me && me.hasActiveSub));
+    return isSub ? 3 : 1;
+  }
+
+  function syncActiveSessionMessages() {
+    const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId) || ui.ai.sessions[0];
+    if (cur) {
+      ui.ai.activeSessionId = cur.id;
+      ui.ai.messages = cur.messages;
+    } else {
+      ui.ai.messages = [];
+    }
   }
 
   function loadAiHistory() {
+    const key = getAiSessionsKey();
     try {
-      const arr = JSON.parse(localStorage.getItem(getAiHistoryKey()) || '[]');
-      ui.ai.messages = Array.isArray(arr) ? arr.slice(-24) : [];
+      let list = JSON.parse(localStorage.getItem(key) || 'null');
+      if (!Array.isArray(list) || !list.length) {
+        // 平滑迁移旧版单会话历史记录
+        const me = getActiveUser();
+        const legacy = JSON.parse(localStorage.getItem(`${AI_HISTORY_LEGACY_PREFIX}${(me && me.id) || 'guest'}`) || '[]');
+        const firstMsgs = Array.isArray(legacy) ? legacy.slice(-24) : [];
+        list = [{ id: `s_${Date.now()}`, title: firstMsgs[0] ? firstMsgs[0].content.slice(0, 8) : '会话 1', messages: firstMsgs }];
+      }
+      const maxS = getAiMaxSessions();
+      ui.ai.sessions = list.slice(0, Math.max(1, maxS === 3 ? 3 : list.length));
+      if (!ui.ai.sessions.some((s) => s.id === ui.ai.activeSessionId)) {
+        ui.ai.activeSessionId = ui.ai.sessions[0].id;
+      }
+      syncActiveSessionMessages();
     } catch {
-      ui.ai.messages = [];
+      ui.ai.sessions = [{ id: `s_${Date.now()}`, title: '会话 1', messages: [] }];
+      ui.ai.activeSessionId = ui.ai.sessions[0].id;
+      syncActiveSessionMessages();
     }
   }
 
   function saveAiHistory() {
     try {
-      localStorage.setItem(getAiHistoryKey(), JSON.stringify((ui.ai.messages || []).slice(-24)));
+      const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
+      if (cur) {
+        cur.messages = (ui.ai.messages || []).slice(-24);
+        const firstUser = cur.messages.find((m) => m.role === 'user');
+        if (firstUser && (!cur.title || /^会话\s*\d+$/.test(cur.title))) {
+          cur.title = firstUser.content.trim().slice(0, 8) + (firstUser.content.trim().length > 8 ? '…' : '');
+        }
+      }
+      localStorage.setItem(getAiSessionsKey(), JSON.stringify((ui.ai.sessions || []).slice(0, 3)));
     } catch {}
+  }
+
+  function renderAiSessionBar() {
+    const bar = $('#aiSessionBar');
+    if (!bar) return;
+    const maxS = getAiMaxSessions();
+    const sessions = (ui.ai.sessions || []).slice(0, maxS);
+    if (!sessions.length) return;
+    if (!sessions.some((s) => s.id === ui.ai.activeSessionId)) {
+      ui.ai.activeSessionId = sessions[0].id;
+      syncActiveSessionMessages();
+    }
+    const pills = sessions
+      .map((s, idx) => {
+        const active = s.id === ui.ai.activeSessionId;
+        const canClose = sessions.length > 1;
+        return `
+          <button type="button" class="ai-session-pill ${active ? 'active' : ''}" data-ai-switch-session="${esc(s.id)}">
+            <span>${esc(s.title || `会话 ${idx + 1}`)}</span>
+            ${canClose ? `<span class="ai-session-close" data-ai-del-session="${esc(s.id)}" title="关闭会话">✕</span>` : ''}
+          </button>`;
+      })
+      .join('');
+    const canAdd = sessions.length < maxS;
+    const addLabel = maxS === 1 ? '+ 新建会话 🔒' : canAdd ? `+ 新建 (${sessions.length}/3)` : `已满 3/3 会话`;
+    bar.innerHTML = `
+      ${pills}
+      <button type="button" class="ai-session-pill ai-session-add" id="aiNewSessionBtn" ${maxS > 1 && !canAdd ? 'disabled style="opacity:0.5"' : ''}>${addLabel}</button>
+    `;
   }
 
   async function refreshAiStatus() {
     if (IN_SHOWCASE || !Cloud || !Cloud.fetchAiStatus) return null;
     const st = await Cloud.fetchAiStatus();
     if (st) ui.ai.status = st;
-    if (ui.activeSheet === 'aiChatSheet') renderAiStatusStrip();
+    if (ui.activeSheet === 'aiChatSheet') {
+      renderAiStatusStrip();
+      renderAiSessionBar();
+    }
     if (ui.activeTab === 'messages' && ui.msgTab === 'chats') renderMessages();
     return st;
   }
@@ -3544,6 +3718,7 @@
   async function openAiChatSheet() {
     loadAiHistory();
     renderAiStatusStrip();
+    renderAiSessionBar();
     renderAiChatBody();
     openSheet('aiChatSheet');
     fx('tap');
@@ -3563,6 +3738,7 @@
     ui.ai.messages.push({ role: 'assistant', content: '' });
     const replyIdx = ui.ai.messages.length - 1;
     saveAiHistory();
+    renderAiSessionBar();
     renderAiChatBody();
     fx('send');
 
@@ -3778,6 +3954,12 @@
             <div style="font-size:12px;color:#0284c7;font-weight:700;margin-top:3px">※ 真实大语言模型驱动，非普通聊天机器人（仅纯净文字聊天）</div>
             <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:4px">${esc(statusLine)}</div>
           </div>
+        </div>
+        <div class="ai-perks-grid">
+          <div class="ai-perk-item"><span>⚡</span><span>每天 100 万 tok（免费每周 10 万）</span></div>
+          <div class="ai-perk-item"><span>💬</span><span>最多 3 个独立会话（免费单会话）</span></div>
+          <div class="ai-perk-item"><span class="title-badge-icon blue-seal" style="margin:0;width:16px;height:16px">${ENTITLEMENT_CATALOG.ai_plus.svg}</span><span>赠送 X 风格专属蓝标称号</span></div>
+          <div class="ai-perk-item"><span>🧠</span><span>解锁深度思考推理模式</span></div>
         </div>
       </div>
 
@@ -4133,10 +4315,12 @@
       }
 
       if (appState.preferences.showOnline !== false) Cloud.touchPresence();
-      const [friendships, cloudMsgs] = await Promise.all([
+      const [friendships, cloudMsgs, myPayOrders] = await Promise.all([
         Cloud.fetchFriendships().catch(() => []),
         Cloud.fetchMessages(260).catch(() => []),
+        Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => []) : Promise.resolve([]),
       ]);
+      if (Array.isArray(myPayOrders)) ui.ai.orders = myPayOrders;
       social.friendships = friendships;
       social.messages = cloudMsgs;
 
@@ -4883,11 +5067,18 @@
       sendAiPrompt(val);
     });
     $('#aiClearChatBtn')?.addEventListener('click', () => {
-      ui.ai.messages = [];
+      ui.ai.messages.length = 0;
+      const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
+      if (cur) {
+        const idx = ui.ai.sessions.indexOf(cur);
+        cur.title = `会话 ${idx + 1}`;
+        cur.messages = [];
+      }
       saveAiHistory();
+      renderAiSessionBar();
       renderAiChatBody();
       fx('switch');
-      notifyToast('已开启与蓝色大肥鱼的新对话', 'blue');
+      notifyToast('已清空当前会话', 'blue');
     });
     $('#openAiSubBtn')?.addEventListener('click', () => openAiSubSheet());
     $('#refreshAiSubBtn')?.addEventListener('click', () => {
@@ -5813,6 +6004,68 @@
       if (e.target.closest('#notifGoFeedBtn')) {
         closeAllSheets();
         switchTab('feed');
+        return;
+      }
+      if (e.target.closest('#notifGoAiChatBtn')) {
+        openAiChatSheet();
+        return;
+      }
+      if (e.target.closest('#notifGoBadgeBtn')) {
+        openEditProfileSheet();
+        return;
+      }
+      if (e.target.closest('#notifGoAiSubBtn')) {
+        openAiSubSheet();
+        return;
+      }
+      if (e.target.closest('#aiNewSessionBtn')) {
+        const maxS = getAiMaxSessions();
+        if (maxS <= 1) {
+          fx('warn');
+          notifyToast('免费版仅支持单会话，升级订阅可同时开设最多 3 个独立会话 + 蓝标称号！', 'blue');
+          openAiSubSheet();
+          return;
+        }
+        if ((ui.ai.sessions || []).length >= maxS) {
+          fx('warn');
+          notifyToast('最多可同时保留 3 个会话，可先关闭不用的会话再新建', 'orange');
+          return;
+        }
+        const nextIdx = (ui.ai.sessions || []).length + 1;
+        const fresh = { id: `s_${Date.now()}`, title: `会话 ${nextIdx}`, messages: [] };
+        ui.ai.sessions.push(fresh);
+        ui.ai.activeSessionId = fresh.id;
+        syncActiveSessionMessages();
+        saveAiHistory();
+        renderAiSessionBar();
+        renderAiChatBody();
+        fx('switch');
+        notifyToast(`已新建「${fresh.title}」`, 'green');
+        return;
+      }
+      const delSessEl = e.target.closest('[data-ai-del-session]');
+      if (delSessEl) {
+        e.stopPropagation();
+        const sid = delSessEl.dataset.aiDelSession;
+        if ((ui.ai.sessions || []).length <= 1) return;
+        ui.ai.sessions = ui.ai.sessions.filter((s) => s.id !== sid);
+        if (ui.ai.activeSessionId === sid) {
+          ui.ai.activeSessionId = ui.ai.sessions[0].id;
+        }
+        syncActiveSessionMessages();
+        saveAiHistory();
+        renderAiSessionBar();
+        renderAiChatBody();
+        fx('switch');
+        return;
+      }
+      const swSessBtn = e.target.closest('[data-ai-switch-session]');
+      if (swSessBtn) {
+        ui.ai.activeSessionId = swSessBtn.dataset.aiSwitchSession;
+        syncActiveSessionMessages();
+        renderAiSessionBar();
+        renderAiChatBody();
+        fx('tap');
         return;
       }
       const openNotifCard = e.target.closest('[data-open-notif]');

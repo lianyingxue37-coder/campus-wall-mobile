@@ -34,10 +34,10 @@
     payNotify: { enabled: false, has_url: false, masked: '' },
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.8.0',
+      latestVersion: '2.9.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 「蓝色大肥鱼」全面升级为精确 Token 额度制：免费版每周刷新 10万 tok，升级订阅每天刷新 100万 tok\n2. 网页版 HTML 导航升级网络优先，刷新 1 次即享最新版\n3. 全套微信/支付宝扫码订阅通道正式开放',
+      notes: '1. 蓝色大肥鱼新增多会话管理：免费单会话，订阅可同时开设最多 3 个独立会话\n2. 订阅用户自动发放并装配专属 X 风格蓝标认证称号，并发送站内到账通知提醒\n3. 免费每周 10万 tok / 订阅每天 100万 tok 精准计量',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],

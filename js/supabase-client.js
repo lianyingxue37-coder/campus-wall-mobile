@@ -319,7 +319,7 @@
 
   async function fetchProfiles(limit = 80) {
     const rows = await requestJson(
-      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,bio,last_seen_at,created_at&order=last_seen_at.desc.nullslast&limit=${limit}`
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,ai_expires_at,bio,last_seen_at,created_at&order=last_seen_at.desc.nullslast&limit=${limit}`
     );
     return Array.isArray(rows) ? rows : [];
   }
@@ -329,7 +329,7 @@
     if (!q) return fetchProfiles(limit);
     const enc = encodeURIComponent(`*${q}*`);
     const rows = await requestJson(
-      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,bio,last_seen_at&or=(nickname.ilike.${enc},college.ilike.${enc},bio.ilike.${enc})&order=last_seen_at.desc.nullslast&limit=${limit}`
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,ai_expires_at,bio,last_seen_at&or=(nickname.ilike.${enc},college.ilike.${enc},bio.ilike.${enc})&order=last_seen_at.desc.nullslast&limit=${limit}`
     );
     return Array.isArray(rows) ? rows : [];
   }
