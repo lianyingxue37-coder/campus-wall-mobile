@@ -1,0 +1,390 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 账号：登录注册、编辑资料、头像与称号
+ * 手机号 / 邮箱登录注册、退出登录、编辑资料（自定义头像、配色、签名）、换花名、称号装配。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── SHEET 5：校园个人账号登录 / 注册 ──────────────────────
+function openAuthSheet(mode = 'login') {
+  ui.authMode = mode;
+  renderAuthSheet();
+  openSheet('authSheet');
+}
+
+function renderAuthSheet() {
+  const isReg = ui.authMode === 'register';
+  const isPhone = ui.authChannel === 'phone';
+  $('#authSheetBody').innerHTML = `
+      <div class="school-auth-pill-wrap">
+        <div class="school-auth-pill">
+          <span class="school-emblem-pair">
+            <img src="icons/school-zihua.png" alt="子华" width="20" height="20" />
+            <span class="emblem-x">×</span>
+            <img src="icons/school-sancai.png" alt="三彩" width="20" height="20" />
+          </span>
+          <span>纸飞机 · 子华 × 三彩联校社区</span>
+        </div>
+      </div>
+      <div class="hub-segment-wrap" style="padding: 0 0 12px;">
+        <div class="lg-tabs hub-segment" id="authModeTabs">
+          <button type="button" class="lg-tab ${!isReg ? 'active' : ''}" data-auth-mode="login">登录账号</button>
+          <button type="button" class="lg-tab ${isReg ? 'active' : ''}" data-auth-mode="register">注册新账号</button>
+        </div>
+      </div>
+
+      <div class="field-card">
+        <div class="auth-channel-row">
+          <span class="field-label" style="margin-bottom:0">账号方式</span>
+          <div class="auth-channel-pills">
+            <button type="button" class="filter-chip lg-tactile ${isPhone ? 'active' : ''}" data-auth-channel="phone">📱 手机号</button>
+            <button type="button" class="filter-chip lg-tactile ${!isPhone ? 'active' : ''}" data-auth-channel="email">✉️ 邮箱</button>
+          </div>
+        </div>
+
+        ${
+        isPhone
+          ? `
+          <label class="field-label">手机号码</label>
+          <div class="phone-input-row">
+            <span class="phone-prefix tabular-nums">+86</span>
+            <input class="field-input tabular-nums" id="authAccountInput" type="tel" inputmode="numeric" maxlength="11" placeholder="输入 11 位中国大陆手机号" autocomplete="tel" />
+          </div>`
+          : `
+          <label class="field-label">邮箱地址</label>
+          <input class="field-input" id="authAccountInput" type="email" placeholder="输入邮箱地址（如 you@school.edu.cn）" autocomplete="email" style="margin-bottom:10px" />`
+      }
+
+        <label class="field-label">登录密码</label>
+        <input class="field-input" id="authPassInput" type="password" placeholder="至少 6 位密码" autocomplete="${isReg ? 'new-password' : 'current-password'}" style="margin-bottom:${isReg ? '10px' : '4px'}" />
+
+        ${
+        isReg
+          ? `
+          <label class="field-label">昵称</label>
+          <input class="field-input" id="authNickInput" placeholder="如：小陈 / 晚风" style="margin-bottom:10px" />
+          <label class="field-label">所属学校（发帖自动亮出对应校徽）</label>
+          <div class="school-picker-grid">
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '子华中学' ? 'active' : ''}" data-auth-school="子华中学">
+              <img src="icons/school-zihua.png" alt="" width="16" height="16" />子华中学
+            </button>
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '三彩实验' ? 'active' : ''}" data-auth-school="三彩实验">
+              <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
+            </button>
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '其他学校' ? 'active' : ''}" data-auth-school="其他学校">
+              其他学校
+            </button>
+          </div>
+          <label class="field-label">年级与班级（可选）</label>
+          <input class="field-input" id="authCollegeInput" placeholder="如：八年级 · 3班 / 九年级 / 校友" />
+        `
+          : ''
+      }
+      </div>
+
+      <button type="button" class="cta-chip blue lg-tactile" id="authSubmitBtn" style="width:100%;justify-content:center;min-height:46px;font-size:15px">
+        ${isReg ? (isPhone ? '手机号注册并登录' : '邮箱注册并登录') : '立即登录'}
+      </button>
+      <p style="text-align:center;font-size:12px;color:var(--hig-text-4);margin-top:10px;">
+        支持手机号或邮箱双通道注册登录，跨设备自动同步你的发帖与资料
+      </p>
+    `;
+  LG.bindTabs($('#authSheetBody'));
+  requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
+}
+
+// ─── SHEET 6：编辑个人资料（自定义头像、配色、签名与权益称号装配） ─
+function renderEditProfileSheet(me, gradeVal) {
+  const previewUrl = (ui.editAvatarFile && ui.editAvatarFile.dataUrl) || ui.editAvatarUrl || '';
+  const unlockedIds = Array.isArray(me.entitlements) ? me.entitlements : [];
+  const entitlementHtml = unlockedIds.length
+    ? `<div class="entitlement-list">
+          ${unlockedIds
+          .map((tid) => {
+            const info = ENTITLEMENT_CATALOG[tid];
+            if (!info) return '';
+            const equipped = ui.editEquippedTitle === tid;
+            return `
+                <div class="entitlement-card ${equipped ? 'equipped' : ''}">
+                  <div class="entitlement-left">
+                    <span class="title-badge-icon lg" style="margin:0">${info.svg}</span>
+                    <div style="min-width:0">
+                      <div class="entitlement-name">${esc(info.fullTitle)} <span class="verified-chip" style="font-size:10px;padding:1px 6px">已解锁</span></div>
+                      <div class="entitlement-desc">${esc(info.desc)}</div>
+                    </div>
+                  </div>
+                  <button type="button" class="friend-mini-btn ${equipped ? 'muted' : 'primary'} lg-tactile" data-equip-title="${esc(tid)}">
+                    ${equipped ? '卸下' : '装配'}
+                  </button>
+                </div>`;
+          })
+          .join('')}
+        </div>`
+    : `<div style="font-size:12.5px;color:var(--hig-text-3);line-height:1.55;padding:6px 2px">
+           暂无已解锁权益称号。拥有官方认证等权益后，可在此自由装配到昵称右侧（如 X 认证蓝标）。
+         </div>`;
+
+  $('#editProfileSheetBody').innerHTML = `
+      <div class="field-card">
+        <label class="field-label">自定义头像（支持相册选图并自动居中裁剪）</label>
+        <div class="avatar-editor-row">
+          <label class="avatar-editor-preview" style="background:${esc(ui.editAvatarBg || me.avatarBg)}" for="editAvatarInput">
+            ${renderAvatarInner(previewUrl, me.avatarText)}
+            <span class="avatar-editor-cam">更换</span>
+          </label>
+          <input type="file" id="editAvatarInput" accept="image/*" style="display:none" />
+          <div class="avatar-editor-actions">
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <label for="editAvatarInput" class="friend-mini-btn primary lg-tactile" style="cursor:pointer">📷 上传头像</label>
+              ${previewUrl ? `<button type="button" class="friend-mini-btn muted lg-tactile" id="clearCustomAvatarBtn">恢复文字头像</button>` : ''}
+            </div>
+            <span style="font-size:11.5px;color:var(--hig-text-3)">自动压缩为 256×256 高清圆头像，点右上角「保存」生效</span>
+          </div>
+        </div>
+
+        <label class="field-label">默认文字头像配色</label>
+        <div class="color-swatch-row">
+          ${AVATAR_COLORS.map(
+          (c) =>
+            `<button type="button" class="color-swatch ${ui.editAvatarBg === c ? 'active' : ''}" data-pick-avatar-bg="${c}" style="background:${c}" aria-label="头像配色"></button>`
+        ).join('')}
+        </div>
+        <label class="field-label">个人昵称</label>
+        <input class="field-input" id="editNickInput" value="${esc(me.name)}" placeholder="输入昵称" style="margin-bottom:10px" />
+        ${
+        me.isOfficial
+          ? `<div class="official-compose-banner" style="margin-bottom:10px">
+                 <span class="title-badge-icon lg" style="margin:0">${ENTITLEMENT_CATALOG.official.svg}</span>
+                 <div>
+                   <div style="font-size:13px;font-weight:700;color:var(--hig-text-1)">官方认证账户 · 免校区分区绑定</div>
+                   <div style="font-size:11.5px;color:var(--hig-text-3);margin-top:2px">无需选择单校校徽，你的所有公开发帖自动作为全站官方内容展示。</div>
+                 </div>
+               </div>`
+          : `<label class="field-label">所属学校（发帖亮出对应小校徽）</label>
+               <div class="school-picker-grid">
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '子华中学' ? 'active' : ''}" data-edit-school="子华中学">
+                   <img src="icons/school-zihua.png" alt="" width="16" height="16" />子华中学
+                 </button>
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '三彩实验' ? 'active' : ''}" data-edit-school="三彩实验">
+                   <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
+                 </button>
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '其他学校' ? 'active' : ''}" data-edit-school="其他学校">
+                   其他学校
+                 </button>
+               </div>
+               <label class="field-label">年级与班级（可选）</label>
+               <input class="field-input" id="editCollegeInput" value="${esc(gradeVal)}" placeholder="如：八年级 · 3班 / 九年级" style="margin-bottom:10px" />`
+      }
+        <label class="field-label">个性签名（展示在你的主页与好友列表）</label>
+        <input class="field-input" id="editBioInput" value="${esc(me.bio || '')}" maxlength="80" placeholder="写一句介绍一下自己吧～" />
+      </div>
+
+      <div class="field-card" style="margin-top:12px">
+        <label class="field-label">我的权益与称号（装配后展示在昵称右侧）</label>
+        ${entitlementHtml}
+      </div>
+    `;
+}
+
+function openEditProfileSheet() {
+  const me = getActiveUser();
+  if (!me) return openAuthSheet('login');
+  const parsed = parseSchoolCollege(me.college);
+  ui.editSchool = parsed.school;
+  ui.editAvatarBg = me.avatarBg || '#007AFF';
+  ui.editAvatarUrl = me.avatarUrl || '';
+  ui.editAvatarFile = null;
+  ui.editEquippedTitle = me.equippedTitle || '';
+  renderEditProfileSheet(me, parsed.grade);
+  openSheet('editProfileSheet');
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：换花名、登录 / 注册 / 编辑资料入口、登录表单、退出登录。返回 true 表示已处理。
+function handleAccountClick(e) {
+  if (e.target.closest('#refreshAliasBtn')) {
+    const me = getActiveUser();
+    const nextAlias = D.pickAnonAlias();
+    appState.user.anonAlias = nextAlias;
+    save();
+    if (me && Cloud) {
+      Cloud.upsertProfile({
+        id: me.id,
+        email: me.rawContact || me.email,
+        nickname: me.name,
+        college: me.college,
+        avatar_bg: me.avatarBg,
+        anon_alias: nextAlias,
+      })
+        .then(() => renderProfile())
+        .catch(() => renderProfile());
+    } else {
+      renderProfile();
+    }
+    notifyToast(`已换新花名：${nextAlias}`, 'purple');
+    return true;
+  }
+
+  if (e.target.closest('#openLoginBtn')) {
+    openAuthSheet('login');
+    return true;
+  }
+  if (e.target.closest('#openRegisterBtn')) {
+    openAuthSheet('register');
+    return true;
+  }
+  if (e.target.closest('#openEditProfileBtn')) {
+    openEditProfileSheet();
+    return true;
+  }
+
+  const authTab = e.target.closest('[data-auth-mode]');
+  if (authTab) {
+    ui.authMode = authTab.dataset.authMode;
+    renderAuthSheet();
+    return true;
+  }
+
+  const channelBtn = e.target.closest('[data-auth-channel]');
+  if (channelBtn) {
+    ui.authChannel = channelBtn.dataset.authChannel;
+    renderAuthSheet();
+    return true;
+  }
+
+  const authSchoolBtn = e.target.closest('[data-auth-school]');
+  if (authSchoolBtn) {
+    ui.authSchool = authSchoolBtn.dataset.authSchool;
+    document.querySelectorAll('[data-auth-school]').forEach((b) => b.classList.toggle('active', b === authSchoolBtn));
+    return true;
+  }
+
+  const editSchoolBtn = e.target.closest('[data-edit-school]');
+  if (editSchoolBtn) {
+    ui.editSchool = editSchoolBtn.dataset.editSchool;
+    document.querySelectorAll('[data-edit-school]').forEach((b) => b.classList.toggle('active', b === editSchoolBtn));
+    return true;
+  }
+
+  if (e.target.closest('#authSubmitBtn')) {
+    const account = ($('#authAccountInput')?.value || '').trim();
+    const password = ($('#authPassInput')?.value || '').trim();
+    const channel = ui.authChannel;
+
+    if (channel === 'phone') {
+      if (!/^1[3-9]\d{9}$/.test(account.replace(/\D/g, ''))) {
+        notifyToast('请输入正确的 11 位中国大陆手机号', 'orange');
+        return true;
+      }
+    } else if (!account || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) {
+      notifyToast('请输入有效的邮箱地址', 'orange');
+      return true;
+    }
+    if (password.length < 6) {
+      notifyToast('密码长度至少需要 6 位', 'orange');
+      return true;
+    }
+
+    const btn = $('#authSubmitBtn');
+    btn.disabled = true;
+    btn.textContent = ui.authMode === 'register' ? '正在注册...' : '正在登录...';
+
+    const task =
+      ui.authMode === 'register'
+        ? Cloud.signUp({
+            account,
+            channel,
+            password,
+            nickname: ($('#authNickInput')?.value || '').trim(),
+            college: formatSchoolCollege(ui.authSchool, ($('#authCollegeInput')?.value || '').trim()),
+            anonAlias: D.pickAnonAlias(),
+          })
+        : Cloud.signIn(account, password, channel);
+
+    task
+      .then(() => {
+        closeAllSheets();
+        syncHeaderAvatar();
+        refreshCurrentTab();
+        syncFromCloud(true);
+        const meNow = getActiveUser();
+        notifyToast(
+          ui.authMode === 'register'
+            ? `注册成功，欢迎 ${meNow ? meNow.name : ''}`
+            : `欢迎回来，${meNow ? meNow.name : ''}`,
+          'green'
+        );
+      })
+      .catch((err) => {
+        btn.disabled = false;
+        btn.textContent =
+          ui.authMode === 'register'
+            ? channel === 'phone'
+              ? '手机号注册并登录'
+              : '邮箱注册并登录'
+            : '立即登录';
+        notifyToast(err.message || '账号验证失败', 'orange');
+      });
+    return true;
+  }
+
+  if (e.target.closest('#signOutRow')) {
+    Cloud.signOut();
+    social.friendships = [];
+    social.messages = [];
+    if (!IN_SHOWCASE) appState.chats = [];
+    save();
+    syncHeaderAvatar();
+    updateUnreadBadge();
+    refreshCurrentTab();
+    notifyToast('已退出登录', 'blue');
+    return true;
+  }
+  return false;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：称号说明、更换 / 清除头像、装配称号。返回 true 表示已处理。
+function handleProfileBadgeClick(e) {
+  const badgeInfoEl = e.target.closest('[data-badge-info]');
+  if (badgeInfoEl) {
+    e.stopPropagation();
+    const item = ENTITLEMENT_CATALOG[badgeInfoEl.dataset.badgeInfo];
+    if (item) {
+      fx('notify');
+      notifyToast(`✓ ${item.fullTitle} · ${item.desc.split('，')[0]}`, 'blue');
+    }
+    return true;
+  }
+  if (e.target.closest('#profileAvatarEditBtn')) {
+    openEditProfileSheet();
+    return true;
+  }
+  if (e.target.closest('#clearCustomAvatarBtn')) {
+    ui.editAvatarUrl = '';
+    ui.editAvatarFile = null;
+    const me = getActiveUser();
+    if (me) {
+      const gradeNow = ($('#editCollegeInput')?.value || '').trim();
+      const nickNow = ($('#editNickInput')?.value || me.name).trim();
+      const bioNow = ($('#editBioInput')?.value || '').trim();
+      renderEditProfileSheet({ ...me, name: nickNow, bio: bioNow }, gradeNow);
+    }
+    fx('switch');
+    return true;
+  }
+  const equipBtn = e.target.closest('[data-equip-title]');
+  if (equipBtn) {
+    const tid = equipBtn.dataset.equipTitle;
+    ui.editEquippedTitle = ui.editEquippedTitle === tid ? '' : tid;
+    const me = getActiveUser();
+    if (me) {
+      const gradeNow = ($('#editCollegeInput')?.value || '').trim();
+      const nickNow = ($('#editNickInput')?.value || me.name).trim();
+      const bioNow = ($('#editBioInput')?.value || '').trim();
+      renderEditProfileSheet({ ...me, name: nickNow, bio: bioNow }, gradeNow);
+    }
+    fx('like');
+    notifyToast(ui.editEquippedTitle ? '已选中装配，点击右上角保存生效' : '已取消装配，点击保存生效', 'blue');
+    return true;
+  }
+  return false;
+}

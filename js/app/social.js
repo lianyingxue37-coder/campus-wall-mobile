@@ -1,0 +1,497 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 社交：私信、用户主页、转发、好友与黑名单
+ * 1V1 私信与快捷互动（戳一戳 / 约游戏 / 转发）、X 风格用户主页、转发帖子给好友。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── SHEET 3：校内 & 好友实时云端 1V1 私信 ─────────────────
+function formatClockHHMM(ts) {
+  const d = ts ? new Date(ts) : new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBadge, starterMsg, openNow = true, peerUserId = '') {
+  let chat =
+    (peerUserId && appState.chats.find((c) => c.peerId === peerUserId)) ||
+    appState.chats.find((c) => c.peerName === peerName);
+  if (!chat) {
+    chat = {
+      id: peerUserId ? `u_${peerUserId}` : `chat_${Date.now()}`,
+      peerId: peerUserId || '',
+      peerName,
+      peerCollege: peerCollege || '子华×三彩同学',
+      avatarBg: avatarBg || '#007AFF',
+      avatarText: avatarText || peerName.slice(0, 1),
+      unread: 0,
+      contextBadge: contextBadge || '好友私聊',
+      messages: [],
+    };
+    appState.chats.unshift(chat);
+  } else {
+    if (peerUserId && !chat.peerId) chat.peerId = peerUserId;
+    if (contextBadge) chat.contextBadge = contextBadge;
+  }
+  if (starterMsg) {
+    const t = formatClockHHMM();
+    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text: starterMsg, time: t, msgType: 'text' });
+    if (!IN_SHOWCASE && peerUserId && Cloud && Cloud.getSession()) {
+      Cloud.sendMessage({
+        receiverId: peerUserId,
+        content: starterMsg,
+        msgType: 'text',
+        contextBadge: chat.contextBadge,
+      }).catch(() => {});
+    }
+  }
+  save();
+  if (openNow) openChatSheet(chat.id);
+  return chat;
+}
+
+function openChatWithUser(uid, contextBadge = '好友私聊') {
+  if (!requireAuth('发起私信')) return;
+  const me = getActiveUser();
+  if (me && uid === me.id) {
+    notifyToast('不能给自己发私信哦', 'orange');
+    return;
+  }
+  const u = resolveUserProfile(uid);
+  openOrCreateChat(
+    u.nickname || '校园同学',
+    u.college || '子华×三彩同学',
+    u.avatar_bg || '#007AFF',
+    (u.nickname || '同').slice(0, 1),
+    contextBadge,
+    '',
+    true,
+    uid
+  );
+}
+
+function openChatSheet(chatId) {
+  const chat = appState.chats.find((c) => c.id === chatId);
+  if (!chat) return;
+  ui.activeChatId = chatId;
+  chat.unread = 0;
+  save();
+  updateUnreadBadge();
+  if (ui.activeTab === 'messages') renderMessages();
+  if (!IN_SHOWCASE && chat.peerId && Cloud && Cloud.markMessagesRead) {
+    Cloud.markMessagesRead(chat.peerId);
+  }
+
+  $('#chatSheetTitle').textContent = chat.peerName;
+  renderChatMessages(chat);
+  openSheet('chatSheet');
+}
+
+function renderChatMessages(chat) {
+  const body = $('#chatSheetBody');
+  const peerProf = chat.peerId ? social.profileMap[chat.peerId] : null;
+  const onlineTxt = peerProf ? ` · ${formatPresenceText(peerProf.last_seen_at)}` : '';
+  body.innerHTML = `
+      <div class="chat-context-banner">${esc(chat.contextBadge || '好友私聊')}${esc(onlineTxt)}</div>
+      <div class="chat-thread">
+        ${
+        chat.messages.length
+          ? chat.messages
+              .map((m) => {
+                let specialHtml = '';
+                if (m.msgType === 'game_invite') {
+                  specialHtml = `<div class="bubble-special-card" data-chat-launch-game>🎮 <strong>《断链 · 1V1 格斗》约战卡</strong><br/>点击直接横屏开打 ›</div>`;
+                } else if (m.msgType === 'post_share' && m.postId) {
+                  specialHtml = `<div class="bubble-special-card" data-chat-open-post="${esc(m.postId)}">✈️ <strong>转发的纸飞机动态</strong><br/>点击查看原帖详情 ›</div>`;
+                }
+                return `
+                    <div class="bubble-row ${m.from}">
+                      <div class="bubble">${esc(m.text)}${specialHtml}</div>
+                      <span class="bubble-time tabular-nums">${esc(m.time)}</span>
+                    </div>
+                  `;
+              })
+              .join('')
+          : `<div class="empty-box" style="margin:24px 0;padding:18px 14px;font-size:13px">打个招呼、👋 戳一戳或约一局《断链》吧！</div>`
+      }
+      </div>
+    `;
+  body.scrollTop = body.scrollHeight;
+}
+
+function sendChatText(text, extra = {}) {
+  if (!text || !ui.activeChatId) return;
+  const chat = appState.chats.find((c) => c.id === ui.activeChatId);
+  if (!chat) return;
+
+  const msgType = extra.msgType || 'text';
+  const postId = extra.postId || '';
+  const t = formatClockHHMM();
+  chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: t, msgType, postId });
+  save();
+  renderChatMessages(chat);
+
+  if (!IN_SHOWCASE && chat.peerId && Cloud && Cloud.getSession()) {
+    Cloud.sendMessage({
+      receiverId: chat.peerId,
+      content: text,
+      msgType,
+      contextBadge: chat.contextBadge || '好友私聊',
+      postId,
+    }).catch((err) => notifyToast(`消息发送失败：${err.message}`, 'orange'));
+    return;
+  }
+
+  if (IN_SHOWCASE) {
+    setTimeout(() => {
+      const replies = [
+        '收到啦！我放学后校门口方便碰面～',
+        '好的没问题，待会儿我把细节发你确认一下！',
+        '太好了，谢谢同学！来一局《断链》吗？',
+      ];
+      chat.messages.push({
+        id: `m_${Date.now()}_r`,
+        from: 'peer',
+        text: replies[Math.floor(Math.random() * replies.length)],
+        time: t,
+        msgType: 'text',
+      });
+      if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) {
+        renderChatMessages(chat);
+      } else {
+        chat.unread = (chat.unread || 0) + 1;
+        updateUnreadBadge();
+        notifyToast(`${chat.peerName} 发来新私信`, 'blue');
+      }
+      save();
+      if (ui.activeTab === 'messages') renderMessages();
+    }, 850);
+  }
+}
+
+async function sendQuickSocialAction(targetUid, kind, postObj = null) {
+  if (!requireAuth('好友互动')) return;
+  const u = resolveUserProfile(targetUid);
+  if (kind === 'poke') {
+    const chat = openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1), '好友互动', '', false, targetUid);
+    const t = formatClockHHMM();
+    const text = `👋 戳了戳 ${u.nickname}：在吗，来看看纸飞机～`;
+    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: t, msgType: 'poke' });
+    save();
+    if (!IN_SHOWCASE && Cloud && Cloud.getSession()) {
+      Cloud.sendMessage({ receiverId: targetUid, content: text, msgType: 'poke', contextBadge: '好友戳一戳' }).catch(() => {});
+    }
+    notifyToast(`已戳了戳 ${u.nickname} 👋`, 'blue');
+    return;
+  }
+  if (kind === 'game') {
+    openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1), '《断链》约战', '', true, targetUid);
+    sendChatText(`🎮 邀你来一局《断链 · 1V1 格斗》！点下方卡片直接横屏开打`, { msgType: 'game_invite' });
+    notifyToast(`已向 ${u.nickname} 发出《断链》约战邀请`, 'green');
+    return;
+  }
+  if (kind === 'post_share' && postObj) {
+    const chat = openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1), '转发纸飞机', '', false, targetUid);
+    const snippet = postObj.content.slice(0, 48) + (postObj.content.length > 48 ? '…' : '');
+    const text = `✈️ 给你转发了一条动态：「${snippet}」`;
+    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: formatClockHHMM(), msgType: 'post_share', postId: postObj.id });
+    save();
+    if (!IN_SHOWCASE && Cloud && Cloud.getSession()) {
+      Cloud.sendMessage({
+        receiverId: targetUid,
+        content: text,
+        msgType: 'post_share',
+        contextBadge: '转发纸飞机',
+        postId: postObj.id,
+      }).catch(() => {});
+    }
+    closeAllSheets();
+    notifyToast(`已转发给 ${u.nickname}`, 'green');
+  }
+}
+
+// ─── SHEET 7：X 风格用户个人主页抽屉 ───────────────────────
+function openUserProfileSheet(uid) {
+  if (!uid) return;
+  ui.viewingUserId = uid;
+  renderUserProfileSheet(uid);
+  openSheet('userProfileSheet');
+}
+
+function renderUserProfileSheet(uid) {
+  const u = resolveUserProfile(uid);
+  const { relation, row } = getFriendshipWith(uid);
+  const online = isUserOnline(u.last_seen_at);
+  const schoolCls = String(u.college || '').includes('子华')
+    ? 'zihua'
+    : String(u.college || '').includes('三彩')
+    ? 'sancai'
+    : '';
+  const userPosts = appState.posts.filter((p) => p.authorId === uid && !p.isAnonymous);
+  const userLikes = userPosts.reduce((s, p) => s + (p.likes || 0), 0);
+
+  let actionBtns = '';
+  if (relation === 'self') {
+    actionBtns = `<button type="button" class="cta-chip muted lg-tactile" id="openEditProfileBtn" style="min-height:34px;padding:0 14px">编辑我的资料</button>`;
+  } else if (relation === 'friend') {
+    actionBtns = `
+        <button type="button" class="cta-chip blue lg-tactile" data-friend-action="chat" data-uid="${esc(uid)}" style="min-height:34px;padding:0 14px">💬 发私信</button>
+        <button type="button" class="cta-chip muted lg-tactile" data-friend-action="poke" data-uid="${esc(uid)}" style="min-height:34px;padding:0 12px">👋 戳一戳</button>
+        <button type="button" class="cta-chip muted lg-tactile" data-friend-action="game" data-uid="${esc(uid)}" style="min-height:34px;padding:0 12px">🎮 约《断链》</button>
+        <button type="button" class="cta-chip muted lg-tactile" style="color:var(--hig-red);min-height:34px;padding:0 12px" data-friend-action="remove" data-uid="${esc(uid)}" data-fid="${esc(row ? row.id : '')}">解除好友</button>
+      `;
+  } else if (relation === 'outgoing') {
+    actionBtns = `
+        <button type="button" class="cta-chip muted lg-tactile" data-friend-action="remove" data-uid="${esc(uid)}" data-fid="${esc(row ? row.id : '')}" style="min-height:34px;padding:0 14px">已发申请（撤回）</button>
+        <button type="button" class="cta-chip muted lg-tactile" data-friend-action="chat" data-uid="${esc(uid)}" style="min-height:34px;padding:0 14px">先发私信</button>
+      `;
+  } else if (relation === 'incoming') {
+    actionBtns = `
+        <button type="button" class="cta-chip blue lg-tactile" data-friend-action="accept" data-uid="${esc(uid)}" data-fid="${esc(row ? row.id : '')}" style="min-height:34px;padding:0 16px">✓ 同意好友申请</button>
+        <button type="button" class="cta-chip muted lg-tactile" data-friend-action="reject" data-uid="${esc(uid)}" data-fid="${esc(row ? row.id : '')}" style="min-height:34px;padding:0 12px">忽略</button>
+      `;
+  } else {
+    actionBtns = `
+        <button type="button" class="cta-chip blue lg-tactile" data-friend-action="add" data-uid="${esc(uid)}" style="min-height:34px;padding:0 16px">+ 加好友</button>
+        <button type="button" class="cta-chip muted lg-tactile" data-friend-action="chat" data-uid="${esc(uid)}" style="min-height:34px;padding:0 14px">💬 私信</button>
+      `;
+  }
+
+  if (relation !== 'self') {
+    const blocked = isUserBlocked(uid);
+    actionBtns += `
+        <button type="button" class="cta-chip muted lg-tactile" style="color:${blocked ? 'var(--hig-blue)' : 'var(--hig-red)'};min-height:34px;padding:0 12px" data-toggle-block="${esc(uid)}">${blocked ? '取消拉黑' : '拉黑'}</button>
+      `;
+  }
+
+  $('#userProfileSheetTitle').textContent = u.nickname || '同学主页';
+  $('#userProfileSheetBody').innerHTML = `
+      <div class="x-user-banner ${schoolCls}"></div>
+      <div class="x-user-head">
+        <div class="x-user-avatar-row">
+          <div class="x-user-avatar-lg" style="background:${esc(u.avatar_bg || '#007AFF')}">${renderAvatarInner(u.avatar_url, (u.nickname || '同').slice(0, 1))}</div>
+          <span class="verified-chip" style="background:${online ? 'var(--hig-green-soft)' : 'rgba(120,120,128,0.14)'};color:${online ? 'var(--hig-green)' : 'var(--hig-text-3)'}">${online ? '🟢 在线' : esc(formatPresenceText(u.last_seen_at))}</span>
+        </div>
+        <div class="profile-name-row">
+          <span class="profile-name">${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'lg', u)}</span>
+          ${isOfficialProfile(u) ? '<span class="official-content-pill">官方</span>' : renderSchoolBadge(u.college)}
+          ${relation === 'friend' ? '<span class="verified-chip">✓ 好友</span>' : ''}
+        </div>
+        <div class="profile-college">${esc(isOfficialProfile(u) ? '纸飞机官方 · 全双校同步' : u.college || '子华×三彩同学')}</div>
+        <div class="x-user-bio">${esc(u.bio || '这位同学很酷，还没有写个性签名～')}</div>
+        <div style="display:flex;gap:16px;font-size:13px;color:var(--hig-text-3)" class="tabular-nums">
+          <span><strong style="color:var(--hig-text-1)">${userPosts.length}</strong> 条公开动态</span>
+          <span><strong style="color:var(--hig-text-1)">${userLikes}</strong> 获赞</span>
+        </div>
+        <div class="x-user-action-bar">${actionBtns}</div>
+      </div>
+
+      <div class="feed-list x-timeline" style="border-top:none">
+        ${
+        userPosts.length
+          ? userPosts.map((p) => renderPostCard(p)).join('')
+          : `<div class="empty-box" style="margin:16px">TA 还没有公开动态（匿名动态不会展示在主页以保护隐私）。</div>`
+      }
+      </div>
+    `;
+}
+
+// ─── SHEET 8：转发帖子给好友 ───────────────────────────────
+function openForwardSheet(postId) {
+  const post = appState.posts.find((p) => p.id === postId);
+  if (!post) return;
+  ui.forwardingPostId = postId;
+  const friendIds = Array.from(getAcceptedFriendIds());
+  const friends = friendIds.map((id) => resolveUserProfile(id));
+  const snippet = post.content.slice(0, 72) + (post.content.length > 72 ? '…' : '');
+
+  $('#forwardSheetBody').innerHTML = `
+      <div class="field-card" style="margin-bottom:12px">
+        <div style="font-size:12px;color:var(--hig-text-3);margin-bottom:4px">原帖 · ${esc(post.author)}</div>
+        <div style="font-size:14px;line-height:1.5;color:var(--hig-text-1)">${esc(snippet)}</div>
+      </div>
+
+      <button type="button" class="cta-chip muted lg-tactile" id="copyForwardLinkBtn" style="width:100%;justify-content:center;min-height:42px;margin-bottom:14px;font-size:14px">
+        🔗 复制帖子链接发到微信 / QQ 群
+      </button>
+
+      <div class="friends-section-title"><span>转发给纸飞机好友 (${friends.length})</span></div>
+      ${
+      friends.length
+        ? friends
+            .map(
+              (u) => `
+            <div class="friend-row">
+              <div class="avatar" style="background:${esc(u.avatar_bg || '#007AFF')};width:38px;height:38px;font-size:15px">${esc((u.nickname || '同').slice(0, 1))}</div>
+              <div class="friend-row-info">
+                <div class="friend-row-name"><span>${esc(u.nickname)}</span>${renderSchoolBadge(u.college)}</div>
+                <div class="friend-row-sub">${esc(u.college)}</div>
+              </div>
+              <button type="button" class="friend-mini-btn primary lg-tactile" data-forward-to="${esc(u.id)}">发送</button>
+            </div>
+          `
+            )
+            .join('')
+        : `<div class="empty-box" style="padding:18px 14px">还没有添加纸飞机好友，点上方「复制帖子链接」直接发群，或去「消息与好友」加几个同学吧！</div>`
+    }
+    `;
+  openSheet('forwardSheet');
+}
+
+function submitChatMessage(e) {
+  e.preventDefault();
+  const input = $('#chatInput');
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  fx('send');
+  sendChatText(text);
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：打开私信会话。返回 true 表示已处理。
+function handleChatRowClick(e) {
+  const chatRow = e.target.closest('[data-open-chat]');
+  if (chatRow) {
+    openChatSheet(chatRow.dataset.openChat);
+    return true;
+  }
+  return false;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：拉黑 / 移出黑名单。返回 true 表示已处理。
+function handleBlockClick(e) {
+  const blockBtn = e.target.closest('[data-toggle-block]');
+  if (blockBtn) {
+    const targetUid = blockBtn.dataset.toggleBlock;
+    if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
+    if (isUserBlocked(targetUid)) {
+      appState.blockedUsers = appState.blockedUsers.filter((b) => (typeof b === 'string' ? b !== targetUid : b.id !== targetUid));
+      notifyToast('已移出黑名单', 'green');
+    } else {
+      const u = resolveUserProfile(targetUid);
+      appState.blockedUsers.push({ id: targetUid, name: u.nickname || '同学' });
+      notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange');
+    }
+    save();
+    refreshCurrentTab();
+    if (ui.activeSheet === 'userProfileSheet' && ui.viewingUserId === targetUid) renderUserProfileSheet(targetUid);
+    if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+    return true;
+  }
+  return false;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：打开用户主页、跳到好友列表。返回 true 表示已处理。
+function handleUserClick(e) {
+  const openUserEl = e.target.closest('[data-open-user]');
+  if (openUserEl) {
+    e.stopPropagation();
+    openUserProfileSheet(openUserEl.dataset.openUser);
+    return true;
+  }
+
+  if (e.target.closest('#jumpFriendsHubBtn')) {
+    ui.msgTab = 'friends';
+    switchTab('messages');
+    $('#msgSegment').querySelectorAll('.lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.msgtab === 'friends'));
+    LG.syncTabGroup($('#msgSegment'));
+    renderMessages();
+    if (getActiveUser() && !IN_SHOWCASE) syncSocialData();
+    return true;
+  }
+  return false;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：转发链接 / 转发给好友、私信里的游戏与帖子卡片、好友申请操作。返回 true 表示已处理。
+function handleForwardAndFriendClick(e) {
+  if (e.target.closest('#copyForwardLinkBtn') && ui.forwardingPostId) {
+    const link = `${location.origin}${location.pathname}#${ui.forwardingPostId}`;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(link).catch(() => {});
+    }
+    closeAllSheets();
+    notifyToast('已复制帖子链接', 'blue');
+    return true;
+  }
+
+  const forwardToBtn = e.target.closest('[data-forward-to]');
+  if (forwardToBtn && ui.forwardingPostId) {
+    const post = appState.posts.find((p) => p.id === ui.forwardingPostId);
+    if (post) sendQuickSocialAction(forwardToBtn.dataset.forwardTo, 'post_share', post);
+    return true;
+  }
+
+  if (e.target.closest('[data-chat-launch-game]')) {
+    closeAllSheets();
+    launchDuanlianGame();
+    return true;
+  }
+
+  const chatPostCard = e.target.closest('[data-chat-open-post]');
+  if (chatPostCard) {
+    const pid = chatPostCard.dataset.chatOpenPost;
+    if (appState.posts.some((p) => p.id === pid)) {
+      openDetailSheet(pid);
+    } else {
+      notifyToast('原帖可能已删除或尚未同步', 'orange');
+    }
+    return true;
+  }
+
+  const friendActBtn = e.target.closest('[data-friend-action]');
+  if (friendActBtn) {
+    e.stopPropagation();
+    if (!requireAuth('好友操作')) return true;
+    const act = friendActBtn.dataset.friendAction;
+    const uid = friendActBtn.dataset.uid;
+    const fid = friendActBtn.dataset.fid || (getFriendshipWith(uid).row && getFriendshipWith(uid).row.id) || '';
+
+    if (act === 'chat') {
+      openChatWithUser(uid, '好友私聊');
+      return true;
+    }
+    if (act === 'poke' || act === 'game') {
+      sendQuickSocialAction(uid, act);
+      return true;
+    }
+    if (act === 'add') {
+      friendActBtn.disabled = true;
+      Cloud.sendFriendRequest(uid, '')
+        .then(() => syncSocialData())
+        .then(() => {
+          const relNow = getFriendshipWith(uid).relation;
+          notifyToast(relNow === 'friend' ? '你们已成为纸飞机好友 🎉' : '已发送好友申请', 'green');
+        })
+        .catch((err) => {
+          friendActBtn.disabled = false;
+          notifyToast(err.message || '发送失败', 'orange');
+        });
+      return true;
+    }
+    if ((act === 'accept' || act === 'reject') && fid) {
+      friendActBtn.disabled = true;
+      Cloud.respondFriendRequest(fid, act === 'accept')
+        .then(() => syncSocialData())
+        .then(() => {
+          notifyToast(act === 'accept' ? '已通过好友申请 🎉' : '已忽略该申请', act === 'accept' ? 'green' : 'blue');
+        })
+        .catch((err) => {
+          friendActBtn.disabled = false;
+          notifyToast(err.message || '操作失败', 'orange');
+        });
+      return true;
+    }
+    if (act === 'remove' && fid) {
+      friendActBtn.disabled = true;
+      Cloud.removeFriendship(fid)
+        .then(() => syncSocialData())
+        .then(() => notifyToast('已更新好友关系', 'blue'))
+        .catch((err) => {
+          friendActBtn.disabled = false;
+          notifyToast(err.message || '操作失败', 'orange');
+        });
+      return true;
+    }
+    return true;
+  }
+  return false;
+}

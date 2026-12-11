@@ -1,0 +1,597 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 事件绑定：官网演示桥与全局点击分发
+ * bindEvents 绑定所有 DOM 事件；应用内点击统一由 PHONE_CLICK_HANDLERS 按顺序分发到各功能文件。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── 官网展示舞台 postMessage 演示桥（仅 iframe 内监听） ───
+function bindShowcaseBridge() {
+  window.addEventListener('message', (e) => {
+    const msg = e.data;
+    if (!msg || msg.source !== 'campus-landing') return;
+    if (msg.cmd === 'theme') {
+      setTheme(msg.value, true);
+    } else if (msg.cmd === 'tab') {
+      closeAllSheets();
+      switchTab(msg.value);
+    } else if (msg.cmd === 'category') {
+      closeAllSheets();
+      switchTab('feed');
+      ui.feedCategory = msg.value;
+      renderPulseAndCategories();
+      renderFeed();
+    } else if (msg.cmd === 'hub') {
+      closeAllSheets();
+      ui.hubTab = msg.value;
+      ui.hubFilter = '全部';
+      switchTab('hub');
+      $('#hubSegment').querySelectorAll('.lg-tab').forEach((b) => {
+        b.classList.toggle('active', b.dataset.hub === ui.hubTab);
+      });
+      LG.syncTabGroup($('#hubSegment'));
+      renderHub();
+    } else if (msg.cmd === 'scroll') {
+      scrollViewport.scrollTo({ top: Number(msg.value) || 0, behavior: 'smooth' });
+    } else if (msg.cmd === 'compose') {
+      openComposeSheet(msg.value || 'market');
+    } else if (msg.cmd === 'closeSheet') {
+      closeAllSheets();
+    } else if (msg.cmd === 'demoVote') {
+      const poll = appState.posts.find((p) => p.id === 'post_poll_1');
+      if (poll && poll.meta && !poll.meta.votedOptionId) {
+        poll.meta.votedOptionId = 'opt3';
+        const target = poll.meta.options.find((o) => o.id === 'opt3');
+        if (target) target.votes += 1;
+        refreshCurrentTab();
+      }
+    }
+  });
+}
+
+// 点击分发顺序与拆分前 app.js 里的判断顺序完全一致。
+// 嵌套元素可能同时命中多个选择器，调整顺序会改变点击归属，改动前请确认。
+const PHONE_CLICK_HANDLERS = [
+  handleShellClick,             // shell.js
+  handlePostClick,              // posts.js
+  handleChatRowClick,           // social.js
+  handleSearchClick,            // feed.js
+  handleComposeMediaClick,      // compose.js
+  handleReportClick,            // posts.js
+  handleAccountClick,           // account.js
+  handleComposeSwitchClick,     // compose.js
+  handleProfileBadgeClick,      // account.js
+  handleAiChatClick,            // ai-chat.js
+  handleAiPayClick,             // ai-subscription.js
+  handleSettingsClick,          // settings.js
+  handleBlockClick,             // social.js
+  handleNotificationClick,      // notifications.js
+  handleAiSessionClick,         // ai-chat.js
+  handleNotificationCardClick,  // notifications.js
+  handlePreferenceClick,        // settings.js
+  handleUserClick,              // social.js
+  handleComposeVisibilityClick, // compose.js
+  handleForwardAndFriendClick,  // social.js
+  handleProfileTabClick,        // tabs.js
+];
+
+function bindEvents() {
+  scrollViewport.addEventListener('scroll', onViewportScroll, { passive: true });
+  appToast.addEventListener('click', () => appToast.classList.remove('show'));
+
+  // 全局轻量柔光水波 + 触感轻音（赋予所有单文字按键、胶囊与标签高质感按压反馈）
+  phoneScreen.addEventListener(
+    'pointerdown',
+    (e) => {
+      const btn = e.target.closest(
+        '.sheet-text-btn, .x-text-btn, .x-feed-tab, .filter-chip, .school-filter-pill, .quick-reply-chip, .cta-chip, .friend-mini-btn, .x-notif-chip, .send-circle-btn, .font-scale-pill'
+      );
+      if (!btn) return;
+      spawnTapGlow(btn, e.clientX, e.clientY);
+      if (!btn.dataset.action) fx('tap');
+    },
+    { passive: true }
+  );
+
+  $('#bottomTabBar').addEventListener('click', (e) => {
+    const tabBtn = e.target.closest('[data-tab]');
+    if (!tabBtn) return;
+    const nextTab = tabBtn.dataset.tab;
+    fx('tap');
+    if (nextTab === ui.activeTab) {
+      // 再次轻点当前 Tab：丝滑滚回顶部，若已在顶部则触发刷新
+      if (scrollViewport.scrollTop > 20) {
+        scrollViewport.scrollTo({ top: 0, behavior: 'smooth' });
+      } else if (nextTab === 'feed' && !IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+        syncFromCloud(false);
+      }
+      return;
+    }
+    ui.feedAnimateNext = nextTab === 'feed';
+    switchTab(nextTab);
+  });
+  $('#xHeaderAvatarBtn')?.addEventListener('click', () => {
+    if (getActiveUser() || IN_SHOWCASE) {
+      switchTab('profile');
+    } else {
+      openAuthSheet('login');
+    }
+  });
+  $('#xFeedTabs')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-feed-scope]');
+    if (!btn) return;
+    ui.feedScope = btn.dataset.feedScope;
+    $('#xFeedTabs').querySelectorAll('.x-feed-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    if (ui.feedScope === 'friends' && getActiveUser() && !IN_SHOWCASE) {
+      syncSocialData();
+    }
+    renderFeed();
+  });
+  $('#openFindFriendsQuickBtn')?.addEventListener('click', () => {
+    ui.msgTab = 'friends';
+    switchTab('messages');
+    $('#msgSegment').querySelectorAll('.lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.msgtab === 'friends'));
+    LG.syncTabGroup($('#msgSegment'));
+    renderMessages();
+    if (getActiveUser() && !IN_SHOWCASE) syncSocialData();
+  });
+  $('#launchDuanlianBtn')?.addEventListener('click', () => {
+    launchDuanlianGame();
+  });
+  window.addEventListener('hashchange', handleReturnFromGame);
+  window.addEventListener('pageshow', (e) => {
+    if (e.persisted) unlockAppOrientation();
+    handleReturnFromGame();
+  });
+  $('#closeGameBtn')?.addEventListener('click', closeGameWindow);
+  $('#reloadGameBtn')?.addEventListener('click', () => {
+    const iframe = $('#gameIframe');
+    const tip = $('#gameLoadingTip');
+    if (!iframe) return;
+    tip?.classList.remove('hidden');
+    const cur = iframe.src && iframe.src !== 'about:blank' ? iframe.src : GAME_DUANLIAN_URL;
+    iframe.src = cur;
+  });
+  $('#fullscreenGameBtn')?.addEventListener('click', () => {
+    const modal = $('#gameModal');
+    if (!modal) return;
+    if (document.fullscreenElement) {
+      document.exitFullscreen().catch(() => {});
+    } else if (modal.requestFullscreen) {
+      modal.requestFullscreen().catch(() => toggleFullscreen());
+    } else {
+      toggleFullscreen();
+    }
+  });
+  $('#gameIframe')?.addEventListener('load', () => {
+    if ($('#gameIframe').src && $('#gameIframe').src !== 'about:blank') {
+      $('#gameLoadingTip')?.classList.add('hidden');
+    }
+  });
+
+  $('#openComposeFab').addEventListener('click', () => openComposeSheet());
+  $('#hubQuickPostBtn')?.addEventListener('click', () => openComposeSheet(ui.hubTab));
+
+  $('#pulseStrip').addEventListener('click', (e) => {
+    const btn = e.target.closest('.pulse-card');
+    if (!btn) return;
+    if (btn.dataset.pulsePost) {
+      openDetailSheet(btn.dataset.pulsePost);
+    } else if (btn.dataset.pulseCat) {
+      ui.feedCategory = btn.dataset.pulseCat;
+      renderPulseAndCategories();
+      renderFeed();
+    }
+  });
+
+  $('#categoryTabs').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-cat]');
+    if (!btn) return;
+    ui.feedCategory = btn.dataset.cat;
+    $('#categoryTabs').querySelectorAll('.lg-tab').forEach((t) => {
+      t.classList.toggle('active', t === btn);
+    });
+    LG.syncTabGroup($('#categoryTabs'));
+    renderFeed();
+  });
+
+  $('#schoolFilterRow')?.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-school-filter]');
+    if (!btn) return;
+    ui.feedSchool = btn.dataset.schoolFilter;
+    $('#schoolFilterRow').querySelectorAll('.school-filter-chip').forEach((b) => b.classList.toggle('active', b === btn));
+    renderFeed();
+  });
+
+  $('#sortPills').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-sort]');
+    if (!btn) return;
+    ui.feedSort = btn.dataset.sort;
+    $('#sortPills').querySelectorAll('.sort-pill').forEach((b) => b.classList.toggle('active', b === btn));
+    renderFeed();
+  });
+
+  $('#hubSegment').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-hub]');
+    if (!btn) return;
+    ui.hubTab = btn.dataset.hub;
+    ui.hubFilter = '全部';
+    $('#hubSegment').querySelectorAll('.lg-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    LG.syncTabGroup($('#hubSegment'));
+    renderHub();
+  });
+  $('#hubFilterChips').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-hub-filter]');
+    if (!btn) return;
+    ui.hubFilter = btn.dataset.hubFilter;
+    renderHub();
+  });
+
+  $('#msgSegment').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-msgtab]');
+    if (!btn) return;
+    ui.msgTab = btn.dataset.msgtab;
+    $('#msgSegment').querySelectorAll('.lg-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    LG.syncTabGroup($('#msgSegment'));
+    renderMessages();
+  });
+  $('#markAllReadBtn').addEventListener('click', () => {
+    appState.chats.forEach((c) => (c.unread = 0));
+    appState.notifications.forEach((n) => (n.unread = false));
+    buildAllNotifications().forEach((n) => markNotifRead(n.id));
+    save();
+    updateUnreadBadge();
+    renderMessages();
+    fx('switch');
+    notifyToast('全部消息与通知已标为已读', 'green');
+  });
+
+  $('#aiChatForm')?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const inp = $('#aiChatInput');
+    const val = (inp && inp.value || '').trim();
+    if (!val) return;
+    inp.value = '';
+    sendAiPrompt(val);
+  });
+  $('#aiClearChatBtn')?.addEventListener('click', () => {
+    ui.ai.messages.length = 0;
+    const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
+    if (cur) {
+      const idx = ui.ai.sessions.indexOf(cur);
+      cur.title = `会话 ${idx + 1}`;
+      cur.messages = [];
+    }
+    saveAiHistory();
+    renderAiSessionBar();
+    renderAiChatBody();
+    fx('switch');
+    notifyToast('已清空当前会话', 'blue');
+  });
+  $('#openAiSubBtn')?.addEventListener('click', () => openAiSubSheet());
+  $('#refreshAiSubBtn')?.addEventListener('click', () => {
+    fx('refresh');
+    openAiSubSheet().then(() => notifyToast('订单与订阅状态已刷新', 'green'));
+  });
+
+  $('#submitPostBtn').addEventListener('click', submitNewPost);
+  $('#commentForm').addEventListener('submit', submitComment);
+  $('#commentAnonToggle').addEventListener('click', () => {
+    ui.commentAnon = !ui.commentAnon;
+    const btn = $('#commentAnonToggle');
+    btn.classList.toggle('active', ui.commentAnon);
+    btn.textContent = ui.commentAnon ? '匿名' : '实名';
+  });
+  $('#detailShareBtn').addEventListener('click', () => {
+    if (ui.detailPostId) handleAction('share', ui.detailPostId);
+  });
+  $('#detailOwnerOrReportBtn').addEventListener('click', () => {
+    if (!ui.detailPostId) return;
+    const p = appState.posts.find((x) => x.id === ui.detailPostId);
+    if (!p) return;
+    const me = getActiveUser();
+    if (me && p.authorId === me.id) {
+      handleAction('delete', p.id);
+    } else {
+      ui.detailReporting = !ui.detailReporting;
+      renderDetailSheet(p);
+    }
+  });
+
+  $('#editProfileSheetBody')?.addEventListener('change', async (e) => {
+    if (e.target && e.target.id === 'editAvatarInput' && e.target.files && e.target.files[0]) {
+      try {
+        const compressed = await Mod.compressAvatarFile(e.target.files[0]);
+        ui.editAvatarFile = compressed;
+        const me = getActiveUser();
+        if (me) {
+          const gradeNow = ($('#editCollegeInput')?.value || '').trim();
+          const nickNow = ($('#editNickInput')?.value || me.name).trim();
+          const bioNow = ($('#editBioInput')?.value || '').trim();
+          renderEditProfileSheet({ ...me, name: nickNow, bio: bioNow }, gradeNow);
+        }
+        fx('like');
+        notifyToast(`头像已裁剪就绪（${compressed.sizeKB} KB），点击右上角保存生效`, 'green');
+      } catch (err) {
+        fx('warn');
+        notifyToast(err.message || '头像读取失败', 'orange');
+      }
+    }
+  });
+
+  $('#saveProfileBtn')?.addEventListener('click', async () => {
+    const me = getActiveUser();
+    if (!me) return;
+    const nickname = ($('#editNickInput')?.value || '').trim();
+    const grade = ($('#editCollegeInput')?.value || '').trim();
+    const bio = ($('#editBioInput')?.value || '').trim();
+    const college = me.isOfficial ? '纸飞机官方' : formatSchoolCollege(ui.editSchool, grade);
+    if (!nickname) {
+      fx('warn');
+      notifyToast('昵称不能为空', 'orange');
+      return;
+    }
+    const saveBtn = $('#saveProfileBtn');
+    if (saveBtn) {
+      saveBtn.disabled = true;
+      saveBtn.textContent = '保存中…';
+    }
+    try {
+      let finalAvatarUrl = ui.editAvatarUrl || '';
+      if (ui.editAvatarFile && ui.editAvatarFile.blob && Cloud.uploadAvatar) {
+        const uploadedUrl = await Cloud.uploadAvatar(ui.editAvatarFile.blob);
+        if (uploadedUrl) finalAvatarUrl = uploadedUrl;
+      }
+      const saved = await Cloud.upsertProfile({
+        id: me.id,
+        email: me.rawContact || me.email,
+        nickname,
+        college,
+        bio,
+        avatar_bg: ui.editAvatarBg || me.avatarBg,
+        avatar_url: finalAvatarUrl,
+        equipped_title: ui.editEquippedTitle || '',
+        anon_alias: me.anonAlias,
+      });
+      if (saved && saved.id) social.profileMap[saved.id] = saved;
+      ui.editAvatarFile = null;
+      ui.editAvatarUrl = finalAvatarUrl;
+      closeAllSheets();
+      syncHeaderAvatar();
+      renderProfile();
+      refreshCurrentTab();
+      syncSocialData();
+      fx('send');
+      notifyToast('头像、资料与称号已同步保存', 'green');
+    } catch (err) {
+      fx('warn');
+      notifyToast(`保存失败：${err.message}`, 'orange');
+    } finally {
+      if (saveBtn) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = '保存';
+      }
+    }
+  });
+
+  $('#saveEditPostBtn')?.addEventListener('click', async () => {
+    const post = appState.posts.find((p) => p.id === ui.editingPostId);
+    const me = getActiveUser();
+    if (!post || !me || post.authorId !== me.id) return;
+    const nextContent = ($('#editPostContent')?.value || '').trim();
+    const modCheck = Mod ? Mod.checkContent(nextContent) : { ok: Boolean(nextContent), reason: '正文不能为空' };
+    if (!modCheck.ok) {
+      notifyToast(modCheck.reason, 'orange');
+      return;
+    }
+    const rawTags = ($('#editPostTags')?.value || '').trim();
+    const nextTags = rawTags ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4) : post.tags;
+    post.content = nextContent;
+    post.tags = nextTags;
+    save();
+    closeAllSheets();
+    refreshCurrentTab();
+    notifyToast('动态已更新', 'green');
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.updatePostInteraction(post.id, { content: nextContent, tags: nextTags }).catch((err) => {
+        notifyToast(`云端更新失败：${err.message}`, 'orange');
+      });
+    }
+  });
+
+  $('#composeSheetBody')?.addEventListener('input', (e) => {
+    if (e.target && (e.target.id === 'composeText' || e.target.id === 'composeTags')) {
+      ui.compose.draftText = ($('#composeText') && $('#composeText').value) || '';
+      ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
+      saveComposeDraft();
+    }
+  });
+
+  window.addEventListener('offline', () => {
+    syncOfflineBanner();
+    notifyToast('网络已断开，当前为离线浏览', 'orange');
+  });
+  window.addEventListener('online', () => {
+    syncOfflineBanner();
+    notifyToast('网络已恢复，正在同步最新动态', 'green');
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
+  });
+
+  document.addEventListener('fullscreenchange', () => {
+    if (!document.fullscreenElement) {
+      document.body.classList.remove('is-web-fullscreen');
+    }
+    updateFullscreenIcons();
+    requestAnimationFrame(() => LG.syncTabs());
+  });
+
+  $('#quickReplyBar').addEventListener('click', (e) => {
+    const special = e.target.closest('[data-chat-special]');
+    if (special) {
+      const chat = appState.chats.find((c) => c.id === ui.activeChatId);
+      if (!chat) return;
+      if (special.dataset.chatSpecial === 'poke') {
+        sendChatText(`👋 戳了戳 ${chat.peerName}：在吗，来看看纸飞机～`, { msgType: 'poke' });
+      } else if (special.dataset.chatSpecial === 'game') {
+        sendChatText(`🎮 邀你来一局《断链 · 1V1 格斗》！点下方卡片直接横屏开打`, { msgType: 'game_invite' });
+      }
+      return;
+    }
+    const chip = e.target.closest('[data-quick-reply]');
+    if (chip) sendChatText(chip.dataset.quickReply);
+  });
+  $('#chatForm').addEventListener('submit', submitChatMessage);
+
+  // 软键盘 visualViewport 实时抬升引擎：保证任何手机打字时输入框永远位于键盘正上方可见
+  function syncMobileKeyboardViewport() {
+    const vv = window.visualViewport;
+    if (vv) {
+      const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      document.documentElement.style.setProperty('--vv-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
+      document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      document.body.classList.toggle('kb-open', kb > 90 || (isTyping && isMobileDevice()));
+      if (isTyping && document.activeElement) {
+        requestAnimationFrame(() => {
+          try {
+            if (ui.activeSheet === 'chatSheet') {
+              const cb = $('#chatSheetBody');
+              if (cb) cb.scrollTop = cb.scrollHeight;
+            } else if (document.activeElement.id !== 'searchInput') {
+              document.activeElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
+            }
+          } catch {}
+        });
+      }
+    }
+  }
+
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', syncMobileKeyboardViewport);
+    window.visualViewport.addEventListener('scroll', syncMobileKeyboardViewport);
+  }
+  syncMobileKeyboardViewport();
+
+  document.addEventListener('focusin', (e) => {
+    const t = e.target;
+    if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
+    if (isMobileDevice()) document.body.classList.add('kb-open');
+    setTimeout(() => {
+      syncMobileKeyboardViewport();
+      try {
+        if (ui.activeSheet === 'chatSheet') {
+          const cb = $('#chatSheetBody');
+          if (cb) cb.scrollTop = cb.scrollHeight;
+        } else if (t.id !== 'searchInput') {
+          t.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        }
+      } catch {}
+    }, 220);
+  });
+  document.addEventListener('focusout', () => {
+    setTimeout(() => {
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      if (activeTag !== 'INPUT' && activeTag !== 'TEXTAREA') {
+        document.body.classList.remove('kb-open');
+        syncMobileKeyboardViewport();
+      }
+    }, 140);
+  });
+
+  // 全校固定搜索栏（兼容中文拼音输入法 compositionstart/compositionend，绝不断字）
+  let searchComposing = false;
+  const searchInpEl = $('#searchInput');
+  if (searchInpEl) {
+    searchInpEl.addEventListener('compositionstart', () => { searchComposing = true; });
+    searchInpEl.addEventListener('compositionend', () => {
+      searchComposing = false;
+      ui.searchQuery = searchInpEl.value;
+      renderSearchSheet();
+    });
+    searchInpEl.addEventListener('input', () => {
+      if (searchComposing) return;
+      ui.searchQuery = searchInpEl.value;
+      renderSearchSheet();
+    });
+  }
+  $('#clearSearchInputBtn')?.addEventListener('click', () => {
+    ui.searchQuery = '';
+    if ($('#searchInput')) {
+      $('#searchInput').value = '';
+      $('#searchInput').focus();
+    }
+    renderSearchSheet();
+  });
+
+  // 好友搜索框实时云端查询（仅更新结果区，绝不重绘输入框、不中断中文拼音）
+  let friendSearchTimer = 0;
+  let friendComposing = false;
+  $('#msgList')?.addEventListener('compositionstart', (e) => {
+    if (e.target && e.target.id === 'friendSearchInput') friendComposing = true;
+  });
+  $('#msgList')?.addEventListener('compositionend', (e) => {
+    if (e.target && e.target.id === 'friendSearchInput') {
+      friendComposing = false;
+      ui.friendQuery = e.target.value;
+      renderMessages();
+    }
+  });
+  $('#msgList')?.addEventListener('input', (e) => {
+    if (e.target && e.target.id === 'friendSearchInput') {
+      if (friendComposing) return;
+      ui.friendQuery = e.target.value;
+      renderMessages();
+      clearTimeout(friendSearchTimer);
+      if (!IN_SHOWCASE && Cloud && Cloud.searchProfiles) {
+        friendSearchTimer = setTimeout(async () => {
+          try {
+            social.searchResults = await Cloud.searchProfiles(ui.friendQuery, 30);
+          } catch {
+            social.searchResults = null;
+          }
+          renderMessages();
+        }, 260);
+      }
+    }
+  });
+
+  $('#composeSheetBody').addEventListener('change', async (e) => {
+    if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {
+      try {
+        const compressed = await Mod.compressImageFile(e.target.files[0]);
+        ui.compose.uploadedPhoto = compressed;
+        ui.compose.mediaId = '';
+        renderComposeForm();
+        notifyToast(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
+      } catch (err) {
+        notifyToast(err.message || '图片读取失败', 'orange');
+      }
+    }
+  });
+
+  window.addEventListener('popstate', () => {
+    if (ui.activeSheet) {
+      closeAllSheets(true, true);
+    }
+  });
+
+  sheetBackdrop.addEventListener('click', () => closeAllSheets());
+  document.querySelectorAll('[data-close-sheet]').forEach((b) => {
+    b.addEventListener('click', () => closeAllSheets());
+  });
+  $('#lightbox').addEventListener('click', () => $('#lightbox').classList.remove('open'));
+
+  // 应用内的点击统一在这里分发：按 PHONE_CLICK_HANDLERS 的顺序逐个尝试，返回 true 即停止。
+  phoneScreen.addEventListener('click', (e) => {
+    for (const handleClick of PHONE_CLICK_HANDLERS) {
+      if (handleClick(e)) return;
+    }
+  });
+
+  bindSheetDragDismiss();
+  bindL2EdgeSwipeBack();
+  bindPullToRefresh();
+  if (IN_SHOWCASE) bindShowcaseBridge();
+}

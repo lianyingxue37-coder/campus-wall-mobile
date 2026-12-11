@@ -1,0 +1,463 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 外壳：轻提示、外观偏好、底部 Tab、页面栈与手势
+ * Toast、主题 / 玻璃档位 / 字号等偏好应用、Tab 切换与未读角标、
+ * 一级 / 二级页面导航栈、右滑返回、下拉关闭面板、下拉刷新。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── 应用内原生悬浮液态轻提示（Toast，非灵动岛） ───────────
+let toastTimer = 0;
+function notifyToast(text, tone = 'green') {
+  const colorMap = {
+    green: '#30D158',
+    blue: '#0A84FF',
+    pink: '#FF375F',
+    orange: '#FF9F0A',
+    purple: '#BF5AF2',
+  };
+  toastDot.style.background = colorMap[tone] || colorMap.green;
+  toastText.textContent = text;
+  appToast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    appToast.classList.remove('show');
+  }, 2300);
+}
+
+function isMobileDevice() {
+  const coarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  return Boolean(coarse || IS_CAPACITOR || (!IN_SHOWCASE && window.innerWidth <= 540));
+}
+
+function resolveGlassTier() {
+  if (appState.preferences.glassTier === 'flagship' || appState.preferences.glassTier === 'lite') {
+    return appState.preferences.glassTier;
+  }
+  // 全端默认轻量 CSS 玻璃（稳跑 60fps 零 GPU 掉帧，用户可在「我的 → 光学实验室」按需开启 WebGL2）
+  return 'lite';
+}
+
+function applyPreferences() {
+  const { theme } = appState.preferences;
+  document.body.classList.toggle('theme-dark', theme === 'dark');
+  document.body.classList.toggle('font-lg', appState.preferences.fontScale === 'lg');
+  document.body.classList.toggle('font-xl', appState.preferences.fontScale === 'xl');
+  document.body.classList.toggle('reduce-fx', appState.preferences.motionTier === 'lite');
+
+  // 应用个性化主题强调色
+  const accent = ACCENT_PRESETS[appState.preferences.accentColor] || ACCENT_PRESETS.blue;
+  const isDark = theme === 'dark';
+  document.documentElement.style.setProperty('--hig-blue', isDark ? accent.dark : accent.light);
+  document.documentElement.style.setProperty('--hig-blue-soft', isDark ? accent.softD : accent.softL);
+
+  // 同步声学微音效与触感震动引擎配置
+  if (Feedback && Feedback.configure) {
+    Feedback.configure({
+      hapticEnabled: Boolean(appState.preferences.hapticEnabled),
+      hapticLevel: appState.preferences.hapticLevel || 'medium',
+      soundEnabled: Boolean(appState.preferences.soundEnabled),
+      soundTheme: appState.preferences.soundTheme || 'droplet',
+      soundVolume: appState.preferences.soundVolume || 'normal',
+    });
+  }
+
+  const metaTheme = $('meta[name="theme-color"]');
+  if (metaTheme) metaTheme.setAttribute('content', theme === 'dark' ? '#000000' : '#f2f2f7');
+
+  LG.setTier(resolveGlassTier());
+
+  const moonIcon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>';
+  const sunIcon = '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>';
+  document.querySelectorAll('[data-toggle-theme]').forEach((btn) => {
+    btn.innerHTML = theme === 'dark' ? sunIcon : moonIcon;
+  });
+  requestAnimationFrame(() => LG.syncTabs());
+}
+
+function setTheme(nextTheme, silent = false) {
+  appState.preferences.theme = nextTheme === 'dark' ? 'dark' : 'light';
+  save();
+  applyPreferences();
+  if (ui.activeTab === 'profile') renderProfile();
+  if (!silent) {
+    notifyToast(appState.preferences.theme === 'dark' ? '已切换深空暗黑外观' : '已切换霜白浅色外观', 'blue');
+  }
+}
+
+function toggleTheme() {
+  setTheme(appState.preferences.theme === 'dark' ? 'light' : 'dark');
+}
+
+function toggleGlassTier() {
+  const current = resolveGlassTier();
+  appState.preferences.glassTier = current === 'flagship' ? 'lite' : 'flagship';
+  save();
+  applyPreferences();
+  if (ui.activeTab === 'profile') renderProfile();
+  notifyToast(
+    appState.preferences.glassTier === 'flagship' ? 'WebGL2 光学折射已开启' : '已切换低功耗轻量档',
+    'purple'
+  );
+}
+
+function onViewportScroll() {
+  const y = scrollViewport.scrollTop;
+  // 首页采用 X 风格自带吸顶顶栏，滚动时不重复弹出悬浮顶栏
+  floatingTopbar.classList.toggle('visible', ui.activeTab !== 'feed' && y > 32);
+  LG.notifyScroll(y);
+}
+
+// ─── 底部 Tab 切换 ─────────────────────────────────────────
+function switchTab(tabName) {
+  ui.activeTab = tabName;
+  document.querySelectorAll('.tab-view').forEach((v) => {
+    v.classList.toggle('active', v.id === `view-${tabName}`);
+  });
+  document.querySelectorAll('#bottomTabBar .dock-tab').forEach((btn) => {
+    const active = btn.dataset.tab === tabName;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-selected', String(active));
+  });
+  const activeView = $(`#view-${tabName}`);
+  if (activeView) topbarTitle.textContent = activeView.dataset.title || '校园墙';
+
+  scrollViewport.scrollTop = 0;
+  floatingTopbar.classList.remove('visible');
+  LG.notifyScroll(0);
+
+  if (tabName === 'feed') renderFeed();
+  if (tabName === 'hub') renderHub();
+  if (tabName === 'games') prefetchDuanlianOnce();
+  if (tabName === 'messages') renderMessages();
+  if (tabName === 'profile') renderProfile();
+
+  requestAnimationFrame(() => {
+    LG.bindTabs();
+    LG.syncTabs();
+  });
+}
+
+function updateUnreadBadge() {
+  const chatUnread = appState.chats.reduce((acc, c) => acc + (c.unread || 0), 0);
+  const notifUnread = buildAllNotifications().filter((n) => n.unread).length;
+  const reqCount = getIncomingFriendRequests().length;
+  // 好友申请已并入通知流，总角标避免重复叠加
+  const total = chatUnread + notifUnread;
+  const badge = $('#msgBadge');
+  if (badge) {
+    badge.textContent = total > 99 ? '99+' : String(total);
+    badge.classList.toggle('hidden', total === 0);
+  }
+  const reqBadge = $('#friendReqBadge');
+  if (reqBadge) {
+    reqBadge.textContent = reqCount > 99 ? '99+' : String(reqCount);
+    reqBadge.classList.toggle('hidden', reqCount === 0);
+  }
+  const tabDot = $('#xFriendsTabDot');
+  if (tabDot) {
+    tabDot.classList.toggle('hidden', reqCount === 0);
+  }
+}
+
+// ─── 一级/二级页面统一导航栈（原生右滑/系统返回键退出二级页） ─
+let pushedL2History = false;
+function openSheet(sheetId) {
+  const hadSheet = Boolean(ui.activeSheet);
+  closeAllSheets(false);
+  const el = $(`#${sheetId}`);
+  if (!el) return;
+  ui.activeSheet = sheetId;
+  sheetBackdrop.classList.add('open');
+  el.classList.add('open');
+  phoneScreen.classList.add('sheet-open');
+  if (el.classList.contains('l2-page')) {
+    phoneScreen.classList.add('l2-open');
+  } else {
+    phoneScreen.classList.remove('l2-open');
+  }
+  if (!IN_SHOWCASE && !hadSheet && el.classList.contains('l2-page')) {
+    try {
+      history.pushState({ l2: sheetId }, '', location.href);
+      pushedL2History = true;
+    } catch {}
+  }
+  LG.wake();
+}
+
+function closeAllSheets(clearBackdrop = true, fromPopState = false) {
+  const stage = $('#appStage');
+  if (stage) {
+    stage.style.transform = '';
+    stage.style.filter = '';
+  }
+  phoneScreen.classList.remove('l2-swiping');
+  document.querySelectorAll('.ios-sheet.open').forEach((s) => {
+    s.classList.remove('open', 'dragging', 'swiping');
+    s.style.transform = '';
+  });
+  if (clearBackdrop) {
+    if (ui.activeSheet) fx('back');
+    sheetBackdrop.classList.remove('open');
+    phoneScreen.classList.remove('sheet-open', 'l2-open');
+    ui.activeSheet = null;
+    document.body.classList.remove('kb-open');
+    if (document.activeElement && (document.activeElement.tagName === 'INPUT' || document.activeElement.tagName === 'TEXTAREA')) {
+      try { document.activeElement.blur(); } catch {}
+    }
+    if (!fromPopState && pushedL2History) {
+      pushedL2History = false;
+      try { history.back(); } catch {}
+    } else if (fromPopState) {
+      pushedL2History = false;
+    }
+  }
+  phoneScreen.scrollTop = 0;
+  LG.wake();
+}
+
+// iOS 原生左边缘右滑返回手势（1:1 跟手位移 + 主舞台视差联动）
+function bindL2EdgeSwipeBack() {
+  let activeSheetEl = null;
+  let startX = 0;
+  let startY = 0;
+  let startTime = 0;
+  let dx = 0;
+  let tracking = false;
+  let lockedHorizontal = false;
+  const stage = $('#appStage');
+
+  phoneScreen.addEventListener(
+    'touchstart',
+    (e) => {
+      if (!ui.activeSheet || e.touches.length !== 1) return;
+      const sheet = $(`#${ui.activeSheet}`);
+      if (!sheet || !sheet.classList.contains('l2-page') || !sheet.classList.contains('open')) return;
+      const rect = phoneScreen.getBoundingClientRect();
+      const relX = e.touches[0].clientX - rect.left;
+      // 仅在屏幕最左侧 38px 边缘触发，绝不干扰正文选择或横向滑动条
+      if (relX > 38) return;
+      activeSheetEl = sheet;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      startTime = Date.now();
+      dx = 0;
+      tracking = true;
+      lockedHorizontal = false;
+    },
+    { passive: true }
+  );
+
+  phoneScreen.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!tracking || !activeSheetEl) return;
+      const curX = e.touches[0].clientX - startX;
+      const curY = e.touches[0].clientY - startY;
+      if (!lockedHorizontal) {
+        if (Math.abs(curY) > Math.abs(curX) && Math.abs(curY) > 10) {
+          tracking = false;
+          return;
+        }
+        if (curX > 8) {
+          lockedHorizontal = true;
+          activeSheetEl.classList.add('swiping');
+          phoneScreen.classList.add('l2-swiping');
+        } else {
+          return;
+        }
+      }
+      const width = phoneScreen.clientWidth || 390;
+      dx = Math.max(0, Math.min(width, curX));
+      const progress = dx / width;
+      activeSheetEl.style.transform = `translate3d(${dx}px, 0, 0)`;
+      if (stage) {
+        const shift = -22 * (1 - progress);
+        const scale = 0.985 + 0.015 * progress;
+        const bright = 0.92 + 0.08 * progress;
+        stage.style.transform = `translate3d(${shift}%, 0, 0) scale(${scale.toFixed(4)})`;
+        stage.style.filter = `brightness(${bright.toFixed(3)})`;
+      }
+    },
+    { passive: true }
+  );
+
+  const finishSwipe = () => {
+    if (!tracking) return;
+    tracking = false;
+    if (!lockedHorizontal || !activeSheetEl) {
+      activeSheetEl = null;
+      return;
+    }
+    const width = phoneScreen.clientWidth || 390;
+    const elapsed = Math.max(1, Date.now() - startTime);
+    const velocity = dx / elapsed; // px/ms
+    activeSheetEl.classList.remove('swiping');
+    phoneScreen.classList.remove('l2-swiping');
+    if (dx > width * 0.32 || (dx > 48 && velocity > 0.45)) {
+      hapticTap(8);
+      closeAllSheets();
+    } else {
+      activeSheetEl.style.transform = '';
+      if (stage) {
+        stage.style.transform = '';
+        stage.style.filter = '';
+      }
+    }
+    activeSheetEl = null;
+  };
+
+  phoneScreen.addEventListener('touchend', finishSwipe, { passive: true });
+  phoneScreen.addEventListener('touchcancel', finishSwipe, { passive: true });
+}
+
+function bindSheetDragDismiss() {
+  document.querySelectorAll('[data-sheet-drag]').forEach((zone) => {
+    const sheet = $(`#${zone.dataset.sheetDrag}`);
+    if (!sheet) return;
+    let startY = 0;
+    let deltaY = 0;
+    let dragging = false;
+
+    zone.addEventListener('pointerdown', (e) => {
+      dragging = true;
+      startY = e.clientY;
+      deltaY = 0;
+      sheet.classList.add('dragging');
+      zone.setPointerCapture(e.pointerId);
+    });
+    zone.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      deltaY = Math.max(0, e.clientY - startY);
+      sheet.style.transform = `translateY(${deltaY}px)`;
+    });
+    const finish = () => {
+      if (!dragging) return;
+      dragging = false;
+      sheet.classList.remove('dragging');
+      if (deltaY > 96) {
+        closeAllSheets();
+      } else {
+        sheet.style.transform = '';
+      }
+    };
+    zone.addEventListener('pointerup', finish);
+    zone.addEventListener('pointercancel', finish);
+  });
+}
+
+// ─── 下拉刷新手势（非线性物理阻尼 + 轻震动反馈 + 真实同步结果） ─
+function bindPullToRefresh() {
+  let startY = 0;
+  let pulling = false;
+  let pullDist = 0;
+  let passedThreshold = false;
+
+  scrollViewport.addEventListener(
+    'touchstart',
+    (e) => {
+      if (scrollViewport.scrollTop <= 0 && e.touches.length === 1 && !ui.activeSheet) {
+        startY = e.touches[0].clientY;
+        pulling = true;
+        pullDist = 0;
+        passedThreshold = false;
+      }
+    },
+    { passive: true }
+  );
+
+  scrollViewport.addEventListener(
+    'touchmove',
+    (e) => {
+      if (!pulling || scrollViewport.scrollTop > 0) return;
+      const dy = e.touches[0].clientY - startY;
+      if (dy > 10) {
+        scrollViewport.classList.add('pulling');
+        // Apple 原生非线性橡皮筋阻尼，越拉越有张力
+        pullDist = 78 * (1 - Math.exp(-dy / 165));
+        scrollViewport.style.transform = `translate3d(0, ${pullDist.toFixed(1)}px, 0)`;
+        ptrIndicator.classList.add('active');
+        const ready = pullDist > 48;
+        if (ready && !passedThreshold) {
+          passedThreshold = true;
+          fx('refresh');
+        } else if (!ready) {
+          passedThreshold = false;
+        }
+        ptrLabel.textContent = ready ? '松手立即刷新' : '下拉刷新校园动态';
+      }
+    },
+    { passive: true }
+  );
+
+  const endPull = () => {
+    if (!pulling) return;
+    pulling = false;
+    scrollViewport.classList.remove('pulling');
+    if (pullDist > 48) {
+      // 悬停在刷新高度展示加载反馈，完成后弹簧回弹
+      scrollViewport.style.transform = 'translate3d(0, 44px, 0)';
+      ptrLabel.textContent = '正在同步最新动态...';
+      (async () => {
+        let synced = true;
+        if (Cloud && Cloud.getConfig().enabled && !IN_SHOWCASE) {
+          if (Cloud.resetRoutes) Cloud.resetRoutes();
+          synced = await syncFromCloud(true);
+        } else {
+          await new Promise((r) => setTimeout(r, 320));
+        }
+        scrollViewport.style.transform = '';
+        refreshCurrentTab();
+        ptrIndicator.classList.remove('active');
+        if (synced) {
+          notifyToast('校园动态已是最新', 'green');
+        } else {
+          notifyToast('网络波动，请稍后重试刷新', 'orange');
+        }
+      })();
+    } else {
+      scrollViewport.style.transform = '';
+      ptrIndicator.classList.remove('active');
+    }
+    pullDist = 0;
+  };
+
+  scrollViewport.addEventListener('touchend', endPull, { passive: true });
+  scrollViewport.addEventListener('touchcancel', endPull, { passive: true });
+}
+
+function refreshCurrentTab() {
+  if (ui.activeTab === 'feed') renderFeed();
+  else if (ui.activeTab === 'hub') renderHub();
+  else if (ui.activeTab === 'messages') renderMessages();
+  else if (ui.activeTab === 'profile') renderProfile();
+  if (ui.activeSheet === 'detailSheet' && ui.detailPostId) {
+    const p = appState.posts.find((x) => x.id === ui.detailPostId);
+    if (p) renderDetailSheet(p);
+  }
+  if (ui.activeSheet === 'searchSheet') renderSearchSheet();
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：全屏切换、打开搜索、切换主题、点图看大图。返回 true 表示已处理。
+function handleShellClick(e) {
+  if (e.target.closest('[data-toggle-fullscreen]')) {
+    toggleFullscreen();
+    return true;
+  }
+  if (e.target.closest('[data-open-search]')) {
+    openSearchSheet();
+    return true;
+  }
+  if (e.target.closest('[data-toggle-theme]')) {
+    toggleTheme();
+    return true;
+  }
+
+  const zoomEl = e.target.closest('[data-zoom-img]');
+  if (zoomEl) {
+    $('#lightboxImg').src = zoomEl.dataset.zoomImg;
+    $('#lightbox').classList.add('open');
+    return true;
+  }
+  return false;
+}

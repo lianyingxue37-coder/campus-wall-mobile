@@ -1,0 +1,519 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 首页信息流与全校搜索
+ * 校园速报与分类频道、结构化帖子模块、帖子卡片、双流时间线、全校搜索（搜帖 + 搜同学）。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── 渲染：校园实时速报 + 液态分类频道 ─────────────────────
+function renderPulseAndCategories() {
+  const pulseEl = $('#pulseStrip');
+  if (IN_SHOWCASE) {
+    pulseEl.style.display = '';
+    pulseEl.innerHTML = D.CAMPUS_PULSE.map(
+      (p) => `
+        <button type="button" class="pulse-card lg-tactile" data-pulse-post="${p.actionPostId || ''}" data-pulse-cat="${p.actionCat || ''}">
+          <span class="pulse-tag ${p.tone}">${esc(p.tag)}</span>
+          <span>${esc(p.text)}</span>
+        </button>
+      `
+    ).join('');
+  } else {
+    // 真实应用不显示伪造的校园速报，保持纯粹真实空态
+    pulseEl.innerHTML = '';
+    pulseEl.style.display = 'none';
+  }
+
+  const catEl = $('#categoryTabs');
+  catEl.innerHTML = D.CATEGORIES.map(
+    (c) => `
+      <button type="button" class="lg-tab ${ui.feedCategory === c.id ? 'active' : ''}" data-cat="${c.id}" role="tab">
+        ${esc(c.label)}
+      </button>
+    `
+  ).join('');
+  LG.bindTabs(catEl.parentElement);
+  requestAnimationFrame(() => LG.syncTabGroup(catEl));
+}
+
+// ─── 渲染：结构化业务模块（区分本人/他人权限合理性） ────────
+function renderStructuredModule(post) {
+  const m = post.meta || {};
+  const me = getActiveUser();
+  const isMine = Boolean(me && post.authorId === me.id);
+
+  if (post.type === 'confess') {
+    return `
+        <div class="structured-box confess-box">
+          <span class="confess-target">💘 @${esc(m.target || '心动同学')}</span>
+          <span class="confess-mood">${esc(m.mood || '表白上墙')}</span>
+        </div>
+      `;
+  }
+
+  if (post.type === 'secret') {
+    return `
+        <div class="structured-box secret-box">
+          <span class="secret-mood">🌙 心情 · ${esc(m.mood || '匿名倾诉')}</span>
+          <button type="button" class="cta-chip ${m.hugged ? 'purple' : 'muted'} lg-tactile" data-action="hug" data-id="${post.id}">
+            ${m.hugged ? '已抱抱' : '隔空抱抱'} <span class="tabular-nums">${m.hugs || 0}</span>
+          </button>
+        </div>
+      `;
+  }
+
+  if (post.type === 'lost') {
+    const isFound = m.lostKind === 'found';
+    const label = m.resolved ? '已找回' : isFound ? '拾到招领' : '急寻失物';
+    const ctaText = isMine
+      ? m.resolved ? '重新开启' : '标记已找回'
+      : m.resolved ? '已完结' : isFound ? '联系认领' : '提供线索';
+    const ctaAction = isMine ? 'toggle-resolved' : m.resolved ? 'detail' : 'claim';
+    return `
+        <div class="structured-box">
+          <div class="lost-row">
+            <div>
+              <div class="lost-info-title">
+                <span class="lost-status-dot ${m.resolved ? 'resolved' : ''}"></span>
+                <span>${esc(m.itemName || '校园物品')} · ${label}</span>
+              </div>
+              <div class="lost-meta-line">📍 ${esc(m.location || '校内')}</div>
+            </div>
+            <button type="button" class="cta-chip ${m.resolved ? 'muted' : 'orange'} lg-tactile"
+              data-action="${ctaAction}" data-id="${post.id}">
+              ${ctaText}
+            </button>
+          </div>
+        </div>
+      `;
+  }
+
+  if (post.type === 'market') {
+    const ctaText = isMine
+      ? m.sold ? '重新上架' : '标记已出'
+      : m.sold ? '已出' : '想要 · 私聊';
+    const ctaAction = isMine ? 'toggle-sold' : 'inquire';
+    return `
+        <div class="structured-box">
+          <div class="market-row">
+            <div>
+              <div class="price-group tabular-nums">
+                <span class="price-now">¥${Number(m.price || 0).toLocaleString()}</span>
+                ${m.originalPrice ? `<span class="price-orig">¥${Number(m.originalPrice).toLocaleString()}</span>` : ''}
+              </div>
+              <div class="market-meta">${esc(m.condition || '成色良好')} · ${esc(m.campus || '校内面交')}</div>
+            </div>
+            <button type="button" class="cta-chip ${m.sold ? 'muted' : 'green'} lg-tactile"
+              data-action="${ctaAction}" data-id="${post.id}" ${!isMine && m.sold ? 'disabled' : ''}>
+              ${ctaText}
+            </button>
+          </div>
+        </div>
+      `;
+  }
+
+  if (post.type === 'carpool') {
+    const total = Math.max(2, Number(m.totalSeats || 4));
+    const taken = Math.min(total, Number(m.takenSeats || 1));
+    const full = taken >= total && !m.joined;
+    let dots = '';
+    for (let i = 0; i < total; i++) {
+      dots += `<span class="seat-dot ${i < taken ? 'taken' : ''}"></span>`;
+    }
+    const ctaLabel = isMine
+      ? full ? '已满员' : '我的行程 · 招募中'
+      : m.joined ? '已上车 · 退出' : full ? '已满员' : '申请上车';
+    return `
+        <div class="structured-box">
+          <div class="carpool-route">
+            <span>${esc(m.from || '校门口')}</span>
+            <span class="route-arrow">───►</span>
+            <span>${esc(m.to || '目的地')}</span>
+          </div>
+          <div class="carpool-bottom">
+            <div class="carpool-meta tabular-nums">
+              <span>🕒 ${esc(m.departTime || '待定')}</span>
+              <span>${esc(m.cost || 'AA')}</span>
+              <span class="seat-dots">${dots} ${taken}/${total}</span>
+            </div>
+            <button type="button" class="cta-chip ${isMine || m.joined ? 'muted' : 'indigo'} lg-tactile"
+              data-action="${isMine ? 'detail' : 'carpool'}" data-id="${post.id}" ${!isMine && full ? 'disabled' : ''}>
+              ${ctaLabel}
+            </button>
+          </div>
+        </div>
+      `;
+  }
+
+  if (post.type === 'poll' && Array.isArray(m.options)) {
+    const totalVotes = m.options.reduce((s, o) => s + (o.votes || 0), 0);
+    const hasVoted = Boolean(m.votedOptionId);
+    const optsHtml = m.options
+      .map((opt) => {
+        const pct = totalVotes > 0 ? Math.round(((opt.votes || 0) / totalVotes) * 100) : 0;
+        const isSelected = m.votedOptionId === opt.id;
+        return `
+            <button type="button" class="poll-opt lg-tactile ${isSelected ? 'selected' : ''}"
+              data-action="vote" data-id="${post.id}" data-opt="${opt.id}">
+              <span class="poll-fill" style="width: ${hasVoted ? pct : 0}%"></span>
+              <span class="poll-opt-label">${isSelected ? '✓ ' : ''}${esc(opt.label)}</span>
+              <span class="poll-opt-pct tabular-nums">${hasVoted ? `${pct}%` : '投票'}</span>
+            </button>
+          `;
+      })
+      .join('');
+    return `
+        <div class="structured-box">
+          <div class="poll-list">${optsHtml}</div>
+          <div class="poll-foot tabular-nums">
+            <span>共 ${totalVotes} 人参与投票</span>
+            <span>${esc(m.endsIn || '进行中')}</span>
+          </div>
+        </div>
+      `;
+  }
+
+  return '';
+}
+
+function renderSchoolBadge(text) {
+  const s = String(text || '');
+  if (s.includes('子华') && !s.includes('三彩')) {
+    return '<span class="post-school-tag zihua"><img src="icons/school-zihua.png" alt="子华" width="14" height="14" />子华</span>';
+  }
+  if (s.includes('三彩') && !s.includes('子华')) {
+    return '<span class="post-school-tag sancai"><img src="icons/school-sancai.png" alt="三彩" width="14" height="14" />三彩</span>';
+  }
+  return '';
+}
+
+function formatSchoolCollege(school, grade) {
+  const sc = (school || '').trim();
+  const gr = (grade || '').trim();
+  if (sc && gr) return `${sc} · ${gr}`;
+  return sc || gr || '子华×三彩同学';
+}
+
+function parseSchoolCollege(raw) {
+  const s = String(raw || '').trim();
+  if (s.includes('子华')) {
+    return { school: '子华中学', grade: s.replace(/^.*子华[^·\s]*\s*·?\s*/, '').trim() };
+  }
+  if (s.includes('三彩')) {
+    return { school: '三彩实验', grade: s.replace(/^.*三彩[^·\s]*\s*·?\s*/, '').trim() };
+  }
+  if (s.includes('其他学校')) {
+    return { school: '其他学校', grade: s.replace(/^其他学校\s*·?\s*/, '').trim() };
+  }
+  return { school: '其他学校', grade: s === '本校同学' ? '' : s };
+}
+
+function renderPostCard(post, options = {}) {
+  const mediaHtml =
+    post.media && post.media.length
+      ? `<div class="post-media" data-zoom-img="${esc(post.media[0])}">
+             <img src="${esc(post.media[0])}" alt="校园墙配图" loading="lazy" />
+           </div>`
+      : '';
+
+  const tagsHtml =
+    post.tags && post.tags.length
+      ? `<div class="post-tags">${post.tags.map((t) => `<span class="tag-chip">#${esc(t)}</span>`).join('')}</div>`
+      : '';
+
+  const me = getActiveUser();
+  const canDelete = Boolean(options.allowDelete && me && post.authorId === me.id);
+  const canUnreport = Boolean(options.allowUnreport);
+  const isFriendsOnly = post.meta && post.meta.visibility === 'friends';
+  const canOpenUser = !post.isAnonymous && post.authorId && !String(post.authorId).startsWith('u_other_');
+  const userAttr = canOpenUser ? `data-open-user="${esc(post.authorId)}"` : '';
+  const peerProf = canOpenUser ? resolveUserProfile(post.authorId, post) : null;
+  const officialPost = isOfficialPost(post, peerProf);
+  // 官方内容免校区分区校徽，直接展示专属「官方内容」认证标签
+  const schoolBadge = post.isAnonymous || officialPost ? '' : renderSchoolBadge(post.college);
+  const officialPill = officialPost ? '<span class="official-content-pill">官方内容</span>' : '';
+  const onlineDot = peerProf && isUserOnline(peerProf.last_seen_at) ? '<span class="x-online-dot" title="在线"></span>' : '';
+  const postAvatarUrl = !post.isAnonymous ? (peerProf && peerProf.avatar_url) || (post.meta && post.meta.avatarUrl) || '' : '';
+  const postTitleBadge = !post.isAnonymous
+    ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''), 'sm', peerProf)
+    : '';
+  const submetaText = post.isAnonymous ? '' : officialPost ? '纸飞机官方 · 全双校同步' : post.college || '';
+
+  return `
+      <article class="post-card ${officialPost ? 'is-official-post' : ''}" data-post-id="${post.id}">
+        ${post.meta && post.meta.pinned ? '<div style="margin-bottom:6px;padding-left:52px;"><span class="tag-chip" style="background:var(--hig-orange-soft);color:var(--hig-orange);font-weight:700">📌 置顶公告</span></div>' : ''}
+        <div class="x-post-row">
+          <div class="x-avatar-col">
+            <button type="button" class="avatar x-avatar-btn" ${userAttr} style="background: ${esc((peerProf && peerProf.avatar_bg) || post.avatarBg || '#007AFF')}">${renderAvatarInner(postAvatarUrl, post.avatarText || '校')}</button>
+            ${onlineDot}
+          </div>
+          <div class="x-post-main">
+            <div class="x-post-header">
+              <div class="x-author-line">
+                <span class="x-author-name" ${userAttr}>${esc(post.author)}${postTitleBadge}</span>
+                ${officialPill}
+                ${schoolBadge}
+                ${post.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}
+                ${isFriendsOnly ? '<span class="x-vis-badge">👥 好友可见</span>' : ''}
+                <span class="x-author-sub">· ${D.formatRelativeTime(post.createdAt)}</span>
+              </div>
+              <span class="type-badge ${officialPost ? 'official' : esc(post.type)}">${officialPost ? '官方发布' : esc(TYPE_LABELS[post.type] || '动态')}</span>
+            </div>
+            ${submetaText ? `<div class="post-submeta" style="margin-bottom:4px">${esc(submetaText)}</div>` : ''}
+
+            <div class="post-body" data-action="detail" data-id="${post.id}">${esc(post.content)}</div>
+            ${mediaHtml}
+            ${renderStructuredModule(post)}
+            ${tagsHtml}
+
+            <div class="post-actions">
+              <button type="button" class="action-btn lg-tactile" data-action="detail" data-id="${post.id}" aria-label="评论">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
+                <span class="tabular-nums">${post.comments.length}</span>
+              </button>
+
+              <button type="button" class="action-btn lg-tactile" data-action="share" data-id="${post.id}" aria-label="转发">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/></svg>
+                <span>转发</span>
+              </button>
+
+              <button type="button" class="action-btn lg-tactile ${post.liked ? 'liked' : ''}" data-action="like" data-id="${post.id}" aria-label="点赞">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="${post.liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+                <span class="tabular-nums">${post.likes}</span>
+              </button>
+
+              ${
+              canUnreport
+                ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-blue)" data-action="unreport" data-id="${post.id}">恢复</button>`
+                : canDelete
+                ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-blue)" data-action="edit-post" data-id="${post.id}">编辑</button>
+                     <button type="button" class="action-btn lg-tactile" style="color: var(--hig-red)" data-action="delete" data-id="${post.id}">删除</button>`
+                : `<button type="button" class="action-btn lg-tactile ${post.bookmarked ? 'bookmarked' : ''}" data-action="bookmark" data-id="${post.id}" aria-label="收藏">
+                       <svg width="16" height="16" viewBox="0 0 24 24" fill="${post.bookmarked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
+                     </button>`
+            }
+            </div>
+          </div>
+        </div>
+      </article>
+    `;
+}
+
+function renderSuggestedFriendsStrip() {
+  const me = getActiveUser();
+  if (!me || IN_SHOWCASE) return '';
+  const friendIds = getAcceptedFriendIds();
+  const candidates = social.profiles
+    .filter((p) => p.id !== me.id && !friendIds.has(p.id) && !isUserBlocked(p.id))
+    .slice(0, 8);
+  if (!candidates.length) return '';
+  return `
+      <div class="suggest-friends-box">
+        <div class="suggest-friends-head">
+          <span>✨ 推荐认识的同学</span>
+          <button type="button" class="sheet-text-btn" style="font-size:12.5px;min-height:24px" id="jumpFriendsHubBtn">更多 ›</button>
+        </div>
+        <div class="suggest-friends-scroll">
+          ${candidates
+          .map((u) => {
+            const rel = getFriendshipWith(u.id).relation;
+            const btnLabel = rel === 'outgoing' ? '已申请' : rel === 'incoming' ? '同意' : '+ 加好友';
+            const btnCls = rel === 'outgoing' ? 'muted' : 'primary';
+            return `
+                <div class="suggest-card">
+                  <button type="button" class="avatar x-avatar-btn" data-open-user="${esc(u.id)}" style="background:${esc(u.avatar_bg || '#007AFF')};width:42px;height:42px;font-size:16px">${esc((u.nickname || '同').slice(0, 1))}</button>
+                  <div class="suggest-name" data-open-user="${esc(u.id)}">${esc(u.nickname || '校园同学')}</div>
+                  <div class="suggest-sub">${esc(u.college || '子华×三彩')}</div>
+                  <button type="button" class="friend-mini-btn ${btnCls} lg-tactile" style="width:100%;margin-top:3px" data-friend-action="${rel === 'incoming' ? 'accept' : 'add'}" data-uid="${esc(u.id)}" ${rel === 'outgoing' ? 'disabled' : ''}>${btnLabel}</button>
+                </div>
+              `;
+          })
+          .join('')}
+        </div>
+      </div>
+    `;
+}
+
+// ─── 渲染：X 风格双流时间线 Feed ───────────────────────────
+function renderFeed() {
+  syncHeaderAvatar();
+  const reportedSet = new Set(appState.reportedIds || []);
+  let list = appState.posts.filter((p) => !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
+  const feedEl = $('#feedList');
+  const me = getActiveUser();
+
+  if (ui.feedScope === 'friends') {
+    if (!me && !IN_SHOWCASE) {
+      $('#feedCount').textContent = '登录后解锁好友动态流';
+      feedEl.innerHTML = `
+          <div class="empty-box">
+            <div style="font-size:28px;margin-bottom:8px">👥</div>
+            <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:6px">登录纸飞机，查看好友专属动态</div>
+            <div style="margin-bottom:14px">添加子华、三彩同学为好友后，这里会第一时间展示 TA 们的动态与好友圈私密分享。</div>
+            <button type="button" class="cta-chip blue lg-tactile" id="openLoginBtn" style="min-height:38px;padding:0 20px">立即登录</button>
+          </div>`;
+      return;
+    }
+    const friendIds = getAcceptedFriendIds();
+    list = list.filter((p) => (me && p.authorId === me.id) || (friendIds.has(p.authorId) && !p.isAnonymous));
+  }
+
+  if (ui.feedCategory !== 'all') {
+    list = list.filter((p) => p.type === ui.feedCategory);
+  }
+  if (ui.feedSchool !== 'all') {
+    const kw = ui.feedSchool === 'zihua' ? '子华' : '三彩';
+    list = list.filter((p) => {
+      // 官方内容无视单校分区限制，在子华中学与三彩实验两个频道均全量展示
+      if (isOfficialPost(p)) return true;
+      const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
+      return hay.includes(kw);
+    });
+  }
+  if (ui.feedSort === 'anon') {
+    list = list.filter((p) => p.isAnonymous);
+  }
+  if (ui.feedSort === 'hot') {
+    list.sort((a, b) => {
+      const pa = a.meta && a.meta.pinned ? 1 : 0;
+      const pb = b.meta && b.meta.pinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return b.likes + b.comments.length * 4 - (a.likes + a.comments.length * 4);
+    });
+  } else {
+    list.sort((a, b) => {
+      const pa = a.meta && a.meta.pinned ? 1 : 0;
+      const pb = b.meta && b.meta.pinned ? 1 : 0;
+      if (pa !== pb) return pb - pa;
+      return b.createdAt - a.createdAt;
+    });
+  }
+
+  const scopePrefix = ui.feedScope === 'friends' ? '好友圈 · ' : '';
+  const schoolPrefix = ui.feedSchool === 'zihua' ? '子华中学 · ' : ui.feedSchool === 'sancai' ? '三彩实验 · ' : '';
+  $('#feedCount').textContent = `${scopePrefix}${schoolPrefix}共 ${list.length} 条动态`;
+
+  const suggestHtml = ui.feedScope === 'friends' ? renderSuggestedFriendsStrip() : '';
+  if (!list.length) {
+    if (ui.cloudSyncingFirst && !IN_SHOWCASE) {
+      $('#feedCount').textContent = '正在同步最新校园动态…';
+      feedEl.innerHTML = Array.from({ length: 3 })
+        .map(
+          () => `
+          <div class="skeleton-card" aria-hidden="true">
+            <div class="skel-avatar skel-shimmer"></div>
+            <div class="skel-col">
+              <div class="skel-line skel-shimmer" style="width:42%"></div>
+              <div class="skel-line skel-shimmer" style="width:94%"></div>
+              <div class="skel-line skel-shimmer" style="width:76%"></div>
+              <div class="skel-line skel-shimmer" style="width:55%;height:10px;margin-top:4px"></div>
+            </div>
+          </div>`
+        )
+        .join('');
+      return;
+    }
+    feedEl.innerHTML = `
+        ${suggestHtml}
+        <div class="empty-box">
+          <div class="school-empty-logos">
+            <img class="school-collab-emblem" src="icons/school-zihua.png" alt="子华" style="width:34px;height:34px" />
+            <span class="school-collab-x">×</span>
+            <img class="school-collab-emblem" src="icons/school-sancai.png" alt="三彩" style="width:34px;height:34px" />
+          </div>
+          <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">${ui.feedScope === 'friends' ? '好友动态还空着' : '纸飞机 · 子华 × 三彩联校墙'}</div>
+          <div>${ui.feedScope === 'friends' ? '快去「消息与好友 → 好友」加几个同校好友，或自己发一条「仅好友可见」吧！' : `${schoolPrefix ? '该校频道' : '该频道'}暂时还没有纸飞机落脚，点右下角「+」发出第一条吧！`}</div>
+        </div>`;
+    return;
+  }
+  const animateEnter = ui.feedAnimateNext;
+  ui.feedAnimateNext = false;
+  feedEl.innerHTML = `${suggestHtml}${list
+    .map((p, idx) => {
+      const html = renderPostCard(p);
+      if (!animateEnter || idx >= 8) return html;
+      return html.replace('<article class="post-card', `<article style="--stagger:${idx}" class="post-card card-enter`);
+    })
+    .join('')}`;
+}
+
+// ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──
+function openSearchSheet() {
+  const inp = $('#searchInput');
+  if (inp) inp.value = ui.searchQuery || '';
+  renderSearchSheet();
+  openSheet('searchSheet');
+  setTimeout(() => $('#searchInput')?.focus(), 220);
+}
+
+function renderSearchSheet() {
+  const q = ui.searchQuery.trim().toLowerCase();
+  const clearBtn = $('#clearSearchInputBtn');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+
+  const reportedSet = new Set(appState.reportedIds || []);
+  const me = getActiveUser();
+  const matchedUsers = q
+    ? social.profiles
+        .filter((u) => {
+          if (isUserBlocked(u.id)) return false;
+          if (me && u.id === me.id) return false;
+          const hay = `${u.nickname || ''} ${u.college || ''} ${u.bio || ''}`.toLowerCase();
+          return hay.includes(q);
+        })
+        .slice(0, 6)
+    : [];
+
+  const matches = q
+    ? appState.posts.filter((p) => {
+        if (reportedSet.has(p.id) || isUserBlocked(p.authorId)) return false;
+        const blob = [
+          p.content,
+          p.author,
+          p.college,
+          ...(p.tags || []),
+          p.meta?.itemName,
+          p.meta?.location,
+          p.meta?.from,
+          p.meta?.to,
+          p.meta?.target,
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return blob.includes(q);
+      })
+    : [];
+
+  const usersBlock = matchedUsers.length
+    ? `<div class="friends-section-title" style="margin-top:0"><span>相关同学 (${matchedUsers.length})</span></div>
+         <div style="margin-bottom:12px">${matchedUsers.map((u) => renderFriendCardRow(u, 'discover')).join('')}</div>`
+    : '';
+
+  $('#searchSheetBody').innerHTML = !q
+    ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">子华 × 三彩大家都在搜</div>
+         <div class="hot-grid">
+           ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
+         </div>`
+    : matchedUsers.length || matches.length
+    ? `${usersBlock}
+         ${
+         matches.length
+           ? `<div style="font-size:12px;color:var(--hig-text-3);margin-bottom:10px;">找到 ${matches.length} 条相关动态</div>
+                <div class="feed-list x-timeline" style="margin:0 -16px;padding-bottom:8px">${matches.map((p) => renderPostCard(p)).join('')}</div>`
+           : ''
+       }`
+    : `<div class="empty-box">未找到包含「${esc(ui.searchQuery)}」的同学或动态，换个关键词试试吧。</div>`;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：点搜索热词。返回 true 表示已处理。
+function handleSearchClick(e) {
+  const hotWord = e.target.closest('[data-hot-word]');
+  if (hotWord) {
+    ui.searchQuery = hotWord.dataset.hotWord;
+    if ($('#searchInput')) $('#searchInput').value = ui.searchQuery;
+    renderSearchSheet();
+    return true;
+  }
+  return false;
+}

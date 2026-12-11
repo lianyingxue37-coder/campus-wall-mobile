@@ -1,0 +1,431 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 帖子：详情、评论、编辑、举报与帖子操作
+ * 帖子详情与评论回复、编辑我的帖子、深链直达帖子、点赞 / 收藏 / 删除等 data-action 操作。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── SHEET 2：帖子详情、评论回复与本人删除/他人举报 ────────
+function openDetailSheet(postId, highlightCommentId = '') {
+  const post = appState.posts.find((p) => p.id === postId);
+  if (!post) return;
+  ui.detailPostId = postId;
+  ui.detailReporting = false;
+  const me = getActiveUser();
+  const ownerOrReportBtn = $('#detailOwnerOrReportBtn');
+  if (ownerOrReportBtn) {
+    ownerOrReportBtn.textContent = me && post.authorId === me.id ? '删除' : '举报';
+  }
+  renderDetailSheet(post, highlightCommentId);
+  openSheet('detailSheet');
+  if (highlightCommentId) {
+    setTimeout(() => {
+      const targetCmt = document.querySelector(`[data-comment-row="${CSS.escape ? CSS.escape(highlightCommentId) : highlightCommentId}"]`);
+      if (targetCmt) {
+        targetCmt.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        targetCmt.classList.add('comment-flash');
+      }
+    }, 320);
+  }
+}
+
+function renderDetailSheet(post, highlightCommentId = '') {
+  const reportPanel = ui.detailReporting
+    ? `<div class="report-box">
+           <div style="font-size:13px;font-weight:700;color:var(--hig-red)">选择举报原因（提交后该帖将立刻为你折叠）</div>
+           <div class="report-grid">
+             ${(Mod ? Mod.REPORT_REASONS : [])
+             .map(
+               (r) => `<button type="button" class="filter-chip lg-tactile" data-submit-report="${esc(r.label)}">${esc(r.label)}</button>`
+             )
+             .join('')}
+           </div>
+         </div>`
+    : '';
+
+  const me = getActiveUser();
+  const isPostOwner = Boolean(me && post.authorId === me.id);
+  const visibleComments = (post.comments || []).filter((c) => !c.authorId || !isUserBlocked(c.authorId));
+  const commentsHtml = visibleComments.length
+    ? visibleComments
+        .map((c) => {
+          const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
+          const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
+          const cmtProf = !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
+          const cmtBadge = cmtProf ? renderTitleBadge(cmtProf.equipped_title, 'sm', cmtProf) : '';
+          return `
+          <div class="comment-item ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
+            <div class="comment-head">
+              <span class="comment-author">${esc(c.author)}${cmtBadge} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
+              <span class="comment-time">${esc(c.time)}</span>
+            </div>
+            <div class="comment-text">${esc(c.text)}</div>
+            <div class="comment-foot">
+              <button type="button" class="comment-mini-btn x-text-btn ${c.liked ? 'liked' : ''}" data-like-comment="${c.id}">
+                ♥ <span class="tabular-nums">${c.likes || 0}</span>
+              </button>
+              <button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.author)}">回复</button>
+              ${isMyCmt ? `<button type="button" class="comment-mini-btn x-text-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
+            </div>
+          </div>
+        `;
+        })
+        .join('')
+    : `<div class="empty-box" style="padding: 22px">还没有评论，快来发表第一条温暖留言吧～</div>`;
+
+  $('#detailSheetBody').innerHTML = `
+      ${reportPanel}
+      ${isPostOwner ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" class="cta-chip muted lg-tactile" data-action="edit-post" data-id="${post.id}" style="min-height:30px;padding:0 12px;font-size:12.5px">✏️ 编辑我的动态</button></div>` : ''}
+      ${renderPostCard(post)}
+      <div style="margin-top: 16px; font-size: 13px; font-weight: 600; color: var(--hig-text-3); padding: 0 4px;">
+        全部评论 (${visibleComments.length})
+      </div>
+      <div class="comment-list">${commentsHtml}</div>
+    `;
+}
+
+async function submitComment(e) {
+  e.preventDefault();
+  if (!requireAuth('发表评论')) return;
+  const me = getActiveUser();
+  const input = $('#commentInput');
+  const text = input.value.trim();
+  if (!ui.detailPostId) return;
+  const modCheck = Mod ? Mod.checkContent(text) : { ok: Boolean(text), reason: '请输入评论内容' };
+  if (!modCheck.ok) {
+    notifyToast(modCheck.reason, 'orange');
+    return;
+  }
+  const rate = Mod ? Mod.checkRateLimit('comment', 2500) : { ok: true };
+  if (!rate.ok) {
+    notifyToast(rate.reason, 'orange');
+    return;
+  }
+
+  const post = appState.posts.find((p) => p.id === ui.detailPostId);
+  if (!post) return;
+
+  const newComment = {
+    id: `c_${Date.now()}`,
+    authorId: me ? me.id : '',
+    author: ui.commentAnon ? me.anonAlias : `${me.name} · ${me.college}`,
+    isAnonymous: ui.commentAnon,
+    time: '刚刚',
+    text,
+    likes: 0,
+    liked: false,
+  };
+  post.comments.push(newComment);
+  input.value = '';
+  save();
+  renderDetailSheet(post);
+  refreshCurrentTab();
+
+  if (Cloud && Cloud.getConfig().enabled) {
+    Cloud.addComment(post.id, newComment)
+      .then((savedRow) => {
+        if (savedRow && savedRow.id) {
+          newComment.id = savedRow.id;
+          save();
+          if (ui.activeSheet === 'detailSheet' && ui.detailPostId === post.id) renderDetailSheet(post);
+        }
+      })
+      .catch((err) => notifyToast(`评论同步失败：${err.message}`, 'orange'));
+  }
+  fx('send');
+  notifyToast('评论已送达', 'blue');
+}
+
+// ─── SHEET 10：编辑我的帖子 ────────────────────────────────
+function openEditPostSheet(postId) {
+  const post = appState.posts.find((p) => p.id === postId);
+  const me = getActiveUser();
+  if (!post || !me || post.authorId !== me.id) return;
+  ui.editingPostId = postId;
+  $('#editPostSheetBody').innerHTML = `
+      <div class="field-card">
+        <label class="field-label">动态正文</label>
+        <textarea class="field-textarea" id="editPostContent" maxlength="800" style="min-height:130px">${esc(post.content)}</textarea>
+      </div>
+      <div class="field-card">
+        <label class="field-label">话题标签（空格分隔）</label>
+        <input class="field-input" id="editPostTags" value="${esc((post.tags || []).join(' '))}" placeholder="子华中学 三彩实验 校园日常" />
+      </div>
+      <p style="font-size:12px;color:var(--hig-text-4);padding:0 4px">修改后将保留原有评论与点赞数，并同步更新至全校动态流。</p>
+    `;
+  openSheet('editPostSheet');
+}
+
+function tryOpenPendingDeepLink() {
+  const targetId = ui.pendingDeepLinkPostId;
+  if (!targetId) return;
+  if (appState.posts.some((p) => p.id === targetId)) {
+    ui.pendingDeepLinkPostId = null;
+    openDetailSheet(targetId);
+    try {
+      history.replaceState(null, '', `${location.pathname}${location.search}`);
+    } catch {}
+  }
+}
+
+// ─── 帖子业务动作处理 ──────────────────────────────────────
+function handleAction(action, postId, targetEl) {
+  const post = appState.posts.find((p) => p.id === postId);
+  if (!post) return;
+
+  if (action === 'like') {
+    post.liked = !post.liked;
+    post.likes = Math.max(0, post.likes + (post.liked ? 1 : -1));
+    if (post.liked) {
+      fx('like');
+      spawnHeartSparks(targetEl, '#FF2D55');
+    } else {
+      fx('tap');
+    }
+    save();
+    refreshCurrentTab();
+    if (post.liked) {
+      const freshBtn = document.querySelector(`[data-action="like"][data-id="${CSS.escape ? CSS.escape(post.id) : post.id}"]`);
+      if (freshBtn) {
+        freshBtn.classList.add('like-pop');
+        setTimeout(() => freshBtn.classList.remove('like-pop'), 440);
+      }
+    }
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.updatePostInteraction(post.id, { likes_count: post.likes }).catch(() => {});
+    }
+    if (post.liked) notifyToast('已赞 · 为同学助力', 'pink');
+    return;
+  }
+
+  if (action === 'bookmark') {
+    post.bookmarked = !post.bookmarked;
+    fx(post.bookmarked ? 'like' : 'tap');
+    save();
+    refreshCurrentTab();
+    notifyToast(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
+    return;
+  }
+
+  if (action === 'hug') {
+    post.meta.hugged = !post.meta.hugged;
+    post.meta.hugs = (post.meta.hugs || 0) + (post.meta.hugged ? 1 : -1);
+    fx(post.meta.hugged ? 'like' : 'tap');
+    save();
+    refreshCurrentTab();
+    if (post.meta.hugged) notifyToast('已向树洞送出隔空抱抱', 'purple');
+    return;
+  }
+
+  if (action === 'vote') {
+    const optId = targetEl.dataset.opt;
+    if (post.meta.votedOptionId) {
+      notifyToast('你已经参与过该投票啦', 'blue');
+      return;
+    }
+    const opt = post.meta.options.find((o) => o.id === optId);
+    if (!opt) return;
+    opt.votes += 1;
+    post.meta.votedOptionId = optId;
+    save();
+    refreshCurrentTab();
+    if (Cloud && Cloud.getConfig().enabled) {
+      const cleanMeta = { ...post.meta };
+      delete cleanMeta.votedOptionId;
+      Cloud.updatePostInteraction(post.id, { meta: cleanMeta }).catch(() => {});
+    }
+    notifyToast(`投票成功：${opt.label.slice(0, 12)}`, 'blue');
+    return;
+  }
+
+  if (action === 'carpool') {
+    if (!requireAuth('申请拼车')) return;
+    if (post.meta.joined) {
+      post.meta.joined = false;
+      post.meta.takenSeats = Math.max(1, post.meta.takenSeats - 1);
+      notifyToast('已退出该拼车行程', 'orange');
+    } else if (post.meta.takenSeats < post.meta.totalSeats) {
+      post.meta.joined = true;
+      post.meta.takenSeats += 1;
+      openOrCreateChat(
+        post.author,
+        post.college,
+        post.avatarBg,
+        post.avatarText,
+        `拼车 · ${post.meta.from} → ${post.meta.to} (${post.meta.departTime})`,
+        `同学你好，我已加入你的拼车行程（${post.meta.departTime}），届时提前联系～`,
+        false,
+        post.isAnonymous ? '' : post.authorId
+      );
+      notifyToast(`已上车！已在「消息」建立联系会话`, 'green');
+    }
+    save();
+    refreshCurrentTab();
+    if (Cloud && Cloud.getConfig().enabled) {
+      const cleanMeta = { ...post.meta };
+      delete cleanMeta.joined;
+      Cloud.updatePostInteraction(post.id, { meta: cleanMeta }).catch(() => {});
+    }
+    return;
+  }
+
+  if (action === 'toggle-sold') {
+    post.meta.sold = !post.meta.sold;
+    save();
+    refreshCurrentTab();
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.updatePostInteraction(post.id, { meta: post.meta }).catch(() => {});
+    }
+    notifyToast(post.meta.sold ? '已标记为「已出」' : '已重新上架该闲置', 'green');
+    return;
+  }
+
+  if (action === 'toggle-resolved') {
+    post.meta.resolved = !post.meta.resolved;
+    save();
+    refreshCurrentTab();
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.updatePostInteraction(post.id, { meta: post.meta }).catch(() => {});
+    }
+    notifyToast(post.meta.resolved ? '已标记为「已找回」' : '已重新开启招领状态', 'green');
+    return;
+  }
+
+  if (action === 'inquire') {
+    if (!requireAuth('发起私信')) return;
+    openOrCreateChat(
+      post.author,
+      post.college,
+      post.avatarBg,
+      post.avatarText,
+      `闲置 · ¥${post.meta.price} ${post.content.slice(0, 18)}...`,
+      `同学你好！我在纸飞机看到你出的闲置（¥${post.meta.price}），请问还在吗？`,
+      true,
+      post.isAnonymous ? '' : post.authorId
+    );
+    return;
+  }
+
+  if (action === 'claim') {
+    if (!requireAuth('联系认领')) return;
+    openOrCreateChat(
+      post.author,
+      post.college,
+      post.avatarBg,
+      post.avatarText,
+      `失物招领 · ${post.meta.itemName}`,
+      `同学你好！关于你在「${post.meta.location}」发布的「${post.meta.itemName}」，我想核对认领一下～`,
+      true,
+      post.isAnonymous ? '' : post.authorId
+    );
+    return;
+  }
+
+  if (action === 'share') {
+    openForwardSheet(post.id);
+    return;
+  }
+
+  if (action === 'edit-post') {
+    openEditPostSheet(post.id);
+    return;
+  }
+
+  if (action === 'delete') {
+    appState.posts = appState.posts.filter((p) => p.id !== postId);
+    save();
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.deletePost(postId).catch(() => {});
+    }
+    if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) closeAllSheets();
+    refreshCurrentTab();
+    notifyToast('已删除该条发布', 'orange');
+    return;
+  }
+
+  if (action === 'unreport') {
+    appState.reportedIds = appState.reportedIds.filter((id) => id !== postId);
+    save();
+    refreshCurrentTab();
+    notifyToast('已恢复显示该帖子', 'blue');
+    return;
+  }
+
+  if (action === 'detail') {
+    openDetailSheet(postId);
+  }
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：评论点赞 / 删除 / 回复，以及帖子上的 data-action 操作。返回 true 表示已处理。
+function handlePostClick(e) {
+  const likeCmt = e.target.closest('[data-like-comment]');
+  if (likeCmt && ui.detailPostId) {
+    const p = appState.posts.find((x) => x.id === ui.detailPostId);
+    const c = p && p.comments.find((x) => x.id === likeCmt.dataset.likeComment);
+    if (c) {
+      c.liked = !c.liked;
+      c.likes = Math.max(0, (c.likes || 0) + (c.liked ? 1 : -1));
+      save();
+      renderDetailSheet(p);
+      if (!IN_SHOWCASE && Cloud && Cloud.updateCommentLikes && !String(c.id).startsWith('c_')) {
+        Cloud.updateCommentLikes(c.id, c.likes).catch(() => {});
+      }
+    }
+    return true;
+  }
+
+  const delCmt = e.target.closest('[data-delete-comment]');
+  if (delCmt && ui.detailPostId) {
+    const p = appState.posts.find((x) => x.id === ui.detailPostId);
+    const cid = delCmt.dataset.deleteComment;
+    if (p) {
+      p.comments = (p.comments || []).filter((c) => c.id !== cid);
+      save();
+      renderDetailSheet(p);
+      refreshCurrentTab();
+      notifyToast('评论已删除', 'orange');
+      if (!IN_SHOWCASE && Cloud && Cloud.deleteComment && !String(cid).startsWith('c_')) {
+        Cloud.deleteComment(cid).catch(() => {});
+      }
+    }
+    return true;
+  }
+
+  const replyCmt = e.target.closest('[data-reply-comment]');
+  if (replyCmt) {
+    const inp = $('#commentInput');
+    if (inp) {
+      inp.value = `回复 @${replyCmt.dataset.replyComment}：`;
+      inp.focus();
+    }
+    return true;
+  }
+
+  const actionEl = e.target.closest('[data-action]');
+  if (actionEl) {
+    e.stopPropagation();
+    handleAction(actionEl.dataset.action, actionEl.dataset.id, actionEl);
+    return true;
+  }
+  return false;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：提交举报。返回 true 表示已处理。
+function handleReportClick(e) {
+  const reportBtn = e.target.closest('[data-submit-report]');
+  if (reportBtn && ui.detailPostId) {
+    const reason = reportBtn.dataset.submitReport;
+    if (!appState.reportedIds.includes(ui.detailPostId)) {
+      appState.reportedIds.push(ui.detailPostId);
+    }
+    save();
+    if (Cloud && Cloud.getConfig().enabled) {
+      Cloud.submitReport(ui.detailPostId, reason).catch(() => {});
+    }
+    closeAllSheets();
+    refreshCurrentTab();
+    notifyToast(`已提交举报（${reason}），该帖已折叠`, 'orange');
+    return true;
+  }
+  return false;
+}

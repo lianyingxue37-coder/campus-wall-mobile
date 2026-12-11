@@ -29,3 +29,31 @@ powershell -ExecutionPolicy Bypass -File .\scripts\generate-android-keystore.ps1
 ## 性能策略
 - **移动端 / 触屏设备**：默认采用 **CSS 轻量档**，避免 Safari 回弹滚动与中低端安卓 WebView 下 WebGL2 掉帧或上下文丢失；可在「我的 → 光学实验室」中按需手动开启 WebGL2 折射。
 - **桌面端预览**：默认开启 WebGL2 真折射旗舰档（静止 1.2s 自动停帧 0% GPU，自动降级 `prefers-reduced-motion` 与 `webglcontextlost`）。
+
+## 代码结构（主应用 `app.html`）
+
+主应用逻辑按功能拆在 `js/app/` 下，没有打包步骤：这些文件按 `app.html` 里的顺序作为普通 `<script>` 加载，共享同一个全局作用域，一个文件顶层声明的函数和常量在其他文件里可以直接用。
+
+| 文件 | 内容 |
+| --- | --- |
+| `core.js` | 运行环境、`appState` 本地状态与默认偏好、称号目录、震动光效、`ui` / `social` 运行时状态、用户资料解析、DOM 引用、`esc` / `save` |
+| `shell.js` | 轻提示、外观偏好、底部 Tab、一级 / 二级页面栈、右滑返回、下拉刷新 |
+| `notifications.js` | X 风格通知汇总与通知详情 |
+| `feed.js` | 首页信息流、帖子卡片、全校搜索 |
+| `tabs.js` | 集市、消息、我的 三个标签页 |
+| `compose.js` | 发帖草稿、发帖表单与提交 |
+| `posts.js` | 帖子详情、评论、编辑、举报、帖子操作（`handleAction`） |
+| `social.js` | 私信、用户主页、转发、好友与黑名单 |
+| `account.js` | 登录注册、编辑资料、头像与称号 |
+| `settings.js` | 设置中心与个性化偏好 |
+| `ai-chat.js` / `ai-subscription.js` | 「蓝色大肥鱼」聊天 / 扫码订阅 |
+| `alerts.js` | 新消息横幅、提示音震动、系统通知栏 |
+| `sync.js` | 云端同步、公告、版本更新提示 |
+| `game.js` | 《断链》跳转桥 |
+| `events.js` | `bindEvents` 与应用内点击分发表 `PHONE_CLICK_HANDLERS` |
+| `main.js` | 启动入口 `init()`，必须最后加载 |
+
+改动约定：
+- 顶层名称在所有文件之间不能重名；文件加载时就执行的顶层代码，只能用到已经加载过的文件里的名称。
+- 新增应用内点击处理：写在对应功能文件里，形如 `function handleXxxClick(e) { if (命中) { …; return true; } return false; }`，再按需要的优先级加进 `events.js` 的 `PHONE_CLICK_HANDLERS`。
+- 新增 `js/app/` 文件时，同时加进 `app.html` 的 script 列表和 `sw.js` 的 `ASSETS`，发版改版本号时这些 `?v=` 也要一起改。

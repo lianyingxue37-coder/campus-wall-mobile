@@ -1,0 +1,426 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 「蓝色大肥鱼」DeepSeek 文字聊天
+ * 多会话管理、聊天记录本地保存、额度状态条、流式发送与渲染、复制 / 重新生成。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+// ─── 二级页 12 & 13：「蓝色大肥鱼」DeepSeek 大模型多会话纯文字聊天 + 扫码订阅 ──
+const AI_SESSIONS_PREFIX = 'campus_blue_fish_sessions_v2_';
+const AI_HISTORY_LEGACY_PREFIX = 'campus_blue_fish_chat_v1_';
+const DEFAULT_AI_PLANS = [
+  { id: 'ai_7d', name: '周卡 · 7天', days: 7, price_cny: 2, badge: '尝鲜推荐', description: 'DeepSeek 大模型（非普通机器人）· 7天享每天100万tok + 3个会话 + 专属蓝标称号' },
+  { id: 'ai_15d', name: '半月卡 · 15天', days: 15, price_cny: 5, badge: '人气之选', description: 'DeepSeek 大模型（非普通机器人）· 15天享每天100万tok + 3个会话 + 专属蓝标称号' },
+  { id: 'ai_30d', name: '月卡 · 30天', days: 30, price_cny: 9, badge: '超值划算', description: 'DeepSeek 大模型（非普通机器人）· 30天享每天100万tok + 3个会话 + 专属蓝标称号' },
+];
+
+function getAiSessionsKey() {
+  const me = getActiveUser();
+  return `${AI_SESSIONS_PREFIX}${(me && me.id) || 'guest'}`;
+}
+
+function getAiMaxSessions() {
+  const me = getActiveUser();
+  const isSub = Boolean((ui.ai.status && ui.ai.status.is_sub) || (me && me.hasActiveSub));
+  return isSub ? 3 : 1;
+}
+
+function syncActiveSessionMessages() {
+  const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId) || ui.ai.sessions[0];
+  if (cur) {
+    ui.ai.activeSessionId = cur.id;
+    ui.ai.messages = cur.messages;
+  } else {
+    ui.ai.messages = [];
+  }
+}
+
+function loadAiHistory() {
+  const key = getAiSessionsKey();
+  try {
+    let list = JSON.parse(localStorage.getItem(key) || 'null');
+    if (!Array.isArray(list) || !list.length) {
+      // 平滑迁移旧版单会话历史记录
+      const me = getActiveUser();
+      const legacy = JSON.parse(localStorage.getItem(`${AI_HISTORY_LEGACY_PREFIX}${(me && me.id) || 'guest'}`) || '[]');
+      const firstMsgs = Array.isArray(legacy) ? legacy.slice(-24) : [];
+      list = [{ id: `s_${Date.now()}`, title: firstMsgs[0] ? firstMsgs[0].content.slice(0, 8) : '会话 1', messages: firstMsgs }];
+    }
+    const maxS = getAiMaxSessions();
+    ui.ai.sessions = list.slice(0, Math.max(1, maxS === 3 ? 3 : list.length));
+    if (!ui.ai.sessions.some((s) => s.id === ui.ai.activeSessionId)) {
+      ui.ai.activeSessionId = ui.ai.sessions[0].id;
+    }
+    syncActiveSessionMessages();
+  } catch {
+    ui.ai.sessions = [{ id: `s_${Date.now()}`, title: '会话 1', messages: [] }];
+    ui.ai.activeSessionId = ui.ai.sessions[0].id;
+    syncActiveSessionMessages();
+  }
+}
+
+function saveAiHistory() {
+  try {
+    const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
+    if (cur) {
+      cur.messages = (ui.ai.messages || []).slice(-24);
+      const firstUser = cur.messages.find((m) => m.role === 'user');
+      if (firstUser && (!cur.title || /^会话\s*\d+$/.test(cur.title))) {
+        cur.title = firstUser.content.trim().slice(0, 8) + (firstUser.content.trim().length > 8 ? '…' : '');
+      }
+    }
+    localStorage.setItem(getAiSessionsKey(), JSON.stringify((ui.ai.sessions || []).slice(0, 3)));
+  } catch {}
+}
+
+function renderAiSessionBar() {
+  const bar = $('#aiSessionBar');
+  if (!bar) return;
+  const maxS = getAiMaxSessions();
+  const sessions = (ui.ai.sessions || []).slice(0, maxS);
+  if (!sessions.length) return;
+  if (!sessions.some((s) => s.id === ui.ai.activeSessionId)) {
+    ui.ai.activeSessionId = sessions[0].id;
+    syncActiveSessionMessages();
+  }
+  const pills = sessions
+    .map((s, idx) => {
+      const active = s.id === ui.ai.activeSessionId;
+      const canClose = sessions.length > 1;
+      return `
+          <button type="button" class="ai-session-pill ${active ? 'active' : ''}" data-ai-switch-session="${esc(s.id)}">
+            <span>${esc(s.title || `会话 ${idx + 1}`)}</span>
+            ${canClose ? `<span class="ai-session-close" data-ai-del-session="${esc(s.id)}" title="关闭会话">✕</span>` : ''}
+          </button>`;
+    })
+    .join('');
+  const canAdd = sessions.length < maxS;
+  const addLabel = maxS === 1 ? '+ 新建会话 🔒' : canAdd ? `+ 新建 (${sessions.length}/3)` : `已满 3/3 会话`;
+  bar.innerHTML = `
+      ${pills}
+      <button type="button" class="ai-session-pill ai-session-add" id="aiNewSessionBtn" ${maxS > 1 && !canAdd ? 'disabled style="opacity:0.5"' : ''}>${addLabel}</button>
+    `;
+}
+
+async function refreshAiStatus() {
+  if (IN_SHOWCASE || !Cloud || !Cloud.fetchAiStatus) return null;
+  const st = await Cloud.fetchAiStatus();
+  if (st) ui.ai.status = st;
+  if (ui.activeSheet === 'aiChatSheet') {
+    renderAiStatusStrip();
+    renderAiSessionBar();
+  }
+  if (ui.activeTab === 'messages' && ui.msgTab === 'chats') renderMessages();
+  return st;
+}
+
+function formatAiTextHtml(raw) {
+  let html = esc(String(raw || ''));
+  // 安全轻量排版：行内代码、加粗、清晰换行（100% 纯文字聚焦，绝无 XSS 风险）
+  html = html.replace(/`([^`\n]{1,80})`/g, '<code>$1</code>');
+  html = html.replace(/\*\*([^*\n]{1,120})\*\*/g, '<strong>$1</strong>');
+  return html;
+}
+
+function renderAiStatusStrip() {
+  const strip = $('#aiStatusStrip');
+  if (!strip) return;
+  const st = ui.ai.status;
+  const me = getActiveUser();
+  if (!me && !IN_SHOWCASE) {
+    strip.innerHTML = `
+        <div class="ai-quota-meta">
+          <span class="ai-quota-label">DeepSeek 大模型驱动 · 登录后即可纯文字畅聊</span>
+        </div>
+        <button type="button" class="ai-mode-pill active" id="openLoginBtn">去登录</button>
+      `;
+    return;
+  }
+  const isSub = Boolean(st && st.is_sub);
+  const lim = Math.max(1, Number((st && st.limit_tokens) || (isSub ? 1000000 : 100000)));
+  const rem = Math.max(0, Math.min(lim, Number(st && st.remaining_tokens != null ? st.remaining_tokens : lim)));
+  const pct = Math.max(2, Math.round((rem / lim) * 100));
+  const isLow = pct <= 18;
+  const leftText = st
+    ? isSub
+      ? st.is_official
+        ? `官方特权 · 今日剩 ${formatTok(rem)} / ${formatTok(lim)}`
+        : `已订阅 · 今日剩 ${formatTok(rem)} / ${formatTok(lim)}`
+      : `免费额度 · 本周剩 ${formatTok(rem)} / ${formatTok(lim)}`
+    : 'DeepSeek 大模型 · 每周免费 10万 tok';
+  strip.innerHTML = `
+      <div class="ai-quota-meta">
+        <span class="ai-quota-label tabular-nums">${esc(leftText)}</span>
+        <div class="ai-quota-bar-track"><div class="ai-quota-bar-fill ${isLow ? 'low' : ''}" style="width:${pct}%"></div></div>
+      </div>
+      <div class="ai-mode-seg" role="group" aria-label="对话模式">
+        <button type="button" class="ai-mode-pill ${!ui.ai.deepThink ? 'active' : ''}" data-ai-mode="chat">随聊</button>
+        <button type="button" class="ai-mode-pill ${ui.ai.deepThink ? 'active' : ''}" data-ai-mode="deep" title="订阅用户可开启深度思考">${isSub ? '深度思考' : '深度🔒'}</button>
+      </div>
+    `;
+}
+
+function renderAiChatBody() {
+  const body = $('#aiChatBody');
+  if (!body) return;
+  const msgs = ui.ai.messages || [];
+  if (!msgs.length) {
+    body.innerHTML = `
+        <div class="ai-welcome-box">
+          <div class="ai-hero-halo">
+            <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
+          </div>
+          <div class="ai-welcome-title">你好呀，我是蓝色大肥鱼</div>
+          <div class="ai-welcome-badge">DeepSeek 大模型驱动 · 非普通聊天机器人</div>
+          <div class="ai-welcome-desc">
+            我住在纸飞机校园墙里，只和你做纯粹、真诚、有温度的文字聊天。<br/>
+            不管是子华还是三彩的日常小烦恼、树洞心事、想写一段不尴尬的表白纸条，还是初中数理化卡壳了，随时拍拍我～
+          </div>
+          <div class="ai-starters">
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="帮我写一条发在校园墙表白墙上、温柔又不尴尬的短文案">
+              <span class="ai-starter-icon">💘</span>
+              <span class="ai-starter-text">帮我写一条温柔又不尴尬的表白墙短文案</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="最近学习有点累，感觉压力好大，你能像朋友一样陪我聊聊吗？">
+              <span class="ai-starter-icon">🌙</span>
+              <span class="ai-starter-text">最近学习有点累，像朋友一样陪我聊聊</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="初三物理电学压轴题老是理不清串联并联变化，能用通俗易懂的文字给我讲个万能思路吗？">
+              <span class="ai-starter-icon">📚</span>
+              <span class="ai-starter-text">讲讲初中物理电学电路分析的通俗思路</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
+          </div>
+        </div>
+      `;
+    return;
+  }
+
+  body.innerHTML = msgs
+    .map((m, idx) => {
+      if (m.role === 'user') {
+        return `
+            <div class="ai-msg-row user">
+              <div class="ai-msg-col">
+                <div class="ai-msg-bubble">${esc(m.content)}</div>
+              </div>
+            </div>`;
+      }
+      const isLast = idx === msgs.length - 1;
+      const isStreamingThis = isLast && ui.ai.sending;
+      const innerHtml = m.content
+        ? `${formatAiTextHtml(m.content)}${isStreamingThis ? '<span class="ai-stream-caret"></span>' : ''}`
+        : `<span class="ai-typing-wave"><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><span>${ui.ai.deepThink ? '蓝色大肥鱼深度推理中…' : '蓝色大肥鱼思考中…'}</span></span>`;
+      const actionsHtml =
+        m.content && !isStreamingThis
+          ? `<div class="ai-msg-actions">
+                 <button type="button" class="ai-msg-act-btn lg-tactile" data-ai-copy="${idx}">📋 复制</button>
+                 ${isLast ? `<button type="button" class="ai-msg-act-btn lg-tactile" data-ai-regen="${idx}">↻ 重新生成</button>` : ''}
+               </div>`
+          : '';
+      return `
+          <div class="ai-msg-row assistant">
+            <img class="ai-msg-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
+            <div class="ai-msg-col">
+              <div class="ai-msg-bubble" data-ai-bubble-idx="${idx}">${innerHtml}</div>
+              ${actionsHtml}
+            </div>
+          </div>`;
+    })
+    .join('');
+  body.scrollTop = body.scrollHeight;
+}
+
+async function openAiChatSheet() {
+  loadAiHistory();
+  renderAiStatusStrip();
+  renderAiSessionBar();
+  renderAiChatBody();
+  openSheet('aiChatSheet');
+  fx('tap');
+  await refreshAiStatus();
+}
+
+async function sendAiPrompt(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text || ui.ai.sending) return;
+  if (!requireAuth('和蓝色大肥鱼聊天')) return;
+
+  ui.ai.sending = true;
+  const sendBtn = $('#aiSendBtn');
+  if (sendBtn) sendBtn.disabled = true;
+
+  ui.ai.messages.push({ role: 'user', content: text });
+  ui.ai.messages.push({ role: 'assistant', content: '' });
+  const replyIdx = ui.ai.messages.length - 1;
+  saveAiHistory();
+  renderAiSessionBar();
+  renderAiChatBody();
+  fx('send');
+
+  const payloadMessages = ui.ai.messages.slice(0, replyIdx).slice(-14);
+  try {
+    const finalReply = await Cloud.streamAiChat({
+      messages: payloadMessages,
+      deepThink: ui.ai.deepThink,
+      onMeta: (meta) => {
+        if (meta && meta.quota) {
+          ui.ai.status = {
+            ...(ui.ai.status || {}),
+            used_tokens: meta.quota.used_tokens,
+            limit_tokens: meta.quota.limit_tokens,
+            remaining_tokens: meta.quota.remaining_tokens,
+            period: meta.quota.period,
+            is_sub: meta.quota.is_sub,
+          };
+          renderAiStatusStrip();
+        } else if (meta && meta.remainingTokens !== null && ui.ai.status) {
+          ui.ai.status.remaining_tokens = Number(meta.remainingTokens);
+          ui.ai.status.limit_tokens = Number(meta.limitTokens || ui.ai.status.limit_tokens);
+          renderAiStatusStrip();
+        }
+      },
+      onDelta: (_piece, fullText) => {
+        ui.ai.messages[replyIdx].content = fullText;
+        const bubble = document.querySelector(`[data-ai-bubble-idx="${replyIdx}"]`);
+        if (bubble) {
+          bubble.innerHTML = `${formatAiTextHtml(fullText)}<span class="ai-stream-caret"></span>`;
+          const body = $('#aiChatBody');
+          if (body) body.scrollTop = body.scrollHeight;
+        }
+      },
+    });
+    if (!finalReply) {
+      ui.ai.messages[replyIdx].content = '刚才脑子打了个盹，你再发一次试试看呀～';
+    }
+    ui.ai.sending = false;
+    renderAiChatBody();
+    saveAiHistory();
+    refreshAiStatus();
+  } catch (err) {
+    ui.ai.sending = false;
+    ui.ai.messages.pop(); // 移除空气泡
+    saveAiHistory();
+    renderAiChatBody();
+    fx('warn');
+    if (err && err.code === 'QUOTA_EXCEEDED') {
+      notifyToast(err.message, 'orange');
+      setTimeout(() => openAiSubSheet(), 420);
+    } else {
+      notifyToast((err && err.message) || '发送失败，请稍后重试', 'orange');
+    }
+  } finally {
+    ui.ai.sending = false;
+    if (sendBtn) sendBtn.disabled = false;
+  }
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：打开大肥鱼、复制 / 重新生成回复、开场白、模式切换。返回 true 表示已处理。
+function handleAiChatClick(e) {
+  if (e.target.closest('#openAiFishTopBtn') || e.target.closest('#openAiFishMsgCard')) {
+    openAiChatSheet();
+    return true;
+  }
+  const aiCopyBtn = e.target.closest('[data-ai-copy]');
+  if (aiCopyBtn) {
+    const idx = Number(aiCopyBtn.dataset.aiCopy);
+    const msg = ui.ai.messages && ui.ai.messages[idx];
+    if (msg && msg.content) {
+      try { navigator.clipboard.writeText(msg.content); } catch {}
+      fx('like');
+      notifyToast('已复制蓝色大肥鱼的回复', 'green');
+    }
+    return true;
+  }
+  const aiRegenBtn = e.target.closest('[data-ai-regen]');
+  if (aiRegenBtn && !ui.ai.sending) {
+    const msgs = ui.ai.messages || [];
+    const lastUserIdx = msgs.map((m) => m.role).lastIndexOf('user');
+    if (lastUserIdx >= 0) {
+      const prompt = msgs[lastUserIdx].content;
+      ui.ai.messages.splice(lastUserIdx);
+      saveAiHistory();
+      fx('refresh');
+      sendAiPrompt(prompt);
+    }
+    return true;
+  }
+  const starterBtn = e.target.closest('[data-ai-starter]');
+  if (starterBtn) {
+    sendAiPrompt(starterBtn.dataset.aiStarter);
+    return true;
+  }
+  const aiModeBtn = e.target.closest('[data-ai-mode]');
+  if (aiModeBtn) {
+    const wantDeep = aiModeBtn.dataset.aiMode === 'deep';
+    if (wantDeep && !(ui.ai.status && ui.ai.status.is_sub)) {
+      fx('warn');
+      notifyToast('深度思考模式为订阅专属，开通周卡/半月卡/月卡即可解锁', 'blue');
+      openAiSubSheet();
+      return true;
+    }
+    ui.ai.deepThink = wantDeep;
+    fx('switch');
+    renderAiStatusStrip();
+    notifyToast(wantDeep ? '已切换「深度思考」大模型模式' : '已切换「随聊」流畅模式', 'blue');
+    return true;
+  }
+  return false;
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：新建 / 删除 / 切换会话。返回 true 表示已处理。
+function handleAiSessionClick(e) {
+  if (e.target.closest('#aiNewSessionBtn')) {
+    const maxS = getAiMaxSessions();
+    if (maxS <= 1) {
+      fx('warn');
+      notifyToast('免费版仅支持单会话，升级订阅可同时开设最多 3 个独立会话 + 蓝标称号！', 'blue');
+      openAiSubSheet();
+      return true;
+    }
+    if ((ui.ai.sessions || []).length >= maxS) {
+      fx('warn');
+      notifyToast('最多可同时保留 3 个会话，可先关闭不用的会话再新建', 'orange');
+      return true;
+    }
+    const nextIdx = (ui.ai.sessions || []).length + 1;
+    const fresh = { id: `s_${Date.now()}`, title: `会话 ${nextIdx}`, messages: [] };
+    ui.ai.sessions.push(fresh);
+    ui.ai.activeSessionId = fresh.id;
+    syncActiveSessionMessages();
+    saveAiHistory();
+    renderAiSessionBar();
+    renderAiChatBody();
+    fx('switch');
+    notifyToast(`已新建「${fresh.title}」`, 'green');
+    return true;
+  }
+  const delSessEl = e.target.closest('[data-ai-del-session]');
+  if (delSessEl) {
+    e.stopPropagation();
+    const sid = delSessEl.dataset.aiDelSession;
+    if ((ui.ai.sessions || []).length <= 1) return true;
+    ui.ai.sessions = ui.ai.sessions.filter((s) => s.id !== sid);
+    if (ui.ai.activeSessionId === sid) {
+      ui.ai.activeSessionId = ui.ai.sessions[0].id;
+    }
+    syncActiveSessionMessages();
+    saveAiHistory();
+    renderAiSessionBar();
+    renderAiChatBody();
+    fx('switch');
+    return true;
+  }
+  const swSessBtn = e.target.closest('[data-ai-switch-session]');
+  if (swSessBtn) {
+    ui.ai.activeSessionId = swSessBtn.dataset.aiSwitchSession;
+    syncActiveSessionMessages();
+    renderAiSessionBar();
+    renderAiChatBody();
+    fx('tap');
+    return true;
+  }
+  return false;
+}

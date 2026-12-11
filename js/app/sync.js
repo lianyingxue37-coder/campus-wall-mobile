@@ -1,0 +1,268 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 云端同步、公告与版本更新
+ * 公告缓存与同步、好友 / 私信同步、云端配置、新版本提示胶囊与更新弹窗、全量同步、离线横幅。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+const ANN_CACHE_KEY = 'campus_wall_ann_cache_v1';
+
+function renderAnnouncementBar(ann) {
+  const pulseEl = $('#pulseStrip');
+  if (!pulseEl) return;
+  if (ann && ann.enabled && ann.text) {
+    pulseEl.style.display = '';
+    pulseEl.innerHTML = `
+        <div class="pulse-card" style="width:100%;justify-content:flex-start;">
+          <span class="pulse-tag blue">${esc(ann.tag || '官方公告')}</span>
+          <span>${esc(ann.text)}</span>
+        </div>`;
+  } else {
+    pulseEl.innerHTML = '';
+    pulseEl.style.display = 'none';
+  }
+}
+
+function hydrateCachedAnnouncement() {
+  if (IN_SHOWCASE) return;
+  try {
+    const cached = JSON.parse(localStorage.getItem(ANN_CACHE_KEY) || 'null');
+    if (cached) {
+      ui.cachedAnnouncement = cached.enabled && cached.text ? cached : null;
+      renderAnnouncementBar(cached);
+    }
+  } catch {}
+}
+
+async function syncAnnouncement() {
+  if (IN_SHOWCASE || !Cloud || !Cloud.fetchAnnouncement) return;
+  const ann = await Cloud.fetchAnnouncement();
+  ui.cachedAnnouncement = ann && ann.enabled && ann.text ? ann : null;
+  try {
+    localStorage.setItem(ANN_CACHE_KEY, JSON.stringify(ann || { enabled: false }));
+  } catch {}
+  renderAnnouncementBar(ann);
+}
+
+async function syncSocialData() {
+  if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
+  try {
+    const profiles = await Cloud.fetchProfiles(80).catch(() => []);
+    if (Array.isArray(profiles) && profiles.length) {
+      social.profiles = profiles;
+      social.profileMap = {};
+      profiles.forEach((p) => {
+        social.profileMap[p.id] = p;
+      });
+      syncHeaderAvatar();
+    }
+    const me = getActiveUser();
+    if (!me) {
+      social.friendships = [];
+      social.messages = [];
+      alertState.initialized = false;
+      alertState.uid = '';
+      updateUnreadBadge();
+      return;
+    }
+
+    if (appState.preferences.showOnline !== false) Cloud.touchPresence();
+    const [friendships, cloudMsgs, myPayOrders] = await Promise.all([
+      Cloud.fetchFriendships().catch(() => []),
+      Cloud.fetchMessages(260).catch(() => []),
+      Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => []) : Promise.resolve([]),
+    ]);
+    if (Array.isArray(myPayOrders)) ui.ai.orders = myPayOrders;
+    social.friendships = friendships;
+    social.messages = cloudMsgs;
+
+    const byPeer = new Map();
+    cloudMsgs.forEach((m) => {
+      const peerId = m.sender_id === me.id ? m.receiver_id : m.sender_id;
+      if (!byPeer.has(peerId)) byPeer.set(peerId, []);
+      byPeer.get(peerId).push(m);
+    });
+
+    const mergedChats = [];
+    byPeer.forEach((msgs, peerId) => {
+      const u = resolveUserProfile(peerId);
+      const unread = msgs.filter((m) => m.receiver_id === me.id && !m.is_read).length;
+      const lastCtx = msgs[msgs.length - 1]?.context_badge || '好友私聊';
+      mergedChats.push({
+        id: `u_${peerId}`,
+        peerId,
+        peerName: u.nickname || '校园同学',
+        peerCollege: u.college || '子华×三彩同学',
+        avatarBg: u.avatar_bg || '#007AFF',
+        avatarText: (u.nickname || '同').slice(0, 1),
+        unread: ui.activeSheet === 'chatSheet' && ui.activeChatId === `u_${peerId}` ? 0 : unread,
+        contextBadge: lastCtx,
+        lastTs: new Date(msgs[msgs.length - 1].created_at).getTime() || 0,
+        messages: msgs.map((m) => ({
+          id: m.id,
+          from: m.sender_id === me.id ? 'me' : 'peer',
+          text: m.content,
+          time: formatClockHHMM(m.created_at),
+          msgType: m.msg_type || 'text',
+          postId: m.post_id || '',
+        })),
+      });
+    });
+    mergedChats.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
+    const mergedIds = new Set(mergedChats.map((c) => c.id));
+    appState.chats.forEach((old) => {
+      if (!mergedIds.has(old.id) && old.peerId) mergedChats.push(old);
+    });
+    appState.chats = mergedChats;
+    save();
+    detectAndAlertNewActivity(me, cloudMsgs);
+    updateUnreadBadge();
+    if (ui.activeTab === 'messages') renderMessages();
+    if (ui.activeTab === 'feed') renderFeed();
+    if (ui.activeTab === 'profile') renderProfile();
+    if (ui.activeSheet === 'chatSheet' && ui.activeChatId) {
+      const curChat = appState.chats.find((c) => c.id === ui.activeChatId);
+      if (curChat) renderChatMessages(curChat);
+    }
+    if (ui.activeSheet === 'userProfileSheet' && ui.viewingUserId) {
+      renderUserProfileSheet(ui.viewingUserId);
+    }
+  } catch {}
+}
+
+async function syncCloudConfig() {
+  if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
+  try {
+    const [words, rel] = await Promise.all([
+      Cloud.fetchSensitiveWords ? Cloud.fetchSensitiveWords() : Promise.resolve([]),
+      Cloud.fetchAppRelease ? Cloud.fetchAppRelease() : Promise.resolve(null),
+    ]);
+    if (words && words.length && Mod && Mod.setCustomWords) {
+      Mod.setCustomWords(words);
+    }
+    if (rel && rel.latestVersion) {
+      ui.latestRelease = rel;
+      maybePromptUpdate(rel, false);
+    }
+  } catch {}
+}
+
+function showUpdatePill(text) {
+  const wrap = $('#updatePillWrap');
+  const txt = $('#updatePillText');
+  if (!wrap || !txt) return;
+  txt.textContent = text;
+  wrap.hidden = false;
+  wrap.classList.remove('hidden');
+}
+
+function hideUpdatePill() {
+  const wrap = $('#updatePillWrap');
+  if (!wrap) return;
+  wrap.hidden = true;
+  wrap.classList.add('hidden');
+}
+
+function openUpdateModal(rel) {
+  const modal = $('#updateModal');
+  if (!modal || !rel) return;
+  const isForce = Boolean(rel.forceUpdate && rel.minVersion && compareVersions(APP_VERSION, rel.minVersion) < 0);
+  $('#updateModalTitle').textContent = `发现纸飞机 v${rel.latestVersion}`;
+  $('#updateModalSub').textContent = `当前 v${APP_VERSION} → 最新 v${rel.latestVersion}`;
+  $('#updateModalNotes').textContent = rel.notes || '包含交互动画打磨、网络加速优化与问题修复，推荐立即更新。';
+  const laterBtn = $('#updateLaterBtn');
+  if (laterBtn) laterBtn.style.display = isForce ? 'none' : '';
+  $('#updateNowBtn').textContent = IS_CAPACITOR ? '下载最新安卓安装包' : '立即热更新刷新';
+  modal.hidden = false;
+  modal.classList.remove('hidden');
+}
+
+function closeUpdateModal() {
+  const modal = $('#updateModal');
+  if (!modal) return;
+  modal.hidden = true;
+  modal.classList.add('hidden');
+}
+
+function maybePromptUpdate(rel, manual = false) {
+  if (!rel || !rel.latestVersion) {
+    if (manual) notifyToast(`当前已是最新版本 v${APP_VERSION}`, 'green');
+    return;
+  }
+  const hasNewer = compareVersions(rel.latestVersion, APP_VERSION) > 0;
+  if (!hasNewer) {
+    if (manual) notifyToast(`当前已是最新版本 v${APP_VERSION}`, 'green');
+    return;
+  }
+  const isForce = Boolean(rel.forceUpdate && rel.minVersion && compareVersions(APP_VERSION, rel.minVersion) < 0);
+  if (manual || isForce) {
+    openUpdateModal(rel);
+    return;
+  }
+  const dismissedVer = sessionStorage.getItem('campus_dismissed_ver');
+  if (dismissedVer === rel.latestVersion) return;
+  showUpdatePill(`发现新版 v${rel.latestVersion} · 点击查看更新`);
+}
+
+async function applyAppUpdate() {
+  const rel = ui.latestRelease;
+  if (IS_CAPACITOR) {
+    const targetUrl =
+      (rel && rel.apkUrl) ||
+      'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk';
+    closeUpdateModal();
+    hideUpdatePill();
+    notifyToast('正在打开新版安装包下载…', 'blue');
+    window.open(targetUrl, '_blank', 'noopener');
+    return;
+  }
+  // 网页版 / iPhone PWA：清理旧 Service Worker 缓存并秒切最新线上版本
+  notifyToast('正在热更新至最新版…', 'blue');
+  try {
+    if (ui.swWaitingWorker) {
+      ui.swWaitingWorker.postMessage({ type: 'SKIP_WAITING' });
+    }
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } catch {}
+  setTimeout(() => {
+    location.reload();
+  }, 260);
+}
+
+async function syncFromCloud(silent = false) {
+  if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
+  try {
+    const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData()]);
+    ui.cloudSyncingFirst = false;
+    ui.lastCloudSyncAt = Date.now();
+    const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
+    const nextPosts = cloudPosts.map((cp) => {
+      const old = prevMap.get(cp.id);
+      return old ? { ...cp, liked: Boolean(old.liked), bookmarked: Boolean(old.bookmarked) } : cp;
+    });
+    const changed = nextPosts.length !== appState.posts.length || (nextPosts[0] && appState.posts[0] && nextPosts[0].id !== appState.posts[0].id);
+    if (changed) ui.feedAnimateNext = true;
+    appState.posts = nextPosts;
+    save();
+    refreshCurrentTab();
+    tryOpenPendingDeepLink();
+    if (!silent) notifyToast('校园动态已同步', 'green');
+    return true;
+  } catch (err) {
+    ui.cloudSyncingFirst = false;
+    if (appState.posts.length === 0) refreshCurrentTab();
+    if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
+    return false;
+  }
+}
+
+function syncOfflineBanner() {
+  const el = $('#offlineBanner');
+  if (!el) return;
+  const isOnline = navigator.onLine !== false;
+  el.hidden = isOnline;
+  el.classList.toggle('hidden', isOnline);
+}
