@@ -32,12 +32,14 @@
     orderFilter: 'open',
     aiConfig: { enabled: true, freeWeeklyTokens: 100000, subDailyTokens: 1000000, orderLimitSeconds: 600 },
     payNotify: { enabled: false, has_url: false, masked: '' },
+    autoPay: { enabled: true, secret: '', updated_at: null },
+    callbackLogs: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.9.0',
+      latestVersion: '2.10.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 蓝色大肥鱼新增多会话管理：免费单会话，订阅可同时开设最多 3 个独立会话\n2. 订阅用户自动发放并装配专属 X 风格蓝标认证称号，并发送站内到账通知提醒\n3. 免费每周 10万 tok / 订阅每天 100万 tok 精准计量',
+      notes: '1. 蓝色大肥鱼订阅升级为随机立减几分钱 + 3~5秒自动识别秒到账（并自动点亮专属蓝标）\n2. 支持免费单会话 / 订阅最多 3 个独立会话 + 每天 100 万 tok\n3. 优化支付体验与收款通知自动核销链路',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
@@ -170,7 +172,7 @@
   }
 
   async function loadAllData() {
-    const [posts, reports, users, settings, orders, payCodes, payPlans, notifyInfo] = await Promise.all([
+    const [posts, reports, users, settings, orders, payCodes, payPlans, notifyInfo, autoPayInfo, cbLogs] = await Promise.all([
       api('/rest/v1/campus_posts?order=created_at.desc&limit=160&select=*,campus_comments(*)'),
       api('/rest/v1/campus_reports?order=created_at.desc&limit=100'),
       api('/rest/v1/campus_profiles?order=created_at.desc&limit=300'),
@@ -179,6 +181,8 @@
       api('/rest/v1/campus_pay_codes?order=channel.asc,amount.asc').catch(() => []),
       api('/rest/v1/campus_pay_plans?order=sort_order.asc').catch(() => []),
       api('/rest/v1/rpc/campus_admin_get_notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
+      api('/rest/v1/rpc/campus_admin_get_autopay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
+      api('/rest/v1/campus_pay_callback_logs?order=created_at.desc&limit=20').catch(() => []),
     ]);
     state.posts = Array.isArray(posts) ? posts : [];
     state.reports = Array.isArray(reports) ? reports : [];
@@ -187,6 +191,8 @@
     state.payCodes = Array.isArray(payCodes) ? payCodes : [];
     state.payPlans = Array.isArray(payPlans) ? payPlans : [];
     if (notifyInfo) state.payNotify = notifyInfo;
+    if (autoPayInfo) state.autoPay = autoPayInfo;
+    state.callbackLogs = Array.isArray(cbLogs) ? cbLogs : [];
     const map = {};
     (Array.isArray(settings) ? settings : []).forEach((row) => {
       if (row && row.key) map[row.key] = row.value;
@@ -250,8 +256,9 @@
                 <div class="item-head">
                   <div class="item-badges">
                     <span class="badge ${badgeCls}">${badgeTxt}</span>
+                    ${o.auto_matched ? '<span class="badge green">⚡ 自动核销</span>' : ''}
                     <span class="badge blue tabular-nums">订单号 ${esc(o.code)}</span>
-                    <strong>¥${Number(o.amount)} · ${esc(o.plan_name || o.plan_id)}</strong>
+                    <strong>¥${Number(o.amount).toFixed(2)} · ${esc(o.plan_name || o.plan_id)}</strong>
                     <span style="font-size:12px;color:var(--hig-text-3)">${chText} · ${D.formatRelativeTime(new Date(o.created_at).getTime())}</span>
                   </div>
                 </div>
@@ -276,17 +283,63 @@
     const qrEl = $('#adminQrList');
     if (qrEl) {
       if (!state.payCodes.length) {
-        qrEl.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--hig-text-3);text-align:center;padding:12px;background:var(--hig-card-subtle);border-radius:12px">暂未上传收款码，请先上传 ¥2 / ¥5 / ¥9 收款码</div>`;
+        qrEl.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--hig-text-3);text-align:center;padding:12px;background:var(--hig-card-subtle);border-radius:12px">暂未上传收款码，请优先上传微信/支付宝「无固定金额通用码」开启自动秒核销</div>`;
       } else {
         qrEl.innerHTML = state.payCodes
-          .map(
-            (c) => `
-          <div style="background:var(--hig-card-subtle);border-radius:14px;padding:10px;border:0.5px solid var(--hig-border);text-align:center">
-            <div style="font-size:12px;font-weight:700;margin-bottom:6px">${c.channel === 'wechat' ? '💚 微信' : '💙 支付宝'} ¥${Number(c.amount)}</div>
+          .map((c) => {
+            const isGen = Math.abs(Number(c.amount)) < 0.005;
+            return `
+          <div style="background:var(--hig-card-subtle);border-radius:14px;padding:10px;border:${isGen ? '1.5px solid #0ea5e9' : '0.5px solid var(--hig-border)'};text-align:center">
+            <div style="font-size:12px;font-weight:700;margin-bottom:6px">${c.channel === 'wechat' ? '💚 微信' : '💙 支付宝'} ${isGen ? '<span style="color:#0284c7">⚡ 通用码</span>' : `¥${Number(c.amount)}`}</div>
             <img src="${esc(c.image)}" alt="收款码" style="width:100%;aspect-ratio:1/1;object-fit:contain;background:#fff;border-radius:10px;padding:4px" />
             <button type="button" class="btn-ghost btn-danger" style="height:26px;padding:0 10px;font-size:11.5px;margin-top:6px;width:100%" data-del-qr="${c.id}">删除</button>
-          </div>`
-          )
+          </div>`;
+          })
+          .join('');
+      }
+    }
+
+    if ($('#autoPayEnabledSwitch')) {
+      const ap = state.autoPay || { enabled: false, secret: '' };
+      $('#autoPayEnabledSwitch').classList.toggle('on', Boolean(ap.enabled));
+      const hasWxGen = state.payCodes.some((c) => c.channel === 'wechat' && Math.abs(Number(c.amount)) < 0.005);
+      const hasAliGen = state.payCodes.some((c) => c.channel === 'alipay' && Math.abs(Number(c.amount)) < 0.005);
+      const genText = `微信通用码：${hasWxGen ? '✅ 已就绪' : '⚠️ 未上传'} · 支付宝通用码：${hasAliGen ? '✅ 已就绪' : '⚠️ 未上传'}`;
+      $('#autoPayStatusLine').textContent = `${ap.enabled ? '🟢 自动核销已启用' : '⏸ 自动核销已暂停'} ｜ ${genText}`;
+      const macroUrl = ap.secret
+        ? `https://campus-wall-mobile.edgeone.dev/api/pay/auto-callback?secret=${ap.secret}&app=[not_app_package]&title=[not_title]&text=[notification]`
+        : '请先在云端执行 ai_autopay_migration.sql';
+      const urlInput = $('#autoPayMacroUrl');
+      if (urlInput) urlInput.value = macroUrl;
+    }
+
+    const cbEl = $('#adminCallbackLogs');
+    if (cbEl) {
+      const outcomeMap = {
+        paid: { txt: '✅ 自动核销到账', cls: 'green' },
+        ignored_no_order: { txt: '已忽略(无对应订单)', cls: 'blue' },
+        collision_manual_review: { txt: '⚠️ 撞单转人工', cls: 'orange' },
+        disabled: { txt: '已暂停未核销', cls: 'orange' },
+        invalid_secret: { txt: '❌ 密钥不匹配', cls: 'red' },
+        invalid_amount: { txt: '金额无效', cls: 'red' },
+      };
+      if (!state.callbackLogs.length) {
+        cbEl.innerHTML = `<div style="font-size:12px;color:var(--hig-text-3);padding:8px 10px;background:var(--hig-card-subtle);border-radius:10px">暂无自动回调记录，配置 MacroDroid 或点击上方「发送测试」即可实时看到日志。</div>`;
+      } else {
+        cbEl.innerHTML = state.callbackLogs
+          .map((log) => {
+            const om = outcomeMap[log.outcome] || { txt: log.outcome || '已记录', cls: 'blue' };
+            const ch = log.channel === 'wechat' ? '💚微信' : log.channel === 'alipay' ? '💙支付宝' : '自动';
+            return `
+              <div style="padding:7px 10px;border-radius:10px;background:var(--hig-card-subtle);font-size:11.5px;display:flex;flex-direction:column;gap:3px">
+                <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+                  <span class="badge ${om.cls}" style="font-size:10.5px">${om.txt}${log.order_code ? ` #${esc(log.order_code)}` : ''}</span>
+                  <strong class="tabular-nums">${ch} ¥${log.amount != null ? Number(log.amount).toFixed(2) : '-'}</strong>
+                  <span style="color:var(--hig-text-3)">${D.formatRelativeTime(new Date(log.created_at).getTime())}</span>
+                </div>
+                ${log.raw_text ? `<div style="color:var(--hig-text-3);word-break:break-all">${esc(log.raw_text)}</div>` : ''}
+              </div>`;
+          })
           .join('');
       }
     }
@@ -1221,11 +1274,16 @@
         toast(`操作失败：${err.message}`, 'red');
       }
     });
+    $('#qrModeSelect')?.addEventListener('change', () => {
+      const isGeneric = $('#qrModeSelect').value === 'generic';
+      $('#qrAmountInput')?.classList.toggle('hidden', isGeneric);
+    });
     $('#uploadQrCodeBtn')?.addEventListener('click', async () => {
       const channel = $('#qrChannelSelect').value;
-      const amount = Number($('#qrAmountInput').value);
+      const isGeneric = ($('#qrModeSelect')?.value || 'generic') === 'generic';
+      const amount = isGeneric ? 0 : Number($('#qrAmountInput').value);
       const file = $('#qrFileInput').files && $('#qrFileInput').files[0];
-      if (!amount || amount <= 0) return toast('请填写正确的固定金额', 'orange');
+      if (!isGeneric && (!amount || amount <= 0)) return toast('请填写正确的固定金额', 'orange');
       if (!file) return toast('请先选择收款码图片', 'orange');
       try {
         const compressed = await Mod.compressImageFile(file, 560, 0.85);
@@ -1235,10 +1293,89 @@
           body: JSON.stringify({ channel, amount, image: compressed.dataUrl, active: true }),
         });
         $('#qrFileInput').value = '';
-        toast(`已上传 ${channel === 'wechat' ? '微信' : '支付宝'} ¥${amount} 收款码`, 'green');
+        toast(
+          isGeneric
+            ? `已启用 ${channel === 'wechat' ? '微信' : '支付宝'} 无固定金额通用码（前台已自动开启随机立减秒核销）`
+            : `已上传 ${channel === 'wechat' ? '微信' : '支付宝'} ¥${amount} 收款码`,
+          'green'
+        );
         await loadAllData();
       } catch (err) {
         toast(`上传失败：${err.message}`, 'red');
+      }
+    });
+    $('#autoPayEnabledSwitch')?.addEventListener('click', async () => {
+      const nextEnabled = !Boolean(state.autoPay && state.autoPay.enabled);
+      try {
+        const res = await api('/rest/v1/rpc/campus_admin_save_autopay', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_enabled: nextEnabled, p_rotate_secret: false }),
+        });
+        if (res) state.autoPay = res;
+        renderAiPayPanel();
+        toast(nextEnabled ? '已开启手机收款自动核销' : '已暂停自动核销（转为手动审核）', nextEnabled ? 'green' : 'orange');
+      } catch (err) {
+        toast(`切换失败：${err.message}`, 'red');
+      }
+    });
+    $('#copyMacroUrlBtn')?.addEventListener('click', async () => {
+      const val = ($('#autoPayMacroUrl')?.value || '').trim();
+      if (!val || !val.startsWith('https://')) return toast('暂无可复制的回调地址', 'orange');
+      try {
+        await navigator.clipboard.writeText(val);
+        toast('已复制 MacroDroid 回调链接（含专属密钥），请勿外泄！', 'green');
+      } catch {
+        $('#autoPayMacroUrl')?.select();
+        toast('请手动复制输入框内的链接', 'blue');
+      }
+    });
+    $('#rotateAutoPaySecretBtn')?.addEventListener('click', async () => {
+      if (!confirm('重置密钥后，需要在手机 MacroDroid 里更新为新链接。确定重置吗？')) return;
+      try {
+        const res = await api('/rest/v1/rpc/campus_admin_save_autopay', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ p_enabled: Boolean(state.autoPay && state.autoPay.enabled), p_rotate_secret: true }),
+        });
+        if (res) state.autoPay = res;
+        renderAiPayPanel();
+        toast('自动核销密钥已重置，请重新复制链接到 MacroDroid', 'green');
+      } catch (err) {
+        toast(`重置失败：${err.message}`, 'red');
+      }
+    });
+    $('#runTestCbBtn')?.addEventListener('click', async () => {
+      const secret = (state.autoPay && state.autoPay.secret) || '';
+      const ch = $('#testCbChannel')?.value || 'wechat';
+      const amt = Number($('#testCbAmount')?.value);
+      if (!secret) return toast('未读取到自动核销密钥', 'orange');
+      if (!amt || amt <= 0) return toast('请输入要模拟的收款金额，例如 4.97', 'orange');
+      const btn = $('#runTestCbBtn');
+      btn.disabled = true;
+      try {
+        const fakeText = ch === 'wechat' ? `微信支付收款${amt.toFixed(2)}元` : `支付宝成功收款${amt.toFixed(2)}元`;
+        const resp = await fetch('https://campus-wall-mobile.edgeone.dev/api/pay/auto-callback', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            secret,
+            channel: ch,
+            title: ch === 'wechat' ? '微信支付' : '支付宝',
+            text: fakeText,
+          }),
+        });
+        const data = await resp.json().catch(() => ({}));
+        if (data && data.matched) {
+          toast(`🎉 模拟测试命中并自动核销订单 #${data.order_code}（¥${Number(data.amount).toFixed(2)}）！`, 'green');
+        } else {
+          toast(`测试回调已送达云端：${(data && (data.status || data.error)) || 'ok'}（当前无匹配该金额的待付订单）`, 'blue');
+        }
+        await loadAllData();
+      } catch (err) {
+        toast(`测试失败：${err.message}`, 'red');
+      } finally {
+        btn.disabled = false;
       }
     });
     $('#adminQrList')?.addEventListener('click', async (e) => {

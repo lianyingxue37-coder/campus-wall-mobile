@@ -3952,3 +3952,50 @@ body.theme-dark .ai-session-add { color: #38bdf8; }
 .title-badge-icon.blue-seal {
   filter: drop-shadow(0 1px 3px rgba(29, 155, 240, 0.38));
 }
+
+/* v2.10 随机立减精确金额支付提示与自动秒核销状态 */
+.ai-exact-pay-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(255, 149, 0, 0.08);
+  border: 1px solid rgba(255, 149, 0, 0.34);
+}
+.ai-exact-amt {
+  font-size: 28px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  color: #e11d48;
+}
+body.theme-dark .ai-exact-amt {
+  color: #fb7185;
+}
+.ai-discount-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(52, 199, 89, 0.16);
+  color: var(--hig-green);
+  font-size: 11.5px;
+  font-weight: 800;
+}
+.ai-exact-warn {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--hig-text-1);
+}
+.ai-autopoll-hint {
+  margin: 8px 0 4px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(14, 165, 233, 0.1);
+  color: #0284c7;
+  font-size: 11.8px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+body.theme-dark .ai-autopoll-hint {
+  color: #38bdf8;
+}

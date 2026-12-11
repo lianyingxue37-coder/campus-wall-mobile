@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.9.0';
+  const APP_VERSION = '2.10.0';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
@@ -266,6 +266,7 @@
       selectedPlanId: 'ai_15d',
       activeOrder: null,
       countdownTimer: 0,
+      pollTimer: 0,
     },
     compose: {
       type: 'confess',
@@ -3802,6 +3803,58 @@
       clearInterval(ui.ai.countdownTimer);
       ui.ai.countdownTimer = 0;
     }
+    if (ui.ai.pollTimer) {
+      clearInterval(ui.ai.pollTimer);
+      ui.ai.pollTimer = 0;
+    }
+  }
+
+  function startAiOrderPoll() {
+    if (ui.ai.pollTimer) {
+      clearInterval(ui.ai.pollTimer);
+      ui.ai.pollTimer = 0;
+    }
+    let busy = false;
+    ui.ai.pollTimer = setInterval(async () => {
+      const ord = ui.ai.activeOrder;
+      const sheetOpen = $('#aiSubSheet')?.classList.contains('open');
+      if (!ord || !sheetOpen) {
+        if (!ord) clearAiCountdown();
+        return;
+      }
+      if (busy) return;
+      busy = true;
+      try {
+        const list = await Cloud.fetchMyPayOrders();
+        if (!Array.isArray(list)) return;
+        ui.ai.orders = list;
+        const hit = list.find((o) => String(o.id) === String(ord.id));
+        if (hit && hit.status === 'paid') {
+          ui.ai.activeOrder = null;
+          clearAiCountdown();
+          fx('like');
+          notifyToast('🎉 已自动识别到账！每日 100 万 tok + 3 会话 + 专属蓝标称号已激活', 'green');
+          const me = getActiveUser();
+          const [st] = await Promise.all([
+            Cloud.fetchAiStatus().catch(() => null),
+            me && Cloud.fetchProfile ? Cloud.fetchProfile(me.id).catch(() => null) : Promise.resolve(null),
+            syncSocialData(true).catch(() => null),
+          ]);
+          if (st) ui.ai.status = st;
+          renderAiSubBody();
+          renderAiStatusStrip();
+          renderAiSessionBar();
+          renderProfile();
+        } else if (hit && (hit.status === 'rejected' || hit.status === 'cancelled')) {
+          ui.ai.activeOrder = null;
+          clearAiCountdown();
+          renderAiSubBody();
+        }
+      } catch {
+      } finally {
+        busy = false;
+      }
+    }, 4000);
   }
 
   function startAiOrderCountdown() {
@@ -3819,10 +3872,13 @@
       const sec = Math.floor(leftMs / 1000);
       const m = String(Math.floor(sec / 60)).padStart(2, '0');
       const s = String(sec % 60).padStart(2, '0');
-      el.textContent = `⏱ 请在 ${m}:${s} 内扫码并备注订单号付款`;
+      el.textContent = ord.is_dynamic_amount
+        ? `⏱ 请在 ${m}:${s} 内精确付款 ¥${Number(ord.amount).toFixed(2)}（付款后 3~5 秒自动秒到账）`
+        : `⏱ 请在 ${m}:${s} 内扫码并备注订单号付款`;
     };
     tick();
     ui.ai.countdownTimer = setInterval(tick, 1000);
+    startAiOrderPoll();
   }
 
   function formatMoney(n) {
@@ -3847,8 +3903,10 @@
           ? `已开通 · 每日 100万 tok（有效期至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}，续费自动顺延）`
           : `免费版：每周一 0 点刷新 ${formatTok(st ? st.limit_tokens : 100000)} · 升级后立即享每天 100万 tok + 深度思考`;
 
+    const hasGenericForChannel = (ch) =>
+      codes.some((c) => c.channel === ch && Math.abs(Number(c.amount)) < 0.005);
     const hasChannelForAmount = (amt, ch) =>
-      codes.some((c) => c.channel === ch && Math.abs(Number(c.amount) - Number(amt)) < 0.005);
+      hasGenericForChannel(ch) || codes.some((c) => c.channel === ch && Math.abs(Number(c.amount) - Number(amt)) < 0.005);
 
     const plansHtml = plans
       .map((p) => {
@@ -3884,25 +3942,57 @@
       })
       .join('');
 
+    const exactAmtStr = ord ? Number(ord.amount).toFixed(2) : '';
+    const discountCents = ord
+      ? Number(
+          ord.discount_cents != null
+            ? ord.discount_cents
+            : Math.max(0, Math.round((Number(ord.base_amount || ord.amount) - Number(ord.amount)) * 100))
+        )
+      : 0;
     const qrHtml = ord
       ? `
         <div class="ai-qr-panel" id="aiActiveOrderPanel">
           <div style="font-size:14px;font-weight:800;color:var(--hig-text-1)">
-            ${ord.channel === 'wechat' ? '💚 微信' : '💙 支付宝'}扫码支付 · ¥${formatMoney(ord.amount)}（${esc(ord.plan_name)}）
+            ${ord.channel === 'wechat' ? '💚 微信' : '💙 支付宝'}扫码支付 · ${esc(ord.plan_name)}
           </div>
-          <div style="margin-top:8px">
-            <span class="ai-order-code-box tabular-nums">
-              <span>订单号 ${esc(ord.code)}</span>
-              <button type="button" class="x-text-btn" data-copy-order="${esc(ord.code)}" style="font-size:12px;color:var(--hig-blue);min-height:24px;padding:0 6px">复制</button>
-            </span>
-          </div>
-          <div style="font-size:12px;color:var(--hig-text-2);margin-top:6px">付款时请务必在转账备注里填写订单号 <strong>${esc(ord.code)}</strong></div>
+          ${
+            ord.is_dynamic_amount
+              ? `
+                <div class="ai-exact-pay-box">
+                  <div style="display:flex;align-items:baseline;justify-content:center;gap:8px;flex-wrap:wrap">
+                    <span class="ai-exact-amt tabular-nums">¥${exactAmtStr}</span>
+                    ${
+                      discountCents > 0
+                        ? `<span class="ai-discount-pill tabular-nums">随机立减 ¥${(discountCents / 100).toFixed(2)}</span>`
+                        : ''
+                    }
+                    <button type="button" class="x-text-btn" data-copy-amount="${exactAmtStr}" style="font-size:12px;color:var(--hig-blue);min-height:24px;padding:0 6px">复制金额</button>
+                  </div>
+                  <div class="ai-exact-warn">⚠️ 扫码后请务必精确输入 <strong>${exactAmtStr}</strong> 元（多或少 1 分将无法自动秒到账）</div>
+                </div>
+              `
+              : `
+                <div style="margin-top:8px">
+                  <span class="ai-order-code-box tabular-nums">
+                    <span>实付 ¥${formatMoney(ord.amount)} · 订单号 ${esc(ord.code)}</span>
+                    <button type="button" class="x-text-btn" data-copy-order="${esc(ord.code)}" style="font-size:12px;color:var(--hig-blue);min-height:24px;padding:0 6px">复制</button>
+                  </span>
+                </div>
+                <div style="font-size:12px;color:var(--hig-text-2);margin-top:6px">付款时请务必在转账备注里填写订单号 <strong>${esc(ord.code)}</strong></div>
+              `
+          }
           <div class="ai-countdown-pill tabular-nums" id="aiOrderCountdown"></div>
           ${ord.qr_image ? `<img src="${esc(ord.qr_image)}" alt="收款码" />` : ''}
-          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的微信/支付宝昵称（方便秒速核对）" style="margin:8px 0" />
+          ${
+            ord.is_dynamic_amount
+              ? `<div class="ai-autopoll-hint">⚡ 自动核销已开启：精确付款后无需操作，页面 3~5 秒内自动点亮订阅与蓝标（备查单号 ${esc(ord.code)}）</div>`
+              : ''
+          }
+          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的微信/支付宝昵称（未秒到账时方便人工兜底核对）" style="margin:8px 0" />
           <div style="display:flex;gap:8px">
             <button type="button" class="friend-mini-btn muted lg-tactile" style="height:38px;flex:1" data-cancel-order="${ord.id}">取消订单</button>
-            <button type="button" class="friend-mini-btn primary lg-tactile" style="height:38px;flex:1.6" data-claim-order="${ord.id}">✓ 我已付款，通知审核</button>
+            <button type="button" class="friend-mini-btn primary lg-tactile" style="height:38px;flex:1.6" data-claim-order="${ord.id}">${ord.is_dynamic_amount ? '已付款但未秒到？通知人工核单' : '✓ 我已付款，通知审核'}</button>
           </div>
         </div>`
       : '';
@@ -5767,6 +5857,14 @@
             fx('warn');
             notifyToast(err.message || '下单失败', 'orange');
           });
+        return;
+      }
+      const copyAmtBtn = e.target.closest('[data-copy-amount]');
+      if (copyAmtBtn) {
+        const amt = copyAmtBtn.dataset.copyAmount;
+        try { navigator.clipboard.writeText(amt); } catch {}
+        fx('like');
+        notifyToast(`已复制精确金额 ${amt}，扫码后请直接输入该金额`, 'green');
         return;
       }
       const copyOrdBtn = e.target.closest('[data-copy-order]');

@@ -9,8 +9,8 @@
   <link rel="manifest" href="admin-manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩 运营管理后台</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.9.0" />
-  <link rel="stylesheet" href="styles/admin.css?v=2.9.0" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.10.0" />
+  <link rel="stylesheet" href="styles/admin.css?v=2.10.0" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -308,8 +308,8 @@
             <div class="card-box">
               <div class="card-head">
                 <div>
-                  <h2>微信 / 支付宝固定金额收款码</h2>
-                  <p>按套餐金额（¥2 / ¥5 / ¥9）上传对应收款码，上传后前台即可自动亮起对应支付通道。</p>
+                  <h2>微信 / 支付宝收款码管理</h2>
+                  <p>上传<strong>「无固定金额通用码」</strong>（微信/支付宝各 1 张）后，前台将自动切换为<strong>随机立减 1~15 分 + 自动秒核销</strong>模式！原固定金额码保留作兜底。</p>
                 </div>
               </div>
               <div class="form-row-2" style="margin-bottom:10px">
@@ -321,8 +321,12 @@
                   </select>
                 </div>
                 <div>
-                  <label class="field-label">对应固定金额 (¥)</label>
-                  <input class="field-input tabular-nums" id="qrAmountInput" type="number" step="0.01" value="2" placeholder="如：2、5、9" />
+                  <label class="field-label">收款码类型 / 金额 (¥)</label>
+                  <select class="field-input" id="qrModeSelect" style="margin-bottom:6px">
+                    <option value="generic">⚡ 无固定金额通用码（自动秒核销推荐）</option>
+                    <option value="fixed">固定金额码（需指定金额）</option>
+                  </select>
+                  <input class="field-input tabular-nums hidden" id="qrAmountInput" type="number" step="0.01" value="2" placeholder="如：2、5、9" />
                 </div>
               </div>
               <label class="field-label">选择收款码图片（自动压缩入库）</label>
@@ -330,7 +334,37 @@
               <div class="card-actions">
                 <button type="button" class="btn-primary lg-tactile" id="uploadQrCodeBtn">⬆️ 上传并启用该收款码</button>
               </div>
-              <div id="adminQrList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;margin-top:14px"></div>
+              <div id="adminQrList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px;margin-top:14px"></div>
+            </div>
+
+            <div class="card-box">
+              <div class="card-head">
+                <div>
+                  <h2>⚡ 安卓手机收款通知自动核销</h2>
+                  <p>配合无固定金额通用码 + 随机立减几分钱，安卓 MacroDroid 监听微信/支付宝收款通知即可 3 秒自动到账、发蓝标，绝不误判付款和私信转账。</p>
+                </div>
+                <button type="button" class="ios-switch on" id="autoPayEnabledSwitch" aria-label="自动核销总开关"></button>
+              </div>
+              <div style="font-size:12px;color:var(--hig-text-3);margin-bottom:8px" id="autoPayStatusLine">正在读取自动核销密钥...</div>
+              <label class="field-label">MacroDroid 一键粘贴回调地址（已含专属签名密钥）</label>
+              <input class="field-input tabular-nums" id="autoPayMacroUrl" readonly style="font-size:11.5px;margin-bottom:8px" value="" />
+              <div class="card-actions" style="margin-bottom:12px">
+                <button type="button" class="btn-primary lg-tactile" id="copyMacroUrlBtn">📋 一键复制 MacroDroid 回调链接</button>
+                <button type="button" class="btn-ghost lg-tactile" id="rotateAutoPaySecretBtn">🔄 重置密钥</button>
+              </div>
+              <div style="padding:10px 12px;border-radius:12px;background:var(--hig-card-subtle);margin-bottom:12px">
+                <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 模拟手机收款通知测试</div>
+                <div style="display:grid;grid-template-columns:0.9fr 1fr auto;gap:8px;align-items:center">
+                  <select class="field-input" id="testCbChannel" style="height:34px">
+                    <option value="wechat">💚 微信收款</option>
+                    <option value="alipay">💙 支付宝收款</option>
+                  </select>
+                  <input class="field-input tabular-nums" id="testCbAmount" type="number" step="0.01" placeholder="测试金额如 4.97" style="height:34px" />
+                  <button type="button" class="btn-ghost lg-tactile" id="runTestCbBtn" style="height:34px;white-space:nowrap">发送测试</button>
+                </div>
+              </div>
+              <div style="font-size:12px;font-weight:700;margin-bottom:6px">最近自动回调日志</div>
+              <div id="adminCallbackLogs" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto"></div>
             </div>
 
             <div class="card-box">
@@ -517,11 +551,11 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.9.0"></script>
-  <script src="js/config.js?v=2.9.0"></script>
-  <script src="js/moderation.js?v=2.9.0"></script>
-  <script src="js/supabase-client.js?v=2.9.0"></script>
-  <script src="js/data.js?v=2.9.0"></script>
-  <script src="js/admin.js?v=2.9.0"></script>
+  <script src="glass/liquid-glass.js?v=2.10.0"></script>
+  <script src="js/config.js?v=2.10.0"></script>
+  <script src="js/moderation.js?v=2.10.0"></script>
+  <script src="js/supabase-client.js?v=2.10.0"></script>
+  <script src="js/data.js?v=2.10.0"></script>
+  <script src="js/admin.js?v=2.10.0"></script>
 </body>
 </html>
