@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.12.1';
+  const APP_VERSION = '2.12.2';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
@@ -4467,7 +4467,7 @@
 
   function getCapacitorLocalNotifications() {
     return (
-      (global.Capacitor && global.Capacitor.Plugins && global.Capacitor.Plugins.LocalNotifications) ||
+      (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.LocalNotifications) ||
       null
     );
   }
@@ -4526,8 +4526,8 @@
       return;
     }
 
-    if (typeof global.Notification !== 'undefined') {
-      alertState.permissionState = global.Notification.permission || 'default';
+    if (typeof window.Notification !== 'undefined') {
+      alertState.permissionState = window.Notification.permission || 'default';
       if ('serviceWorker' in navigator && navigator.serviceWorker) {
         navigator.serviceWorker.addEventListener('message', (ev) => {
           if (ev.data && ev.data.type === 'OPEN_ALERT_TARGET' && ev.data.data) {
@@ -4559,7 +4559,7 @@
       return alertState.permissionState === 'granted';
     }
 
-    if (typeof global.Notification === 'undefined') {
+    if (typeof window.Notification === 'undefined') {
       alertState.permissionState = 'unsupported';
       if (!silent) notifyToast('当前浏览器暂不支持系统通知栏，可安装安卓 APK 获得原生后台通知', 'orange');
       if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
@@ -4567,7 +4567,7 @@
     }
 
     try {
-      const perm = await global.Notification.requestPermission();
+      const perm = await window.Notification.requestPermission();
       alertState.permissionState = perm || 'default';
       if (perm === 'granted') {
         if (!silent) notifyToast('✅ 已开启系统通知权限，切后台也能收到弹窗提醒', 'green');
@@ -4639,7 +4639,7 @@
       return;
     }
 
-    if (typeof global.Notification !== 'undefined' && global.Notification.permission === 'granted') {
+    if (typeof window.Notification !== 'undefined' && window.Notification.permission === 'granted') {
       const opts = {
         body: String(body || '你有一条新消息').slice(0, 140),
         icon: 'icons/icon-192.png',
@@ -4659,9 +4659,9 @@
         }
       } catch {}
       try {
-        const n = new global.Notification(String(title || '纸飞机新消息'), opts);
+        const n = new window.Notification(String(title || '纸飞机新消息'), opts);
         n.onclick = () => {
-          try { global.focus(); } catch {}
+          try { window.focus(); } catch {}
           if (target) handleAlertTarget(target);
           n.close();
         };
