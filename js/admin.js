@@ -175,7 +175,7 @@
     const [posts, reports, users, settings, orders, payCodes, payPlans, notifyInfo, autoPayInfo, cbLogs] = await Promise.all([
       api('/rest/v1/campus_posts?order=created_at.desc&limit=160&select=*,campus_comments(*)'),
       api('/rest/v1/campus_reports?order=created_at.desc&limit=100'),
-      api('/rest/v1/campus_profiles?order=created_at.desc&limit=300'),
+      Cloud.rpc('campus_admin_profiles'),
       api('/rest/v1/campus_settings?select=key,value'),
       api('/rest/v1/campus_pay_orders?order=created_at.desc&limit=120').catch(() => []),
       api('/rest/v1/campus_pay_codes?order=channel.asc,amount.asc').catch(() => []),
@@ -184,7 +184,7 @@
       api('/rest/v1/rpc/campus_admin_get_autopay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
       api('/rest/v1/campus_pay_callback_logs?order=created_at.desc&limit=20').catch(() => []),
     ]);
-    state.posts = Array.isArray(posts) ? posts : [];
+    state.posts = Array.isArray(posts) ? await Cloud.resolvePostMedia(posts) : [];
     state.reports = Array.isArray(reports) ? reports : [];
     state.users = Array.isArray(users) ? users : [];
     state.orders = Array.isArray(orders) ? orders : [];
@@ -307,10 +307,12 @@
       const genText = `微信通用码：${hasWxGen ? '✅ 已就绪' : '⚠️ 未上传'} · 支付宝通用码：${hasAliGen ? '✅ 已就绪' : '⚠️ 未上传'}`;
       $('#autoPayStatusLine').textContent = `${ap.enabled ? '🟢 自动核销已启用' : '⏸ 自动核销已暂停'} ｜ ${genText}`;
       const macroUrl = ap.secret
-        ? `https://campus-wall-mobile.pages.dev/api/pay/auto-callback?secret=${ap.secret}&app=[not_app_package]&title=[not_title]&text=[notification]`
-        : '请先在云端执行 ai_autopay_migration.sql';
+        ? 'https://campus-wall-mobile.pages.dev/api/pay/auto-callback'
+        : '自动核销尚未配置';
       const urlInput = $('#autoPayMacroUrl');
       if (urlInput) urlInput.value = macroUrl;
+      const secretInput = $('#autoPayHeaderSecret');
+      if (secretInput) secretInput.value = ap.secret || '';
     }
 
     const cbEl = $('#adminCallbackLogs');
@@ -319,12 +321,13 @@
         paid: { txt: '✅ 自动核销到账', cls: 'green' },
         ignored_no_order: { txt: '已忽略(无对应订单)', cls: 'blue' },
         collision_manual_review: { txt: '⚠️ 撞单转人工', cls: 'orange' },
+        receipt_manual_review: { txt: '待人工核对', cls: 'orange' },
         disabled: { txt: '已暂停未核销', cls: 'orange' },
         invalid_secret: { txt: '❌ 密钥不匹配', cls: 'red' },
         invalid_amount: { txt: '金额无效', cls: 'red' },
       };
       if (!state.callbackLogs.length) {
-        cbEl.innerHTML = `<div style="font-size:12px;color:var(--hig-text-3);padding:8px 10px;background:var(--hig-card-subtle);border-radius:10px">暂无自动回调记录，配置 MacroDroid 或点击上方「发送测试」即可实时看到日志。</div>`;
+        cbEl.innerHTML = `<div style="font-size:12px;color:var(--hig-text-3);padding:8px 10px;background:var(--hig-card-subtle);border-radius:10px">暂无到账回调记录。</div>`;
       } else {
         cbEl.innerHTML = state.callbackLogs
           .map((log) => {
@@ -1082,13 +1085,17 @@
         meta.hugs = 0;
       }
 
+      const postId = Cloud.mutationId();
+      const isAnonymous = preset === 'anon' || t === 'secret';
       let mediaUrls = [];
       const file = $('#csPhotoInput').files && $('#csPhotoInput').files[0];
       if (file) {
         try {
           toast('正在压缩并上传实拍图...', 'blue');
           const compressed = await Mod.compressImageFile(file);
-          const url = await Cloud.uploadImage(compressed.blob);
+          const url = isAnonymous
+            ? await Cloud.uploadPrivatePostImage(compressed.blob, postId, Cloud.mutationId())
+            : await Cloud.uploadImage(compressed.blob);
           if (url) mediaUrls = [url];
         } catch (err) {
           return toast(`图片上传失败：${err.message}`, 'red');
@@ -1101,13 +1108,14 @@
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
+            id: postId,
             type: t,
             author_id: sess.user.id,
             author_name: authorName,
             college,
             avatar_bg: preset === 'anon' ? '#AF52DE' : '#007AFF',
             avatar_text: preset === 'anon' ? '匿' : authorName.slice(0, 1),
-            is_anonymous: preset === 'anon' || t === 'secret',
+            is_anonymous: isAnonymous,
             content,
             tags: tags.length ? tags : ['官方运营'],
             media_urls: mediaUrls,
@@ -1224,15 +1232,9 @@
       if (!u) return;
       const prevEnts = Array.isArray(u.entitlements) ? u.entitlements : [];
       const hasOfficial = prevEnts.includes('official');
-      const nextEnts = hasOfficial ? prevEnts.filter((x) => x !== 'official') : [...prevEnts, 'official'];
-      const nextEquipped = hasOfficial ? (u.equipped_title === 'official' ? '' : u.equipped_title || '') : 'official';
       btn.disabled = true;
       try {
-        await api(`/rest/v1/campus_profiles?id=eq.${encodeURIComponent(uid)}`, {
-          method: 'PATCH',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ entitlements: nextEnts, equipped_title: nextEquipped, updated_at: new Date().toISOString() }),
-        });
+        await Cloud.rpc('campus_admin_set_official', { p_user: uid, p_enabled: !hasOfficial });
         toast(hasOfficial ? `已收回 ${u.nickname} 的官方权益` : `已为 ${u.nickname} 授予并装配官方徽章`, 'green');
         await loadAllData();
       } catch (err) {
@@ -1324,14 +1326,23 @@
       if (!val || !val.startsWith('https://')) return toast('暂无可复制的回调地址', 'orange');
       try {
         await navigator.clipboard.writeText(val);
-        toast('已复制 MacroDroid 回调链接（含专属密钥），请勿外泄！', 'green');
+        toast('已复制回调地址', 'green');
       } catch {
         $('#autoPayMacroUrl')?.select();
         toast('请手动复制输入框内的链接', 'blue');
       }
     });
+    $('#copyAutoPaySecretBtn')?.addEventListener('click', async () => {
+      if (!state.autoPay?.secret) return toast('暂无可复制的回调密钥', 'orange');
+      try {
+        await navigator.clipboard.writeText(state.autoPay.secret);
+        toast('已复制回调请求头密钥', 'green');
+      } catch {
+        toast('无法访问剪贴板，请检查浏览器权限', 'orange');
+      }
+    });
     $('#rotateAutoPaySecretBtn')?.addEventListener('click', async () => {
-      if (!confirm('重置密钥后，需要在手机 MacroDroid 里更新为新链接。确定重置吗？')) return;
+      if (!confirm('重置后需要更新收款端的请求头密钥。确定重置吗？')) return;
       try {
         const res = await api('/rest/v1/rpc/campus_admin_save_autopay', {
           method: 'POST',
@@ -1340,7 +1351,7 @@
         });
         if (res) state.autoPay = res;
         renderAiPayPanel();
-        toast('自动核销密钥已重置，请重新复制链接到 MacroDroid', 'green');
+        toast('密钥已重置，请更新收款端的请求头', 'green');
       } catch (err) {
         toast(`重置失败：${err.message}`, 'red');
       }
@@ -1357,20 +1368,17 @@
         const fakeText = ch === 'wechat' ? `微信支付收款${amt.toFixed(2)}元` : `支付宝成功收款${amt.toFixed(2)}元`;
         const resp = await fetch('https://campus-wall-mobile.pages.dev/api/pay/auto-callback', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-autopay-secret': secret },
           body: JSON.stringify({
-            secret,
+            test: true,
             channel: ch,
             title: ch === 'wechat' ? '微信支付' : '支付宝',
             text: fakeText,
           }),
         });
         const data = await resp.json().catch(() => ({}));
-        if (data && data.matched) {
-          toast(`🎉 模拟测试命中并自动核销订单 #${data.order_code}（¥${Number(data.amount).toFixed(2)}）！`, 'green');
-        } else {
-          toast(`测试回调已送达云端：${(data && (data.status || data.error)) || 'ok'}（当前无匹配该金额的待付订单）`, 'blue');
-        }
+        if (!resp.ok || data.status !== 'connection_verified') throw new Error(data.error || '回调验证失败');
+        toast('回调连接和密钥验证通过', 'green');
         await loadAllData();
       } catch (err) {
         toast(`测试失败：${err.message}`, 'red');
@@ -1593,13 +1601,9 @@
           });
           toast('官方回复已发送', 'green');
         } else if (op === 'pin') {
-          const nextMeta = { ...(post.meta || {}), pinned: !(post.meta && post.meta.pinned) };
-          await api(`/rest/v1/campus_posts?id=eq.${encodeURIComponent(id)}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ meta: nextMeta }),
-          });
-          toast(nextMeta.pinned ? '已置顶该帖' : '已取消置顶', 'blue');
+          const pinned = !(post.meta && post.meta.pinned);
+          await Cloud.rpc('campus_admin_pin_post', { p_post: id, p_pinned: pinned });
+          toast(pinned ? '已置顶该帖' : '已取消置顶', 'blue');
         } else if (op === 'approve') {
           await api(`/rest/v1/campus_posts?id=eq.${encodeURIComponent(id)}`, {
             method: 'PATCH',

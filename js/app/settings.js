@@ -223,7 +223,7 @@ function renderSettingsSheet() {
           ? `<div class="setting-row">
                  <div>
                    <div class="setting-label">发帖默认匿名</div>
-                   <div class="setting-sub">自动使用「${esc(me.anonAlias)}」发帖</div>
+                   <div class="setting-sub">公开动态默认以「匿名同学」发布</div>
                  </div>
                  <button type="button" class="ios-switch ${me.defaultAnon ? 'on' : ''}" id="prefAnonSwitch" aria-label="默认匿名"></button>
                </div>`
@@ -424,7 +424,8 @@ function handleSettingsClick(e) {
     try {
       localStorage.removeItem(ANN_CACHE_KEY);
       if ('caches' in window) {
-        caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))).catch(() => {});
+        caches.keys().then((keys) => Promise.all(keys.filter((key) => key.startsWith('campus-wall-'))
+          .map((key) => caches.delete(key)))).catch(() => {});
       }
     } catch {}
     notifyToast('本地缓存已清理，正在同步最新数据', 'green');

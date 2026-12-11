@@ -57,3 +57,12 @@ powershell -ExecutionPolicy Bypass -File .\scripts\generate-android-keystore.ps1
 - 顶层名称在所有文件之间不能重名；文件加载时就执行的顶层代码，只能用到已经加载过的文件里的名称。
 - 新增应用内点击处理：写在对应功能文件里，形如 `function handleXxxClick(e) { if (命中) { …; return true; } return false; }`，再按需要的优先级加进 `events.js` 的 `PHONE_CLICK_HANDLERS`。
 - 新增 `js/app/` 文件时，同时加进 `app.html` 的 script 列表和 `sw.js` 的 `ASSETS`，发版改版本号时这些 `?v=` 也要一起改。
+
+## v2.12.4 上架前检查
+
+1. 在预发布数据库备份并核对现有迁移。已有 v2.12.3 数据库依次应用 `community_integrity_migration.sql`、`social_integrity_migration.sql` 和 `payment_ai_integrity_migration.sql`。新版网页、后台和安装包使用新的数据库接口。现有客户端需要在同一发布窗口切换，旧版直接读取帖子和评论的接口会受到新权限限制。
+2. 盘点历史匿名帖和好友帖使用的公开桶图片。新版动态不会返回这些历史公开附件。发布前按业务需要用 Storage API 迁移到私有桶并撤下历史公开对象，或确认相关附件可以停止展示。新私有对象使用 `<帖子 UUID>/<文件 UUID>.jpg`，数据库记录使用 `private:` 前缀。
+3. 对已有订阅权益和置顶记录做一次核对。新规则限制后续写入，历史授权记录可能来自旧权限路径。已有点赞、投票、拼车数会保留。旧版本没有逐用户互动记录，无法恢复历史投票人或拼车参与者。旧端只保存在本机的黑名单需要用户在新版重新设置，之后由服务端跨设备同步。
+4. 给每个 AI 边缘环境配置同一个高熵 `CAMPUS_AI_LEDGER_SECRET`。在对应的数据库私有配置表 `campus_ai_ledger_config` 写入 `id = 1` 与该密钥的 SHA-256 二进制摘要。用测试账号检查额度预留、实际用量结算和网络中断。未返回可靠用量的中断保留预留记录，便于查账。
+5. 停用旧式查询串回调并轮换支付密钥。收款端用 POST 和 `x-autopay-secret`，提交 `channel`、`amount`、稳定的真实流水 `event_id`、带时区的到账时间 `occurred_at`、订单备注码 `code`。信息不齐或时间不匹配的到账交给人工核对。后台的连通性测试只校验请求和密钥。重新开启自动核销前，确认收款端能提供所需字段，并处理升级前的待付款订单。
+6. 在预发布环境验证游客、普通账号、好友和管理员的读写范围，实际走一遍图片访问、发布失败重试、AI 对话和收款回调。用签好的 Android 包和计划发布的 iOS 安装方式验一次登录、升级和通知送达。

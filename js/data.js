@@ -483,6 +483,20 @@
     };
   }
 
+  function publicFeedCache(posts) {
+    return posts
+      .filter((post) => !post.isAnonymous && post.meta?.visibility !== 'friends')
+      .map((post) => ({
+        ...post,
+        liked: false,
+        media: (post.media || []).filter((url) => typeof url === 'string' && !url.includes('/campus-private-media/')),
+        meta: { ...post.meta, votedOptionId: null, joined: false, hugged: false },
+        comments: (post.comments || []).map((comment) => comment.isAnonymous
+          ? { ...comment, authorId: '', author: '匿名同学', liked: false }
+          : { ...comment, liked: false }),
+      }));
+  }
+
   function loadState(options = {}) {
     if (options.showcase) {
       return createShowcaseDemoData();
@@ -492,6 +506,12 @@
       if (!raw) return createEmptyAppData();
       const parsed = JSON.parse(raw);
       if (!parsed || !Array.isArray(parsed.posts)) return createEmptyAppData();
+      if (parsed.cacheFormat !== 2) {
+        parsed.posts = publicFeedCache(parsed.posts);
+        parsed.chats = [];
+        parsed.blockedUsers = [];
+        saveState(parsed);
+      }
       return parsed;
     } catch {
       return createEmptyAppData();
@@ -501,7 +521,13 @@
   function saveState(state, options = {}) {
     if (options.showcase) return; // 官网演示绝不污染真实应用本地存储
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({
+        ...state,
+        cacheFormat: 2,
+        posts: publicFeedCache(state.posts),
+        chats: [],
+        blockedUsers: [],
+      }));
     } catch {
       // 忽略隐私模式或配额异常
     }
@@ -532,6 +558,7 @@
     MEDIA_PRESETS,
     MEDIA_MAP,
     pickAnonAlias,
+    publicFeedCache,
     loadState,
     saveState,
     resetState,

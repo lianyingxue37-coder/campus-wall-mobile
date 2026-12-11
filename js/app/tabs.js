@@ -384,10 +384,6 @@ function renderProfile() {
             ${me.bio ? `<div class="profile-college" style="color:var(--hig-text-2);margin-top:4px">${esc(me.bio)}</div>` : ''}
             <div class="profile-college" style="font-size:11.5px;color:var(--hig-text-4)">${esc(me.email)}</div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0" id="refreshAliasBtn">
-                <span>匿名花名：${esc(me.anonAlias)}</span>
-                <span>↻</span>
-              </button>
               <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0;background:var(--hig-blue-soft);color:var(--hig-blue)" id="openEditProfileBtn">头像与资料</button>
             </div>
           </div>

@@ -9,8 +9,8 @@
   <link rel="manifest" href="admin-manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩 运营管理后台</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.3" />
-  <link rel="stylesheet" href="styles/admin.css?v=2.12.3" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.4" />
+  <link rel="stylesheet" href="styles/admin.css?v=2.12.4" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -341,19 +341,22 @@
               <div class="card-head">
                 <div>
                   <h2>⚡ 安卓手机收款通知自动核销</h2>
-                  <p>配合无固定金额通用码 + 随机立减几分钱，安卓 MacroDroid 监听微信/支付宝收款通知即可 3 秒自动到账、发蓝标，绝不误判付款和私信转账。</p>
+                  <p>收款端须提供真实流水编号、到账时间和订单备注码。信息不齐的到账进入人工核对。</p>
                 </div>
                 <button type="button" class="ios-switch on" id="autoPayEnabledSwitch" aria-label="自动核销总开关"></button>
               </div>
               <div style="font-size:12px;color:var(--hig-text-3);margin-bottom:8px" id="autoPayStatusLine">正在读取自动核销密钥...</div>
-              <label class="field-label">MacroDroid 一键粘贴回调地址（已含专属签名密钥）</label>
+              <label class="field-label" for="autoPayMacroUrl">收款回调地址（POST）</label>
               <input class="field-input tabular-nums" id="autoPayMacroUrl" readonly style="font-size:11.5px;margin-bottom:8px" value="" />
+              <label class="field-label" for="autoPayHeaderSecret">请求头 x-autopay-secret</label>
+              <input class="field-input" id="autoPayHeaderSecret" type="password" readonly autocomplete="off" />
               <div class="card-actions" style="margin-bottom:12px">
                 <button type="button" class="btn-primary lg-tactile" id="copyMacroUrlBtn">📋 一键复制 MacroDroid 回调链接</button>
+                <button type="button" class="btn-ghost lg-tactile" id="copyAutoPaySecretBtn">复制请求头密钥</button>
                 <button type="button" class="btn-ghost lg-tactile" id="rotateAutoPaySecretBtn">🔄 重置密钥</button>
               </div>
               <div style="padding:10px 12px;border-radius:12px;background:var(--hig-card-subtle);margin-bottom:12px">
-                <div style="font-size:12px;font-weight:700;margin-bottom:6px">🧪 模拟手机收款通知测试</div>
+                <div style="font-size:12px;font-weight:700;margin-bottom:6px">回调连通性测试</div>
                 <div style="display:grid;grid-template-columns:0.9fr 1fr auto;gap:8px;align-items:center">
                   <select class="field-input" id="testCbChannel" style="height:34px">
                     <option value="wechat">💚 微信收款</option>
@@ -551,11 +554,11 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.12.3"></script>
-  <script src="js/config.js?v=2.12.3"></script>
-  <script src="js/moderation.js?v=2.12.3"></script>
-  <script src="js/supabase-client.js?v=2.12.3"></script>
-  <script src="js/data.js?v=2.12.3"></script>
-  <script src="js/admin.js?v=2.12.3"></script>
+  <script src="glass/liquid-glass.js?v=2.12.4"></script>
+  <script src="js/config.js?v=2.12.4"></script>
+  <script src="js/moderation.js?v=2.12.4"></script>
+  <script src="js/supabase-client.js?v=2.12.4"></script>
+  <script src="js/data.js?v=2.12.4"></script>
+  <script src="js/admin.js?v=2.12.4"></script>
 </body>
 </html>

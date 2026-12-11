@@ -188,7 +188,7 @@ function renderComposeForm() {
 
   const placeholders = {
     confess: '折一只纸飞机，写下想对 TA 说的话，或者捞人的时间地点特征...',
-    secret: '放心说吧，这里会用随机校园花名保护你的隐私...',
+    secret: '写下想说的话，其他同学会看到「匿名同学」。',
     lost: '详细描述物品特征、遗失或拾获时间以及联系方式...',
     market: '描述物品型号、成色与放学校门口验货方式...',
     carpool: '说明放学/周末行程安排或运动搭子要求...',
@@ -301,7 +301,7 @@ function renderComposeForm() {
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
-            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '好友圈动态自动实名展示给好友' : `将以「${esc((getActiveUser() && getActiveUser().anonAlias) || appState.user.anonAlias)}」展示，不暴露真实姓名与班级`}</div>
+            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '好友圈动态自动实名展示给好友' : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
           </div>
           <button type="button" class="ios-switch ${ui.compose.isAnonymous && ui.compose.visibility !== 'friends' ? 'on' : ''}" id="composeAnonSwitch" aria-label="匿名发布"></button>
         </div>
@@ -309,16 +309,14 @@ function renderComposeForm() {
     `;
 }
 
+let publishingPost = false;
+let pendingPostUpload = null;
 async function submitNewPost() {
+  if (publishingPost) return;
   const content = ($('#composeText') && $('#composeText').value || '').trim();
   const modCheck = Mod ? Mod.checkContent(content) : { ok: Boolean(content), reason: '请先输入要发布的内容' };
   if (!modCheck.ok) {
     notifyToast(modCheck.reason, 'orange');
-    return;
-  }
-  const rate = Mod ? Mod.checkRateLimit('post', 4000) : { ok: true };
-  if (!rate.ok) {
-    notifyToast(rate.reason, 'orange');
     return;
   }
 
@@ -370,7 +368,7 @@ async function submitNewPost() {
     meta.options = opts.map((label, idx) => ({ id: `opt_${idx + 1}`, label, votes: 0 }));
   }
 
-  // 乐观更新：先立即关闭发帖弹层并渲染到列表顶部（体感 < 16ms），再在后台异步上传图片与写入云端
+  // 保留表单，等云端确认后再清除草稿。
   const tempId = `post_${Date.now()}`;
   const uploadedPhotoRef = ui.compose.uploadedPhoto;
   let initialMedia = [];
@@ -400,7 +398,7 @@ async function submitNewPost() {
     id: tempId,
     type: t,
     authorId: me.id,
-    author: isAnon ? me.anonAlias : me.name,
+    author: isAnon ? '匿名同学' : me.name,
     college: isAnon ? '已认证 · 匿名' : publishAsOfficial ? '纸飞机官方' : me.college,
     avatarBg: isAnon ? '#AF52DE' : me.avatarBg,
     avatarText: isAnon ? '匿' : me.avatarText,
@@ -410,14 +408,54 @@ async function submitNewPost() {
     tags,
     media: initialMedia,
     meta,
-    likes: 1,
-    liked: true,
+    likes: 0,
+    liked: false,
     bookmarked: false,
     comments: [],
   };
+  const submissionKey = JSON.stringify({ ...newPost, id: null, createdAt: null });
+  const isRetry = pendingPostUpload?.owner === me.id && pendingPostUpload.key === submissionKey;
+  if (Mod && !isRetry) {
+    const rate = Mod.checkRateLimit('post', 4000);
+    if (!rate.ok) return notifyToast(rate.reason, 'orange');
+  }
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+    publishingPost = true;
+    try {
+      const privateMedia = isAnon || isFriendsOnly;
+      if (!isRetry) {
+        pendingPostUpload = { owner: me.id, key: submissionKey, id: Cloud.mutationId(), fileId: Cloud.mutationId() };
+      }
+      const upload = pendingPostUpload;
+      if (uploadedPhotoRef && uploadedPhotoRef.blob && !upload.media) {
+        upload.media = privateMedia
+          ? await Cloud.uploadPrivatePostImage(uploadedPhotoRef.blob, upload.id, upload.fileId)
+          : await Cloud.uploadImage(uploadedPhotoRef.blob);
+      }
+      if (privateMedia && !upload.media && initialMedia[0]) {
+        const preset = await (await fetch(initialMedia[0])).blob();
+        const compressed = await Mod.compressImageFile(preset);
+        upload.media = await Cloud.uploadPrivatePostImage(compressed.blob, upload.id, upload.fileId);
+      }
+      const saved = await Cloud.createPost({
+        ...newPost,
+        media: upload.media ? [upload.media] : privateMedia ? [] : initialMedia,
+      }, upload.id);
+      pendingPostUpload = null;
+      if (getActiveUser()?.id !== me.id) return;
+      newPost.id = saved.id;
+      if (!privateMedia && upload.media) newPost.media = [upload.media];
+    } catch (error) {
+      saveComposeDraft();
+      notifyToast(`发布失败，草稿已保留：${error.message}`, 'orange');
+      return;
+    } finally {
+      publishingPost = false;
+    }
+  }
   ui.compose.pinned = false;
 
-  appState.posts.unshift(newPost);
+  if (!appState.posts.some((post) => post.id === newPost.id)) appState.posts.unshift(newPost);
   clearComposeDraft();
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
@@ -434,29 +472,7 @@ async function submitNewPost() {
   fx('send');
   notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
 
-  if (Cloud && Cloud.getConfig().enabled) {
-    (async () => {
-      try {
-        let finalMedia = initialMedia;
-        if (uploadedPhotoRef && uploadedPhotoRef.blob) {
-          const url = await Cloud.uploadImage(uploadedPhotoRef.blob);
-          if (url) finalMedia = [url];
-        }
-        const savedRow = await Cloud.createPost({ ...newPost, media: finalMedia });
-        const target = appState.posts.find((p) => p.id === tempId);
-        if (target && savedRow && savedRow.id) {
-          target.id = savedRow.id;
-          target.media = finalMedia;
-          save();
-        }
-      } catch (err) {
-        appState.posts = appState.posts.filter((p) => p.id !== tempId);
-        save();
-        refreshCurrentTab();
-        notifyToast(`云端发布失败，已撤回：${err.message}`, 'orange');
-      }
-    })();
-  }
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：切换发帖类型、选图、移除已上传图片。返回 true 表示已处理。

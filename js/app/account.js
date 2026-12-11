@@ -199,31 +199,8 @@ function openEditProfileSheet() {
   openSheet('editProfileSheet');
 }
 
-// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：换花名、登录 / 注册 / 编辑资料入口、登录表单、退出登录。返回 true 表示已处理。
+// 登录 / 注册 / 编辑资料入口、登录表单与退出登录。
 function handleAccountClick(e) {
-  if (e.target.closest('#refreshAliasBtn')) {
-    const me = getActiveUser();
-    const nextAlias = D.pickAnonAlias();
-    appState.user.anonAlias = nextAlias;
-    save();
-    if (me && Cloud) {
-      Cloud.upsertProfile({
-        id: me.id,
-        email: me.rawContact || me.email,
-        nickname: me.name,
-        college: me.college,
-        avatar_bg: me.avatarBg,
-        anon_alias: nextAlias,
-      })
-        .then(() => renderProfile())
-        .catch(() => renderProfile());
-    } else {
-      renderProfile();
-    }
-    notifyToast(`已换新花名：${nextAlias}`, 'purple');
-    return true;
-  }
-
   if (e.target.closest('#openLoginBtn')) {
     openAuthSheet('login');
     return true;
@@ -331,7 +308,13 @@ function handleAccountClick(e) {
     Cloud.signOut();
     social.friendships = [];
     social.messages = [];
-    if (!IN_SHOWCASE) appState.chats = [];
+    if (!IN_SHOWCASE) {
+      appState.chats = [];
+      appState.blockedUsers = [];
+      appState.posts = D.publicFeedCache(appState.posts);
+      closeAllSheets();
+      syncFromCloud(true);
+    }
     save();
     syncHeaderAvatar();
     updateUnreadBadge();
@@ -339,6 +322,7 @@ function handleAccountClick(e) {
     notifyToast('已退出登录', 'blue');
     return true;
   }
+
   return false;
 }
 

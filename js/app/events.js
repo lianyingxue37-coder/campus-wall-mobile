@@ -386,17 +386,20 @@ function bindEvents() {
     }
     const rawTags = ($('#editPostTags')?.value || '').trim();
     const nextTags = rawTags ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4) : post.tags;
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+      try {
+        await Cloud.updatePostInteraction(post.id, { content: nextContent, tags: nextTags });
+      } catch (error) {
+        notifyToast(`更新失败：${error.message}`, 'orange');
+        return;
+      }
+    }
     post.content = nextContent;
     post.tags = nextTags;
     save();
     closeAllSheets();
     refreshCurrentTab();
     notifyToast('动态已更新', 'green');
-    if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.updatePostInteraction(post.id, { content: nextContent, tags: nextTags }).catch((err) => {
-        notifyToast(`云端更新失败：${err.message}`, 'orange');
-      });
-    }
   });
 
   $('#composeSheetBody')?.addEventListener('input', (e) => {

@@ -84,6 +84,7 @@ function renderDetailSheet(post, highlightCommentId = '') {
     `;
 }
 
+let pendingComment = null;
 async function submitComment(e) {
   e.preventDefault();
   if (!requireAuth('发表评论')) return;
@@ -96,11 +97,6 @@ async function submitComment(e) {
     notifyToast(modCheck.reason, 'orange');
     return;
   }
-  const rate = Mod ? Mod.checkRateLimit('comment', 2500) : { ok: true };
-  if (!rate.ok) {
-    notifyToast(rate.reason, 'orange');
-    return;
-  }
 
   const post = appState.posts.find((p) => p.id === ui.detailPostId);
   if (!post) return;
@@ -108,30 +104,38 @@ async function submitComment(e) {
   const newComment = {
     id: `c_${Date.now()}`,
     authorId: me ? me.id : '',
-    author: ui.commentAnon ? me.anonAlias : `${me.name} · ${me.college}`,
+    author: ui.commentAnon ? '匿名同学' : me.name,
     isAnonymous: ui.commentAnon,
     time: '刚刚',
     text,
     likes: 0,
     liked: false,
   };
-  post.comments.push(newComment);
-  input.value = '';
-  save();
-  renderDetailSheet(post);
-  refreshCurrentTab();
-
-  if (Cloud && Cloud.getConfig().enabled) {
-    Cloud.addComment(post.id, newComment)
-      .then((savedRow) => {
-        if (savedRow && savedRow.id) {
-          newComment.id = savedRow.id;
-          save();
-          if (ui.activeSheet === 'detailSheet' && ui.detailPostId === post.id) renderDetailSheet(post);
-        }
-      })
-      .catch((err) => notifyToast(`评论同步失败：${err.message}`, 'orange'));
+  if (pendingComment?.sending) return;
+  const key = JSON.stringify([me.id, post.id, text, newComment.isAnonymous]);
+  if (Mod && pendingComment?.key !== key) {
+    const rate = Mod.checkRateLimit('comment', 2500);
+    if (!rate.ok) return notifyToast(rate.reason, 'orange');
   }
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+    if (pendingComment?.key !== key) pendingComment = { key, id: Cloud.mutationId() };
+    pendingComment.sending = true;
+    try {
+      const saved = await Cloud.addComment(post.id, newComment, pendingComment.id);
+      newComment.id = saved.id;
+      pendingComment = null;
+      if (getActiveUser()?.id !== me.id) return;
+    } catch (error) {
+      pendingComment.sending = false;
+      notifyToast(`评论发送失败：${error.message}`, 'orange');
+      return;
+    }
+  }
+  const currentPost = appState.posts.find((item) => item.id === post.id);
+  if (currentPost && !currentPost.comments.some((item) => item.id === newComment.id)) currentPost.comments.push(newComment);
+  if (input.value.trim() === text) input.value = '';
+  save();
+  refreshCurrentTab();
   fx('send');
   notifyToast('评论已送达', 'blue');
 }
@@ -169,9 +173,40 @@ function tryOpenPendingDeepLink() {
 }
 
 // ─── 帖子业务动作处理 ──────────────────────────────────────
-function handleAction(action, postId, targetEl) {
+const postActionsInFlight = new Set();
+async function handleAction(action, postId, targetEl) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled
+    && ['like', 'hug', 'vote', 'carpool', 'toggle-sold', 'toggle-resolved'].includes(action)) {
+    if (!requireAuth('参与互动') || postActionsInFlight.has(postId)) return;
+    if (action === 'vote' && post.meta.votedOptionId) return notifyToast('你已经参与过该投票啦', 'blue');
+    const enabled = {
+      like: !post.liked,
+      hug: !post.meta.hugged,
+      vote: true,
+      carpool: !post.meta.joined,
+      'toggle-sold': !post.meta.sold,
+      'toggle-resolved': !post.meta.resolved,
+    }[action];
+    postActionsInFlight.add(postId);
+    const uid = getActiveUser()?.id;
+    try {
+      await Cloud.setPostAction(postId, action, enabled, targetEl?.dataset.opt || '');
+      if (uid !== getActiveUser()?.id) return;
+      if (action === 'carpool' && enabled && post.authorId && !post.isAnonymous) {
+        openOrCreateChat(post.author, post.college, post.avatarBg, post.avatarText,
+          `拼车 · ${post.meta.from} → ${post.meta.to}`, '', false, post.authorId);
+      }
+      fx(action === 'like' && enabled ? 'like' : 'tap');
+      await syncFromCloud();
+    } catch (error) {
+      notifyToast(error.message, 'orange');
+    } finally {
+      postActionsInFlight.delete(postId);
+    }
+    return;
+  }
 
   if (action === 'like') {
     post.liked = !post.liked;
@@ -190,9 +225,6 @@ function handleAction(action, postId, targetEl) {
         freshBtn.classList.add('like-pop');
         setTimeout(() => freshBtn.classList.remove('like-pop'), 440);
       }
-    }
-    if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.updatePostInteraction(post.id, { likes_count: post.likes }).catch(() => {});
     }
     if (post.liked) notifyToast('已赞 · 为同学助力', 'pink');
     return;
@@ -229,11 +261,6 @@ function handleAction(action, postId, targetEl) {
     post.meta.votedOptionId = optId;
     save();
     refreshCurrentTab();
-    if (Cloud && Cloud.getConfig().enabled) {
-      const cleanMeta = { ...post.meta };
-      delete cleanMeta.votedOptionId;
-      Cloud.updatePostInteraction(post.id, { meta: cleanMeta }).catch(() => {});
-    }
     notifyToast(`投票成功：${opt.label.slice(0, 12)}`, 'blue');
     return;
   }
@@ -261,11 +288,6 @@ function handleAction(action, postId, targetEl) {
     }
     save();
     refreshCurrentTab();
-    if (Cloud && Cloud.getConfig().enabled) {
-      const cleanMeta = { ...post.meta };
-      delete cleanMeta.joined;
-      Cloud.updatePostInteraction(post.id, { meta: cleanMeta }).catch(() => {});
-    }
     return;
   }
 
@@ -273,9 +295,6 @@ function handleAction(action, postId, targetEl) {
     post.meta.sold = !post.meta.sold;
     save();
     refreshCurrentTab();
-    if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.updatePostInteraction(post.id, { meta: post.meta }).catch(() => {});
-    }
     notifyToast(post.meta.sold ? '已标记为「已出」' : '已重新上架该闲置', 'green');
     return;
   }
@@ -284,9 +303,6 @@ function handleAction(action, postId, targetEl) {
     post.meta.resolved = !post.meta.resolved;
     save();
     refreshCurrentTab();
-    if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.updatePostInteraction(post.id, { meta: post.meta }).catch(() => {});
-    }
     notifyToast(post.meta.resolved ? '已标记为「已找回」' : '已重新开启招领状态', 'green');
     return;
   }
@@ -332,11 +348,16 @@ function handleAction(action, postId, targetEl) {
   }
 
   if (action === 'delete') {
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+      try {
+        await Cloud.deletePost(postId);
+      } catch (error) {
+        notifyToast(`删除失败：${error.message}`, 'orange');
+        return;
+      }
+    }
     appState.posts = appState.posts.filter((p) => p.id !== postId);
     save();
-    if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.deletePost(postId).catch(() => {});
-    }
     if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) closeAllSheets();
     refreshCurrentTab();
     notifyToast('已删除该条发布', 'orange');
@@ -359,37 +380,10 @@ function handleAction(action, postId, targetEl) {
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：评论点赞 / 删除 / 回复，以及帖子上的 data-action 操作。返回 true 表示已处理。
 function handlePostClick(e) {
   const likeCmt = e.target.closest('[data-like-comment]');
-  if (likeCmt && ui.detailPostId) {
-    const p = appState.posts.find((x) => x.id === ui.detailPostId);
-    const c = p && p.comments.find((x) => x.id === likeCmt.dataset.likeComment);
-    if (c) {
-      c.liked = !c.liked;
-      c.likes = Math.max(0, (c.likes || 0) + (c.liked ? 1 : -1));
-      save();
-      renderDetailSheet(p);
-      if (!IN_SHOWCASE && Cloud && Cloud.updateCommentLikes && !String(c.id).startsWith('c_')) {
-        Cloud.updateCommentLikes(c.id, c.likes).catch(() => {});
-      }
-    }
-    return true;
-  }
+  if (likeCmt && ui.detailPostId) return updateCommentReaction(likeCmt);
 
   const delCmt = e.target.closest('[data-delete-comment]');
-  if (delCmt && ui.detailPostId) {
-    const p = appState.posts.find((x) => x.id === ui.detailPostId);
-    const cid = delCmt.dataset.deleteComment;
-    if (p) {
-      p.comments = (p.comments || []).filter((c) => c.id !== cid);
-      save();
-      renderDetailSheet(p);
-      refreshCurrentTab();
-      notifyToast('评论已删除', 'orange');
-      if (!IN_SHOWCASE && Cloud && Cloud.deleteComment && !String(cid).startsWith('c_')) {
-        Cloud.deleteComment(cid).catch(() => {});
-      }
-    }
-    return true;
-  }
+  if (delCmt && ui.detailPostId) return removeComment(delCmt);
 
   const replyCmt = e.target.closest('[data-reply-comment]');
   if (replyCmt) {
@@ -413,19 +407,72 @@ function handlePostClick(e) {
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：提交举报。返回 true 表示已处理。
 function handleReportClick(e) {
   const reportBtn = e.target.closest('[data-submit-report]');
-  if (reportBtn && ui.detailPostId) {
-    const reason = reportBtn.dataset.submitReport;
-    if (!appState.reportedIds.includes(ui.detailPostId)) {
-      appState.reportedIds.push(ui.detailPostId);
-    }
-    save();
-    if (Cloud && Cloud.getConfig().enabled) {
-      Cloud.submitReport(ui.detailPostId, reason).catch(() => {});
-    }
-    closeAllSheets();
-    refreshCurrentTab();
-    notifyToast(`已提交举报（${reason}），该帖已折叠`, 'orange');
-    return true;
-  }
+  if (reportBtn && ui.detailPostId) return reportPost(reportBtn);
   return false;
+}
+
+async function updateCommentReaction(likeCmt) {
+  const p = appState.posts.find((x) => x.id === ui.detailPostId);
+  const c = p && p.comments.find((x) => x.id === likeCmt.dataset.likeComment);
+  if (c) {
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+      if (!requireAuth('点赞评论') || likeCmt.disabled) return;
+      likeCmt.disabled = true;
+      try {
+        await Cloud.updateCommentLikes(c.id, !c.liked);
+        await syncFromCloud(true);
+      } catch (error) {
+        notifyToast(error.message, 'orange');
+      } finally {
+        likeCmt.disabled = false;
+      }
+      return;
+    }
+    c.liked = !c.liked;
+    c.likes = Math.max(0, (c.likes || 0) + (c.liked ? 1 : -1));
+    save();
+    renderDetailSheet(p);
+  }
+}
+
+async function removeComment(delCmt) {
+  const p = appState.posts.find((x) => x.id === ui.detailPostId);
+  const cid = delCmt.dataset.deleteComment;
+  if (p) {
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+      try {
+        await Cloud.deleteComment(cid);
+      } catch (error) {
+        notifyToast(`删除失败：${error.message}`, 'orange');
+        return;
+      }
+    }
+    p.comments = (p.comments || []).filter((c) => c.id !== cid);
+    save();
+    renderDetailSheet(p);
+    refreshCurrentTab();
+    notifyToast('评论已删除', 'orange');
+  }
+}
+
+async function reportPost(reportBtn) {
+  const reason = reportBtn.dataset.submitReport;
+  const postId = ui.detailPostId;
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+    if (!requireAuth('举报帖子') || reportBtn.disabled) return;
+    reportBtn.disabled = true;
+    try {
+      await Cloud.submitReport(postId, reason);
+    } catch (error) {
+      notifyToast(`举报失败：${error.message}`, 'orange');
+      return;
+    } finally {
+      reportBtn.disabled = false;
+    }
+  }
+  if (!appState.reportedIds.includes(postId)) appState.reportedIds.push(postId);
+  save();
+  closeAllSheets();
+  refreshCurrentTab();
+  notifyToast(`已提交举报（${reason}），该帖已折叠`, 'orange');
 }

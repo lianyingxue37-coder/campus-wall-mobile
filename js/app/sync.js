@@ -67,13 +67,21 @@ async function syncSocialData() {
     }
 
     if (appState.preferences.showOnline !== false) Cloud.touchPresence();
-    const [friendships, cloudMsgs, myPayOrders] = await Promise.all([
-      Cloud.fetchFriendships().catch(() => []),
-      Cloud.fetchMessages(260).catch(() => []),
-      Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => []) : Promise.resolve([]),
+    const [friendships, cloudMsgs, myPayOrders, blocks] = await Promise.all([
+      Cloud.fetchFriendships().catch(() => null),
+      Cloud.fetchMessages(260).catch(() => null),
+      Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => null) : Promise.resolve(null),
+      Cloud.fetchBlocks().catch(() => null),
     ]);
+    if (getActiveUser()?.id !== me.id) return;
     if (Array.isArray(myPayOrders)) ui.ai.orders = myPayOrders;
-    social.friendships = friendships;
+    if (Array.isArray(friendships)) social.friendships = friendships;
+    if (Array.isArray(blocks)) {
+      appState.blockedUsers = blocks.map(({ blocked_id }) => ({
+        id: blocked_id, name: resolveUserProfile(blocked_id).nickname || '同学',
+      }));
+    }
+    if (!Array.isArray(cloudMsgs)) return;
     social.messages = cloudMsgs;
 
     const byPeer = new Map();
@@ -111,7 +119,14 @@ async function syncSocialData() {
     mergedChats.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
     const mergedIds = new Set(mergedChats.map((c) => c.id));
     appState.chats.forEach((old) => {
-      if (!mergedIds.has(old.id) && old.peerId) mergedChats.push(old);
+      if (!mergedIds.has(old.id) && old.peerId) {
+        mergedChats.push(old);
+      } else {
+        const current = mergedChats.find((chat) => chat.id === old.id);
+        if (!current) return;
+        const ids = new Set(current.messages.map((message) => message.id));
+        current.messages.push(...old.messages.filter((message) => message.delivery && !ids.has(message.id)));
+      }
     });
     appState.chats = mergedChats;
     save();
@@ -224,7 +239,7 @@ async function applyAppUpdate() {
     }
     if ('caches' in window) {
       const keys = await caches.keys();
-      await Promise.all(keys.map((k) => caches.delete(k)));
+      await Promise.all(keys.filter((key) => key.startsWith('campus-wall-')).map((key) => caches.delete(key)));
     }
   } catch {}
   setTimeout(() => {
@@ -232,16 +247,20 @@ async function applyAppUpdate() {
   }, 260);
 }
 
+let feedRequest = 0;
 async function syncFromCloud(silent = false) {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
   try {
+    const request = ++feedRequest;
+    const uid = Cloud.getSession()?.user?.id;
     const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData()]);
+    if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
     ui.cloudSyncingFirst = false;
     ui.lastCloudSyncAt = Date.now();
     const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
     const nextPosts = cloudPosts.map((cp) => {
       const old = prevMap.get(cp.id);
-      return old ? { ...cp, liked: Boolean(old.liked), bookmarked: Boolean(old.bookmarked) } : cp;
+      return old ? { ...cp, bookmarked: Boolean(old.bookmarked) } : cp;
     });
     const changed = nextPosts.length !== appState.posts.length || (nextPosts[0] && appState.posts[0] && nextPosts[0].id !== appState.posts[0].id);
     if (changed) ui.feedAnimateNext = true;

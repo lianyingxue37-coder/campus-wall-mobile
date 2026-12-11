@@ -5,7 +5,7 @@ const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'www');
 const IS_NATIVE = process.argv.includes('--native');
 
-const WEB_FILES = ['index.html', 'app.html', 'admin.html', 'manifest.webmanifest', 'sw.js'];
+const WEB_FILES = ['index.html', 'app.html', 'admin.html', 'manifest.webmanifest', 'admin-manifest.webmanifest', 'sw.js'];
 const DIRS = ['glass', 'styles', 'js', 'icons', 'profiles'];
 
 function copyRecursive(src, dest) {

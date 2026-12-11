@@ -57,7 +57,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.12.3';
+const APP_VERSION = '2.12.4';
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
@@ -120,7 +120,7 @@ function isOfficialProfile(p) {
 
 function isOfficialPost(post, peerProf = null) {
   if (!post || post.isAnonymous) return false;
-  if (post.meta && post.meta.isOfficial) return true;
+  if (post.meta && post.meta.isOfficial === true) return true;
   const prof = peerProf || (post.authorId ? social.profileMap[post.authorId] : null);
   return isOfficialProfile(prof);
 }

@@ -205,20 +205,21 @@
     return refreshInFlight;
   }
 
-  async function fetchAcrossRoutes(endpoint, init) {
+  async function fetchAcrossRoutes(endpoint, init, retrySafe = !init.method || ['GET', 'HEAD'].includes(init.method)) {
     const cfg = getConfig();
     const routes = cfg.routes.length ? cfg.routes : [cfg.directUrl];
     let lastErr = null;
-    for (let step = 0; step < routes.length; step++) {
+    const attempts = retrySafe ? routes.length : 1;
+    for (let step = 0; step < attempts; step++) {
       const idx = (activeRouteIdx + step) % routes.length;
       const base = routes[idx];
-      const timeoutMs = step < routes.length - 1 ? 4200 : 12000;
+      const timeoutMs = step < attempts - 1 ? 4200 : 12000;
       try {
         const res = await fetchWithTimeout(`${base}${endpoint}`, init, timeoutMs);
         const ct = (res.headers.get('content-type') || '').toLowerCase();
         const isProxyGeoBlock = base !== cfg.directUrl && (res.status === 401 || res.status === 403) && ct.includes('text/html');
         // 502/503/504 边缘故障或边缘节点地区限制 HTML 401 时，自动切下一通道，绝不卡死用户
-        if ((res.status === 502 || res.status === 503 || res.status === 504 || isProxyGeoBlock) && step < routes.length - 1) {
+        if ((res.status === 502 || res.status === 503 || res.status === 504 || isProxyGeoBlock) && step < attempts - 1) {
           lastErr = new Error(`HTTP ${res.status}`);
           continue;
         }
@@ -234,11 +235,12 @@
   async function requestJson(endpoint, options = {}, _retriedAuth = false) {
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
+    const { retrySafe, ...requestOptions } = options;
     const init = {
-      ...options,
+      ...requestOptions,
       headers: authHeaders(options.headers || {}),
     };
-    const res = await fetchAcrossRoutes(endpoint, init);
+    const res = await fetchAcrossRoutes(endpoint, init, retrySafe);
     const text = await res.text();
     let data = null;
     try {
@@ -260,6 +262,37 @@
     return data;
   }
 
+  function rpc(name, payload = {}, retrySafe = true) {
+    return requestJson(`/rest/v1/rpc/${name}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      retrySafe,
+    });
+  }
+
+  function mutationId() {
+    if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    bytes[6] = (bytes[6] & 15) | 64;
+    bytes[8] = (bytes[8] & 63) | 128;
+    const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+    return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+  }
+
+  async function createOnce(table, payload) {
+    const rows = await requestJson(`/rest/v1/${table}?on_conflict=id`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Prefer: 'resolution=ignore-duplicates,return=representation' },
+      body: JSON.stringify(payload),
+      retrySafe: true,
+    });
+    if (rows && rows[0]) return rows[0];
+    const existing = await requestJson(`/rest/v1/${table}?id=eq.${encodeURIComponent(payload.id)}&limit=1`);
+    if (!existing || !existing[0]) throw new Error('无法确认云端写入');
+    return existing[0];
+  }
+
   async function changePassword(newPassword) {
     const pw = String(newPassword || '').trim();
     if (pw.length < 6) throw new Error('新密码长度至少需要 6 位');
@@ -274,16 +307,16 @@
 
   async function fetchProfile(userId) {
     if (!userId) return null;
-    const rows = await requestJson(`/rest/v1/campus_profiles?id=eq.${encodeURIComponent(userId)}&limit=1`);
+    const rows = await rpc('campus_my_profile');
     const p = Array.isArray(rows) ? rows[0] : null;
     if (p) setCachedProfile(p);
     return p;
   }
 
   async function upsertProfile(profile) {
+    const cached = getCachedProfile();
+    if (cached && profile.id === cached.id) profile = { ...cached, ...profile };
     const payload = {
-      id: profile.id,
-      email: profile.email || '',
       nickname: (profile.nickname || '校园同学').trim().slice(0, 24),
       college: (profile.college || '子华×三彩同学').trim().slice(0, 32),
       avatar_bg: profile.avatar_bg || '#007AFF',
@@ -291,17 +324,8 @@
       anon_alias: profile.anon_alias || '纸飞机折痕 #409',
       bio: String(profile.bio || '').trim().slice(0, 80),
       equipped_title: String(profile.equipped_title || '').trim(),
-      last_seen_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     };
-    const rows = await requestJson('/rest/v1/campus_profiles?on_conflict=id', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates,return=representation',
-      },
-      body: JSON.stringify(payload),
-    });
+    const rows = await rpc('campus_save_profile', { p_profile: payload });
     const saved = Array.isArray(rows) ? rows[0] : payload;
     setCachedProfile(saved);
     return saved;
@@ -347,62 +371,20 @@
   }
 
   async function sendFriendRequest(targetUserId, remark = '') {
-    const sess = getSession();
-    if (!sess || !sess.user) throw new Error('请先登录校园账号');
-    if (!targetUserId || targetUserId === sess.user.id) throw new Error('不能添加自己为好友');
-
-    // 若对方已发来待处理申请，直接双向通过成为好友
-    const existing = await fetchFriendships();
-    const reversePending = existing.find(
-      (f) => f.requester_id === targetUserId && f.addressee_id === sess.user.id && f.status === 'pending'
-    );
-    if (reversePending) {
-      return respondFriendRequest(reversePending.id, true);
-    }
-    const already = existing.find(
-      (f) =>
-        (f.requester_id === sess.user.id && f.addressee_id === targetUserId) ||
-        (f.requester_id === targetUserId && f.addressee_id === sess.user.id)
-    );
-    if (already) {
-      if (already.status === 'accepted') return already;
-      if (already.status === 'pending') return already;
-      // 曾被拒绝则重新激活为 pending
-      const rows = await requestJson(`/rest/v1/campus_friendships?id=eq.${encodeURIComponent(already.id)}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
-        body: JSON.stringify({
-          status: 'pending',
-          remark: String(remark || '').trim().slice(0, 60),
-          updated_at: new Date().toISOString(),
-        }),
-      });
-      return Array.isArray(rows) ? rows[0] : already;
-    }
-
-    const rows = await requestJson('/rest/v1/campus_friendships', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
-      body: JSON.stringify({
-        requester_id: sess.user.id,
-        addressee_id: targetUserId,
-        status: 'pending',
-        remark: String(remark || '').trim().slice(0, 60),
-      }),
-    });
-    return Array.isArray(rows) ? rows[0] : rows;
+    return rpc('campus_request_friend', { p_user: targetUserId, p_remark: remark });
   }
 
   async function respondFriendRequest(friendshipId, accept = true) {
-    const rows = await requestJson(`/rest/v1/campus_friendships?id=eq.${encodeURIComponent(friendshipId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
-      body: JSON.stringify({
-        status: accept ? 'accepted' : 'rejected',
-        updated_at: new Date().toISOString(),
-      }),
-    });
-    return Array.isArray(rows) ? rows[0] : rows;
+    return rpc('campus_respond_friend', { p_id: friendshipId, p_accept: accept });
+  }
+
+  async function fetchBlocks() {
+    if (!getSession()?.user) return [];
+    return requestJson('/rest/v1/campus_blocks?select=blocked_id');
+  }
+
+  function setBlock(userId, enabled) {
+    return rpc('campus_set_block', { p_user: userId, p_enabled: enabled });
   }
 
   async function removeFriendship(friendshipId) {
@@ -416,29 +398,25 @@
     if (!sess || !sess.user) return [];
     const uid = encodeURIComponent(sess.user.id);
     const rows = await requestJson(
-      `/rest/v1/campus_messages?or=(sender_id.eq.${uid},receiver_id.eq.${uid})&order=created_at.asc&limit=${limit}`
+      `/rest/v1/campus_messages?or=(sender_id.eq.${uid},receiver_id.eq.${uid})&order=created_at.desc,id.desc&limit=${limit}`
     );
-    return Array.isArray(rows) ? rows : [];
+    return Array.isArray(rows) ? rows.reverse() : [];
   }
 
-  async function sendMessage({ receiverId, content, msgType = 'text', contextBadge = '', postId = '' }) {
+  async function sendMessage({ id = mutationId(), receiverId, content, msgType = 'text', contextBadge = '', postId = '' }) {
     const sess = getSession();
     if (!sess || !sess.user) throw new Error('请先登录校园账号');
     const text = String(content || '').trim().slice(0, 600);
     if (!text) throw new Error('消息不能为空');
-    const rows = await requestJson('/rest/v1/campus_messages', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
-      body: JSON.stringify({
+    return createOnce('campus_messages', {
+        id,
         sender_id: sess.user.id,
         receiver_id: receiverId,
         content: text,
         msg_type: msgType,
         context_badge: String(contextBadge || '').slice(0, 80),
         post_id: String(postId || '').slice(0, 64),
-      }),
     });
-    return Array.isArray(rows) ? rows[0] : rows;
   }
 
   async function markMessagesRead(senderId) {
@@ -523,11 +501,10 @@
   }
 
   async function fetchPosts() {
-    const rows = await requestJson(
-      '/rest/v1/campus_posts?status=eq.active&order=created_at.desc&limit=60&select=*,campus_comments(*)'
-    );
+    const rows = await rpc('campus_feed');
     if (!Array.isArray(rows)) return [];
-    return rows.map((r) => ({
+    const mediaRows = await resolvePostMedia(rows);
+    return mediaRows.map((r) => ({
       id: r.id,
       type: r.type || 'study',
       authorId: r.author_id || 'cloud_user',
@@ -542,7 +519,7 @@
       media: Array.isArray(r.media_urls) ? r.media_urls : [],
       meta: r.meta || {},
       likes: Number(r.likes_count || 0),
-      liked: false,
+      liked: Boolean(r.liked),
       bookmarked: false,
       comments: Array.isArray(r.campus_comments)
         ? r.campus_comments
@@ -556,10 +533,43 @@
               time: global.CampusData ? global.CampusData.formatRelativeTime(new Date(c.created_at).getTime()) : '刚刚',
               text: c.content || '',
               likes: Number(c.likes_count || 0),
-              liked: false,
+               liked: Boolean(c.liked),
             }))
         : [],
     }));
+  }
+
+  async function resolvePostMedia(rows) {
+    const paths = [...new Set(rows.flatMap((r) => r.media_urls || [])
+      .filter((url) => typeof url === 'string' && url.startsWith('private:'))
+      .map((url) => url.slice(8)))];
+    if (!paths.length) return rows;
+    const signed = await requestJson('/storage/v1/object/sign/campus-private-media', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ paths, expiresIn: 120 }),
+      retrySafe: true,
+    }).catch(() => []);
+    const base = `${getConfig().directUrl}/storage/v1`;
+    const urls = new Map((Array.isArray(signed) ? signed : [])
+      .filter((row) => row.signedURL && row.signedURL.startsWith('/object/sign/campus-private-media/'))
+      .map((row) => [`private:${row.path}`, base + row.signedURL]));
+    return rows.map((row) => ({
+      ...row,
+      media_urls: (row.media_urls || []).filter((url) => typeof url === 'string')
+        .map((url) => url.startsWith('private:') ? urls.get(url) : url).filter(Boolean),
+    }));
+  }
+
+  async function uploadPrivatePostImage(blob, postId, fileId) {
+    const path = `${postId}/${fileId}.jpg`;
+    const response = await fetchAcrossRoutes(`/storage/v1/object/campus-private-media/${path}`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
+      body: blob,
+    });
+    if (!response.ok && response.status !== 409) throw new Error('私有图片上传失败');
+    return `private:${path}`;
   }
 
   async function uploadImage(blob, prefix = 'post') {
@@ -579,10 +589,11 @@
     return uploadImage(blob, 'avatar');
   }
 
-  async function createPost(post) {
+  async function createPost(post, id = mutationId()) {
     const sess = getSession();
     if (!sess || !sess.user) throw new Error('请先登录校园账号');
     const payload = {
+      id,
       type: post.type,
       author_id: sess.user.id,
       author_name: post.author,
@@ -594,15 +605,9 @@
       tags: post.tags || [],
       media_urls: post.media || [],
       meta: post.meta || {},
-      likes_count: 1,
       status: 'active',
     };
-    const rows = await requestJson('/rest/v1/campus_posts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
-      body: JSON.stringify(payload),
-    });
-    return Array.isArray(rows) ? rows[0] : rows;
+    return createOnce('campus_posts', payload);
   }
 
   async function deletePost(postId) {
@@ -611,21 +616,17 @@
     });
   }
 
-  async function addComment(postId, comment) {
+  async function addComment(postId, comment, id = mutationId()) {
     const sess = getSession();
     if (!sess || !sess.user) throw new Error('请先登录校园账号');
-    const rows = await requestJson('/rest/v1/campus_comments', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
-      body: JSON.stringify({
+    return createOnce('campus_comments', {
+        id,
         post_id: postId,
         author_id: sess.user.id,
         author_name: comment.author,
         is_anonymous: Boolean(comment.isAnonymous),
         content: comment.text,
-      }),
     });
-    return Array.isArray(rows) ? rows[0] : rows;
   }
 
   async function deleteComment(commentId) {
@@ -634,20 +635,23 @@
     });
   }
 
-  async function updateCommentLikes(commentId, likesCount) {
-    await requestJson(`/rest/v1/campus_comments?id=eq.${encodeURIComponent(commentId)}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ likes_count: Math.max(0, Number(likesCount) || 0) }),
+  function updateCommentLikes(commentId, enabled) {
+    return rpc('campus_set_comment_like', { p_comment: commentId, p_enabled: enabled });
+  }
+
+  function setPostAction(postId, action, enabled, choice = '') {
+    return rpc('campus_post_action', {
+      p_post: postId, p_action: action, p_enabled: enabled, p_choice: choice,
     });
   }
 
   async function updatePostInteraction(postId, patch) {
-    await requestJson(`/rest/v1/campus_posts?id=eq.${encodeURIComponent(postId)}`, {
+    const rows = await requestJson(`/rest/v1/campus_posts?id=eq.${encodeURIComponent(postId)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Prefer: 'return=representation' },
       body: JSON.stringify(patch),
     });
+    if (!Array.isArray(rows) || !rows.length) throw new Error('帖子已不存在或不可编辑');
   }
 
   async function fetchAnnouncement() {
@@ -707,16 +711,7 @@
   }
 
   async function submitReport(postId, reason) {
-    const sess = getSession();
-    await requestJson('/rest/v1/campus_reports', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        post_id: postId,
-        reporter_id: (sess && sess.user && sess.user.id) || 'guest',
-        reason,
-      }),
-    });
+    return rpc('campus_submit_report', { p_post: postId, p_reason: reason });
   }
 
   async function fetchAiStatus() {
@@ -786,7 +781,7 @@
     return [cf, eo];
   }
 
-  async function streamAiChat({ messages, deepThink = false, onDelta, onMeta, signal }) {
+  async function streamAiChat({ messages, deepThink = false, onDelta, onMeta, signal, requestId = mutationId(), retriedAuth = false }) {
     const cfg = getConfig();
     const sess = getSession();
     if (!sess || !sess.access_token) throw new Error('请先登录纸飞机校园账号');
@@ -801,7 +796,7 @@
         Authorization: `Bearer ${sess.access_token}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ messages, deepThink: Boolean(deepThink) }),
+      body: JSON.stringify({ messages, deepThink: Boolean(deepThink), requestId }),
       signal,
     };
 
@@ -825,10 +820,10 @@
 
     if (!res) throw lastNetErr || new Error('连接蓝色大肥鱼失败，请稍后重试');
 
-    if (res.status === 401) {
+    if (res.status === 401 && !retriedAuth) {
       const refreshed = await refreshSession();
       if (refreshed && refreshed.access_token) {
-        return streamAiChat({ messages, deepThink, onDelta, onMeta, signal });
+        return streamAiChat({ messages, deepThink, onDelta, onMeta, signal, requestId, retriedAuth: true });
       }
     }
 
@@ -905,6 +900,8 @@
     fetchProfiles,
     searchProfiles,
     fetchFriendships,
+    fetchBlocks,
+    setBlock,
     sendFriendRequest,
     respondFriendRequest,
     removeFriendship,
@@ -935,6 +932,11 @@
     addComment,
     deleteComment,
     updateCommentLikes,
+    setPostAction,
+    uploadPrivatePostImage,
+    resolvePostMedia,
+    rpc,
+    mutationId,
     updatePostInteraction,
     submitReport,
   };

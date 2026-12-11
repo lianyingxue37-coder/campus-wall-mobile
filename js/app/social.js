@@ -91,9 +91,9 @@ function renderChatMessages(chat) {
   const peerProf = chat.peerId ? social.profileMap[chat.peerId] : null;
   const onlineTxt = peerProf ? ` · ${formatPresenceText(peerProf.last_seen_at)}` : '';
   body.innerHTML = `
-      <div class="chat-context-banner">${esc(chat.contextBadge || '好友私聊')}${esc(onlineTxt)}</div>
-      <div class="chat-thread">
-        ${
+    <div class="chat-context-banner">${esc(chat.contextBadge || '好友私聊')}${esc(onlineTxt)}</div>
+    <div class="chat-thread">
+      ${
         chat.messages.length
           ? chat.messages
               .map((m) => {
@@ -104,17 +104,20 @@ function renderChatMessages(chat) {
                   specialHtml = `<div class="bubble-special-card" data-chat-open-post="${esc(m.postId)}">✈️ <strong>转发的纸飞机动态</strong><br/>点击查看原帖详情 ›</div>`;
                 }
                 return `
-                    <div class="bubble-row ${m.from}">
-                      <div class="bubble">${esc(m.text)}${specialHtml}</div>
-                      <span class="bubble-time tabular-nums">${esc(m.time)}</span>
-                    </div>
-                  `;
+                  <div class="bubble-row ${m.from}">
+                    <div class="bubble">${esc(m.text)}${specialHtml}</div>
+                    <span class="bubble-time tabular-nums">${esc(m.time)}
+                      ${m.delivery === 'pending' ? ' · 发送中' : ''}
+                      ${m.delivery === 'failed' ? ` · <button type="button" data-retry-message="${esc(m.id)}">发送失败，重试</button>` : ''}
+                    </span>
+                  </div>
+                `;
               })
               .join('')
           : `<div class="empty-box" style="margin:24px 0;padding:18px 14px;font-size:13px">打个招呼、👋 戳一戳或约一局《断链》吧！</div>`
       }
-      </div>
-    `;
+    </div>
+  `;
   body.scrollTop = body.scrollHeight;
 }
 
@@ -126,18 +129,14 @@ function sendChatText(text, extra = {}) {
   const msgType = extra.msgType || 'text';
   const postId = extra.postId || '';
   const t = formatClockHHMM();
-  chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: t, msgType, postId });
+  const cloudChat = !IN_SHOWCASE && chat.peerId && Cloud && Cloud.getSession();
+  const message = { id: cloudChat ? Cloud.mutationId() : `m_${Date.now()}`, from: 'me', text, time: t, msgType, postId };
+  chat.messages.push(message);
   save();
   renderChatMessages(chat);
 
-  if (!IN_SHOWCASE && chat.peerId && Cloud && Cloud.getSession()) {
-    Cloud.sendMessage({
-      receiverId: chat.peerId,
-      content: text,
-      msgType,
-      contextBadge: chat.contextBadge || '好友私聊',
-      postId,
-    }).catch((err) => notifyToast(`消息发送失败：${err.message}`, 'orange'));
+  if (cloudChat) {
+    deliverChatMessage(chat, message);
     return;
   }
 
@@ -166,6 +165,27 @@ function sendChatText(text, extra = {}) {
       if (ui.activeTab === 'messages') renderMessages();
     }, 850);
   }
+}
+
+async function deliverChatMessage(chat, message) {
+  const uid = getActiveUser()?.id;
+  if (!uid || message.delivery === 'pending') return;
+  message.delivery = 'pending';
+  if (ui.activeChatId === chat.id) renderChatMessages(chat);
+  try {
+    await Cloud.sendMessage({
+      id: message.id, receiverId: chat.peerId, content: message.text, msgType: message.msgType,
+      contextBadge: chat.contextBadge || '好友私聊', postId: message.postId,
+    });
+    delete message.delivery;
+  } catch (error) {
+    message.delivery = 'failed';
+    if (getActiveUser()?.id === uid) notifyToast(`消息发送失败：${error.message}`, 'orange');
+  }
+  if (getActiveUser()?.id !== uid) return;
+  save();
+  const current = appState.chats.find((item) => item.id === chat.id);
+  if (current && ui.activeSheet === 'chatSheet' && ui.activeChatId === current.id) renderChatMessages(current);
 }
 
 async function sendQuickSocialAction(targetUid, kind, postObj = null) {
@@ -360,24 +380,39 @@ function handleChatRowClick(e) {
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：拉黑 / 移出黑名单。返回 true 表示已处理。
 function handleBlockClick(e) {
   const blockBtn = e.target.closest('[data-toggle-block]');
-  if (blockBtn) {
-    const targetUid = blockBtn.dataset.toggleBlock;
-    if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
-    if (isUserBlocked(targetUid)) {
-      appState.blockedUsers = appState.blockedUsers.filter((b) => (typeof b === 'string' ? b !== targetUid : b.id !== targetUid));
-      notifyToast('已移出黑名单', 'green');
-    } else {
-      const u = resolveUserProfile(targetUid);
-      appState.blockedUsers.push({ id: targetUid, name: u.nickname || '同学' });
-      notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange');
-    }
-    save();
-    refreshCurrentTab();
-    if (ui.activeSheet === 'userProfileSheet' && ui.viewingUserId === targetUid) renderUserProfileSheet(targetUid);
-    if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
-    return true;
-  }
+  if (blockBtn) return updateBlock(blockBtn);
   return false;
+}
+
+async function updateBlock(blockBtn) {
+  const targetUid = blockBtn.dataset.toggleBlock;
+  const enabling = !isUserBlocked(targetUid);
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+    if (!requireAuth('管理黑名单') || blockBtn.disabled) return;
+    blockBtn.disabled = true;
+    try {
+      await Cloud.setBlock(targetUid, enabling);
+    } catch (error) {
+      notifyToast(`更新黑名单失败：${error.message}`, 'orange');
+      return;
+    } finally {
+      blockBtn.disabled = false;
+    }
+  }
+  if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
+  if (!enabling) {
+    appState.blockedUsers = appState.blockedUsers.filter((b) => (typeof b === 'string' ? b !== targetUid : b.id !== targetUid));
+    notifyToast('已移出黑名单', 'green');
+  } else {
+    const u = resolveUserProfile(targetUid);
+    appState.blockedUsers.push({ id: targetUid, name: u.nickname || '同学' });
+    notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange');
+  }
+  save();
+  refreshCurrentTab();
+  if (ui.activeSheet === 'userProfileSheet' && ui.viewingUserId === targetUid) renderUserProfileSheet(targetUid);
+  if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：打开用户主页、跳到好友列表。返回 true 表示已处理。
@@ -420,6 +455,13 @@ function handleForwardAndFriendClick(e) {
     return true;
   }
 
+  const retryMessage = e.target.closest('[data-retry-message]');
+  if (retryMessage) {
+    const chat = appState.chats.find((item) => item.id === ui.activeChatId);
+    const message = chat?.messages.find((item) => item.id === retryMessage.dataset.retryMessage);
+    if (message?.delivery === 'failed') deliverChatMessage(chat, message);
+    return true;
+  }
   if (e.target.closest('[data-chat-launch-game]')) {
     closeAllSheets();
     launchDuanlianGame();
