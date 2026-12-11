@@ -3,22 +3,22 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.12.2';
+const CACHE_NAME = 'campus-wall-v2.12.3';
 const ASSETS = [
   './manifest.webmanifest',
-  './glass/liquid-glass.css?v=2.12.2',
-  './glass/liquid-glass.js?v=2.12.2',
-  './styles/app.css?v=2.12.2',
-  './styles/landing.css?v=2.12.2',
-  './styles/admin.css?v=2.12.2',
-  './js/config.js?v=2.12.2',
-  './js/feedback.js?v=2.12.2',
-  './js/moderation.js?v=2.12.2',
-  './js/supabase-client.js?v=2.12.2',
-  './js/data.js?v=2.12.2',
-  './js/app.js?v=2.12.2',
-  './js/landing.js?v=2.12.2',
-  './js/admin.js?v=2.12.2',
+  './glass/liquid-glass.css?v=2.12.3',
+  './glass/liquid-glass.js?v=2.12.3',
+  './styles/app.css?v=2.12.3',
+  './styles/landing.css?v=2.12.3',
+  './styles/admin.css?v=2.12.3',
+  './js/config.js?v=2.12.3',
+  './js/feedback.js?v=2.12.3',
+  './js/moderation.js?v=2.12.3',
+  './js/supabase-client.js?v=2.12.3',
+  './js/data.js?v=2.12.3',
+  './js/app.js?v=2.12.3',
+  './js/landing.js?v=2.12.3',
+  './js/admin.js?v=2.12.3',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',

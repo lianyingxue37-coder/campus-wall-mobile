@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.12.2';
+  const APP_VERSION = '2.12.3';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
