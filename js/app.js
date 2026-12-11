@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.12.0';
+  const APP_VERSION = '2.12.1';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
@@ -3849,6 +3849,7 @@
       saveAiHistory();
       refreshAiStatus();
     } catch (err) {
+      ui.ai.sending = false;
       ui.ai.messages.pop(); // 移除空气泡
       saveAiHistory();
       renderAiChatBody();

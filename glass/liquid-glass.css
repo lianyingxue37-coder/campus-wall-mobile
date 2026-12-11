@@ -12,6 +12,7 @@
 :root {
   /* Apple HIG 纸感白（移动端校园墙默认浅色模式，更符合清爽校园感，可一键切深空暗黑） */
   --hig-canvas: #f2f2f7;
+  --hig-bg: #f2f2f7;
   --hig-canvas-subtle: #e9e9ef;
   --hig-card: #ffffff;
   --hig-card-subtle: #f7f7fa;
@@ -75,6 +76,7 @@
 body.theme-dark {
   /* Apple HIG 深空暗黑中性基底 */
   --hig-canvas: #000000;
+  --hig-bg: #000000;
   --hig-canvas-subtle: #0b0b0e;
   --hig-card: #161619;
   --hig-card-subtle: #1f1f24;

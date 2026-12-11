@@ -4107,37 +4107,48 @@ body.theme-dark .ai-autopoll-hint {
    ========================================================================== */
 .ai-aurora-sheet {
   background:
-    radial-gradient(120% 42% at 50% -6%, rgba(56, 189, 248, 0.18) 0%, rgba(37, 99, 235, 0.06) 48%, transparent 78%),
-    radial-gradient(90% 34% at 92% 96%, rgba(14, 165, 233, 0.12) 0%, transparent 72%),
-    var(--hig-bg) !important;
+    radial-gradient(120% 42% at 50% -6%, rgba(56, 189, 248, 0.16) 0%, rgba(37, 99, 235, 0.05) 48%, transparent 78%),
+    radial-gradient(90% 34% at 92% 96%, rgba(14, 165, 233, 0.1) 0%, transparent 72%),
+    var(--hig-canvas, #f2f2f7) !important;
 }
 body.theme-dark .ai-aurora-sheet {
   background:
-    radial-gradient(125% 44% at 50% -8%, rgba(56, 189, 248, 0.22) 0%, rgba(37, 99, 235, 0.1) 46%, transparent 78%),
-    radial-gradient(95% 36% at 88% 96%, rgba(59, 130, 246, 0.14) 0%, transparent 74%),
+    radial-gradient(125% 44% at 50% -8%, rgba(56, 189, 248, 0.2) 0%, rgba(37, 99, 235, 0.09) 46%, transparent 78%),
+    radial-gradient(95% 36% at 88% 96%, rgba(59, 130, 246, 0.12) 0%, transparent 74%),
     #080c16 !important;
 }
 
 .ai-glass-header {
-  background: rgba(255, 255, 255, 0.72) !important;
+  background: rgba(255, 255, 255, 0.84) !important;
   backdrop-filter: blur(24px) saturate(180%);
   -webkit-backdrop-filter: blur(24px) saturate(180%);
   border-bottom: 0.5px solid rgba(14, 165, 233, 0.16) !important;
+  padding-left: 10px !important;
+  padding-right: 10px !important;
 }
 body.theme-dark .ai-glass-header {
-  background: rgba(12, 18, 32, 0.76) !important;
+  background: rgba(12, 18, 32, 0.86) !important;
   border-bottom-color: rgba(56, 189, 248, 0.16) !important;
+}
+.ai-glass-header .sheet-text-btn {
+  padding: 5px 5px;
+  font-size: 14px;
 }
 
 .ai-head-brand {
   display: inline-flex !important;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  min-width: 0;
+  flex-shrink: 1;
+  font-size: 15.5px !important;
+  white-space: nowrap;
 }
 .ai-head-avatar-wrap {
   position: relative;
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
   border-radius: 50%;
   padding: 1.5px;
   background: linear-gradient(135deg, #38bdf8, #2563eb);
@@ -4189,14 +4200,15 @@ body.theme-dark .ai-glass-header {
 
 /* 顶部额度遥测与分段模式栏 */
 .ai-status-strip {
+  flex-shrink: 0;
   padding: 8px 14px;
-  background: rgba(255, 255, 255, 0.56);
+  background: rgba(255, 255, 255, 0.76);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
   border-bottom: 0.5px solid rgba(14, 165, 233, 0.14);
 }
 body.theme-dark .ai-status-strip {
-  background: rgba(15, 23, 42, 0.58);
+  background: rgba(15, 23, 42, 0.76);
   border-bottom-color: rgba(56, 189, 248, 0.14);
 }
 .ai-quota-meta {
@@ -4260,13 +4272,14 @@ body.theme-dark .ai-status-strip {
 
 /* 会话切换条半透精修 */
 .ai-session-bar {
-  background: rgba(255, 255, 255, 0.48);
+  flex-shrink: 0;
+  background: rgba(255, 255, 255, 0.68);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 0.5px solid rgba(14, 165, 233, 0.12);
 }
 body.theme-dark .ai-session-bar {
-  background: rgba(15, 23, 42, 0.48);
+  background: rgba(15, 23, 42, 0.68);
 }
 
 /* 旗舰欢迎页与呼吸光晕 */
@@ -4487,8 +4500,10 @@ body.theme-dark .ai-msg-act-btn {
 /* 悬浮液态玻璃胶囊输入框 */
 .ai-floating-composer {
   background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
   border-top: none !important;
-  padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
+  padding: 6px 12px calc(10px + env(safe-area-inset-bottom, 0px)) !important;
 }
 .ai-composer-shell {
   width: 100%;
@@ -4497,7 +4512,7 @@ body.theme-dark .ai-msg-act-btn {
   gap: 8px;
   padding: 5px 5px 5px 15px;
   border-radius: 26px;
-  background: rgba(255, 255, 255, 0.86);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(22px) saturate(180%);
   -webkit-backdrop-filter: blur(22px) saturate(180%);
   border: 0.5px solid rgba(14, 165, 233, 0.28);
@@ -4505,7 +4520,7 @@ body.theme-dark .ai-msg-act-btn {
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 body.theme-dark .ai-composer-shell {
-  background: rgba(18, 27, 46, 0.86);
+  background: rgba(18, 27, 46, 0.92);
   border-color: rgba(56, 189, 248, 0.26);
   box-shadow: 0 10px 28px rgba(0, 0, 0, 0.36);
 }
@@ -4515,9 +4530,11 @@ body.theme-dark .ai-composer-shell {
 }
 .ai-composer-shell input {
   flex: 1;
+  height: 34px !important;
   border: none !important;
   background: transparent !important;
-  padding: 6px 0 !important;
+  padding: 0 !important;
+  border-radius: 0 !important;
   font-size: 14.5px;
   color: var(--hig-text-1);
   outline: none;
