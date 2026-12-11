@@ -22,14 +22,14 @@
 
     let list;
     if (isEdgeOne) {
-      // 腾讯云 EdgeOne 同源优先，其次东京直连，再兜底 CF
+      // 仅在海外/梯子打开 EdgeOne 域名时同源优先，仍自动兜底东京直连与 CF
       list = [originProxy, directUrl, CF_PROXY_FALLBACK];
     } else if (isCfPages) {
-      // Cloudflare Pages 同源优先，其次 EdgeOne，再兜底东京直连
-      list = [originProxy, EDGEONE_PROXY, directUrl];
+      // 实测国内无梯子网络下东京直连仅 1.4s、Cloudflare 同源反代 200 OK（EdgeOne 国际免费域会对大陆 IP 返回 401）
+      list = [directUrl, originProxy];
     } else {
-      // Android APK / 手机浏览器 / GitHub Pages / 本地：优先腾讯云 EdgeOne（大陆移动网络直连最稳），其次东京直连，最后 CF 反代
-      list = [EDGEONE_PROXY, directUrl, CF_PROXY_FALLBACK];
+      // Android APK / 手机浏览器 / GitHub Pages / 桌面管理后台：东京直连优先 + Cloudflare 反代兜底，彻底消除大陆 401
+      list = [directUrl, CF_PROXY_FALLBACK];
     }
     return Array.from(new Set(list.filter(Boolean)));
   }
@@ -215,8 +215,10 @@
       const timeoutMs = step < routes.length - 1 ? 4200 : 12000;
       try {
         const res = await fetchWithTimeout(`${base}${endpoint}`, init, timeoutMs);
-        // 502/503/504 边缘网关临时故障时自动切下一通道，绝不卡死用户
-        if ((res.status === 502 || res.status === 503 || res.status === 504) && step < routes.length - 1) {
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        const isProxyGeoBlock = base !== cfg.directUrl && (res.status === 401 || res.status === 403) && ct.includes('text/html');
+        // 502/503/504 边缘故障或边缘节点地区限制 HTML 401 时，自动切下一通道，绝不卡死用户
+        if ((res.status === 502 || res.status === 503 || res.status === 504 || isProxyGeoBlock) && step < routes.length - 1) {
           lastErr = new Error(`HTTP ${res.status}`);
           continue;
         }
@@ -776,11 +778,12 @@
   function buildAiEndpoints() {
     const host = (global.location && global.location.hostname) || '';
     const origin = (global.location && global.location.origin) || '';
-    const eo = 'https://campus-wall-mobile.edgeone.dev/api/ai/chat';
     const cf = 'https://campus-wall-mobile.pages.dev/api/ai/chat';
-    // 腾讯 EdgeOne 已生产级配置 DEEPSEEK_API_KEY 且国内移动直连最稳，全端优先走 EdgeOne，CF 自动兜底
+    const eo = 'https://campus-wall-mobile.edgeone.dev/api/ai/chat';
+    // 国内无梯子环境优先走 Cloudflare Pages（EdgeOne 国际免费域会对大陆 IP 返回 401），EdgeOne 作为海外/梯子兜底
+    if (/\.pages\.dev$/i.test(host)) return [`${origin}/api/ai/chat`, eo];
     if (/\.edgeone\.(dev|app|site|cool)$/i.test(host)) return [`${origin}/api/ai/chat`, cf];
-    return [eo, cf];
+    return [cf, eo];
   }
 
   async function streamAiChat({ messages, deepThink = false, onDelta, onMeta, signal }) {
@@ -805,8 +808,10 @@
     for (let i = 0; i < endpoints.length; i++) {
       try {
         const r = await fetch(endpoints[i], reqInit);
-        // 503 NO_API_KEY / 502 / 504 时尝试另一条边缘线路（防止只配了一个平台的环境变量）
-        if ((r.status === 502 || r.status === 503 || r.status === 504) && i < endpoints.length - 1) {
+        const rct = (r.headers.get('content-type') || '').toLowerCase();
+        const isEdgeGeoBlock = (r.status === 401 || r.status === 403) && rct.includes('text/html');
+        // 503 NO_API_KEY / 502 / 504 / 边缘地区限制 HTML 401 时自动切另一条边缘线路
+        if ((r.status === 502 || r.status === 503 || r.status === 504 || isEdgeGeoBlock) && i < endpoints.length - 1) {
           res = r;
           continue;
         }

@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.11.0';
+  const APP_VERSION = '2.11.1';
 
   function formatTok(n) {
     const v = Math.max(0, Number(n || 0));
@@ -4959,13 +4959,13 @@
 
   // ─── 《断链 · 1V1 格斗》直跳强制横屏与连贯返回桥 ───────────
   const GAME_DUANLIAN_URL = 'https://duanliangame.github.io/';
-  // 实测腾讯云 EdgeOne 国际版拉取 1.43MB 游戏单文件比 CF 快 1 倍+，全平台优先走 EdgeOne 极速桥
-  const GAME_BRIDGE_ORIGIN = 'https://campus-wall-mobile.edgeone.dev';
+  // 优先走 Cloudflare Pages（国内无梯子直连 200 OK，避免 EdgeOne 国际免费域对大陆 IP 返回 401）
+  const GAME_BRIDGE_ORIGIN = 'https://campus-wall-mobile.pages.dev';
   let gamePrefetched = false;
 
   function buildDuanlianBridgeUrl() {
     const returnUrl = `${location.origin}${location.pathname}#tab=games&from=game`;
-    const bridgeOrigin = /\.edgeone\.(dev|app|site|cool)$/i.test(location.hostname)
+    const bridgeOrigin = /\.pages\.dev$/i.test(location.hostname)
       ? location.origin
       : GAME_BRIDGE_ORIGIN;
     return `${bridgeOrigin}/api/game/duanlian?return=${encodeURIComponent(returnUrl)}`;

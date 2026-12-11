@@ -36,10 +36,10 @@
     callbackLogs: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.11.0',
+      latestVersion: '2.11.1',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 新增实时消息悬浮弹窗 + 清脆提示音与手机震动（收到私信/好友申请/评论/蓝标到账立刻直达）\n2. 安卓 APK 内置原生系统通知栏推送（@capacitor/local-notifications），后台存活期间也能弹窗响铃\n3. 支持无固定金额收款码随机立减与 3~5 秒自动识别秒到账',
+      notes: '1. 修复中国大陆无梯子网络下部分接口因 EdgeOne 国际免费域地域限制报 401 的问题，全面切换东京直连 + Cloudflare 直达\n2. 新增实时新消息悬浮弹窗 + 提示音震动 + 安卓原生后台通知栏\n3. 支持无固定金额收款码随机立减与 3~5 秒自动识别秒到账',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
@@ -307,7 +307,7 @@
       const genText = `微信通用码：${hasWxGen ? '✅ 已就绪' : '⚠️ 未上传'} · 支付宝通用码：${hasAliGen ? '✅ 已就绪' : '⚠️ 未上传'}`;
       $('#autoPayStatusLine').textContent = `${ap.enabled ? '🟢 自动核销已启用' : '⏸ 自动核销已暂停'} ｜ ${genText}`;
       const macroUrl = ap.secret
-        ? `https://campus-wall-mobile.edgeone.dev/api/pay/auto-callback?secret=${ap.secret}&app=[not_app_package]&title=[not_title]&text=[notification]`
+        ? `https://campus-wall-mobile.pages.dev/api/pay/auto-callback?secret=${ap.secret}&app=[not_app_package]&title=[not_title]&text=[notification]`
         : '请先在云端执行 ai_autopay_migration.sql';
       const urlInput = $('#autoPayMacroUrl');
       if (urlInput) urlInput.value = macroUrl;
@@ -1355,7 +1355,7 @@
       btn.disabled = true;
       try {
         const fakeText = ch === 'wechat' ? `微信支付收款${amt.toFixed(2)}元` : `支付宝成功收款${amt.toFixed(2)}元`;
-        const resp = await fetch('https://campus-wall-mobile.edgeone.dev/api/pay/auto-callback', {
+        const resp = await fetch('https://campus-wall-mobile.pages.dev/api/pay/auto-callback', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
