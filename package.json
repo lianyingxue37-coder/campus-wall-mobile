@@ -1,6 +1,6 @@
 {
   "name": "campus-wall-mobile",
-  "version": "2.10.0",
+  "version": "2.11.0",
   "description": "纸飞机校园墙（子华 × 三彩联校社区）— Apple HIG × Liquid Glass 移动端多功能校园墙（Web PWA / Android APK / iOS IPA）",
   "private": true,
   "scripts": {
@@ -10,7 +10,8 @@
     "build:www:native": "node scripts/build-webclip.js && node scripts/prepare-www.js --native"
   },
   "dependencies": {
-    "@capacitor/core": "^7.4.4"
+    "@capacitor/core": "^7.4.4",
+    "@capacitor/local-notifications": "^7.0.7"
   },
   "devDependencies": {
     "@capacitor/android": "^7.4.4",

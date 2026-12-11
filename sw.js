@@ -3,22 +3,22 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.10.0';
+const CACHE_NAME = 'campus-wall-v2.11.0';
 const ASSETS = [
   './manifest.webmanifest',
-  './glass/liquid-glass.css?v=2.10.0',
-  './glass/liquid-glass.js?v=2.10.0',
-  './styles/app.css?v=2.10.0',
-  './styles/landing.css?v=2.10.0',
-  './styles/admin.css?v=2.10.0',
-  './js/config.js?v=2.10.0',
-  './js/feedback.js?v=2.10.0',
-  './js/moderation.js?v=2.10.0',
-  './js/supabase-client.js?v=2.10.0',
-  './js/data.js?v=2.10.0',
-  './js/app.js?v=2.10.0',
-  './js/landing.js?v=2.10.0',
-  './js/admin.js?v=2.10.0',
+  './glass/liquid-glass.css?v=2.11.0',
+  './glass/liquid-glass.js?v=2.11.0',
+  './styles/app.css?v=2.11.0',
+  './styles/landing.css?v=2.11.0',
+  './styles/admin.css?v=2.11.0',
+  './js/config.js?v=2.11.0',
+  './js/feedback.js?v=2.11.0',
+  './js/moderation.js?v=2.11.0',
+  './js/supabase-client.js?v=2.11.0',
+  './js/data.js?v=2.11.0',
+  './js/app.js?v=2.11.0',
+  './js/landing.js?v=2.11.0',
+  './js/admin.js?v=2.11.0',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -31,6 +31,26 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SKIP_WAITING') {
     self.skipWaiting();
   }
+});
+
+// 点击后台系统通知栏提醒时，自动拉起纸飞机页面并通知前端跳转到对应私信/通知
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const payload = (event.notification && event.notification.data) || {};
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clients) => {
+      for (const client of clients) {
+        if (client.url && client.url.includes(self.location.origin)) {
+          client.focus();
+          client.postMessage({ type: 'OPEN_ALERT_TARGET', data: payload });
+          return;
+        }
+      }
+      if (self.clients.openWindow) {
+        return self.clients.openWindow('./app.html');
+      }
+    })
+  );
 });
 
 self.addEventListener('install', (event) => {

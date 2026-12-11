@@ -18,5 +18,10 @@
     "backgroundColor": "#f2f2f7",
     "contentInset": "never",
     "scrollEnabled": false
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#007AFF"
+    }
   }
 }

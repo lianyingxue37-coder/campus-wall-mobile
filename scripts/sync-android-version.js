@@ -25,3 +25,24 @@ content = content.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
 content = content.replace(/versionName\s+"[^"]+"/, `versionName "${versionName}"`);
 fs.writeFileSync(gradlePath, content, 'utf8');
 console.log(`Synced Android version -> versionName=${versionName}, versionCode=${versionCode}`);
+
+// 自动确保 AndroidManifest.xml 包含 Android 13+ 通知与震动权限（支持后台系统通知栏弹窗与提示音）
+const manifestPath = path.resolve(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml');
+if (fs.existsSync(manifestPath)) {
+  let manifest = fs.readFileSync(manifestPath, 'utf8');
+  const perms = [
+    '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />',
+    '<uses-permission android:name="android.permission.VIBRATE" />',
+  ];
+  let changed = false;
+  for (const p of perms) {
+    if (!manifest.includes(p)) {
+      manifest = manifest.replace('</manifest>', `    ${p}\n</manifest>`);
+      changed = true;
+    }
+  }
+  if (changed) {
+    fs.writeFileSync(manifestPath, manifest, 'utf8');
+    console.log('Ensured POST_NOTIFICATIONS & VIBRATE permissions in AndroidManifest.xml');
+  }
+}

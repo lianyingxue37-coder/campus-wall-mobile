@@ -36,10 +36,10 @@
     callbackLogs: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.10.0',
+      latestVersion: '2.11.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 蓝色大肥鱼订阅升级为随机立减几分钱 + 3~5秒自动识别秒到账（并自动点亮专属蓝标）\n2. 支持免费单会话 / 订阅最多 3 个独立会话 + 每天 100 万 tok\n3. 优化支付体验与收款通知自动核销链路',
+      notes: '1. 新增实时消息悬浮弹窗 + 清脆提示音与手机震动（收到私信/好友申请/评论/蓝标到账立刻直达）\n2. 安卓 APK 内置原生系统通知栏推送（@capacitor/local-notifications），后台存活期间也能弹窗响铃\n3. 支持无固定金额收款码随机立减与 3~5 秒自动识别秒到账',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],

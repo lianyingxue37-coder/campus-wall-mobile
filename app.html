@@ -13,8 +13,8 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.10.0" />
-  <link rel="stylesheet" href="styles/app.css?v=2.10.0" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.11.0" />
+  <link rel="stylesheet" href="styles/app.css?v=2.11.0" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -536,6 +536,19 @@
       <img id="lightboxImg" src="" alt="放大预览" />
     </div>
 
+    <!-- iOS 风格顶部悬浮新消息弹窗（私信 / 好友申请 / 通知 / 蓝标到账实时直达） -->
+    <div class="msg-alert-banner lg-surface lg-surface-strong" id="msgAlertBanner" role="status" aria-live="polite">
+      <div class="msg-alert-avatar" id="msgAlertAvatar">✈</div>
+      <div class="msg-alert-body">
+        <div class="msg-alert-top">
+          <span class="msg-alert-title" id="msgAlertTitle">纸飞机新消息</span>
+          <span class="msg-alert-tag" id="msgAlertTag">刚刚</span>
+        </div>
+        <div class="msg-alert-text" id="msgAlertText"></div>
+      </div>
+      <button type="button" class="msg-alert-close" id="msgAlertCloseBtn" aria-label="关闭消息提醒">✕</button>
+    </div>
+
     <!-- 发现新版本模态弹窗（支持云端下发更新日志与一键下载最新安装包） -->
     <div class="update-modal-backdrop hidden" id="updateModal" hidden aria-label="发现新版本">
       <div class="update-modal-card lg-surface lg-surface-strong">
@@ -555,12 +568,12 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.10.0"></script>
-  <script src="js/config.js?v=2.10.0"></script>
-  <script src="js/feedback.js?v=2.10.0"></script>
-  <script src="js/moderation.js?v=2.10.0"></script>
-  <script src="js/supabase-client.js?v=2.10.0"></script>
-  <script src="js/data.js?v=2.10.0"></script>
-  <script src="js/app.js?v=2.10.0"></script>
+  <script src="glass/liquid-glass.js?v=2.11.0"></script>
+  <script src="js/config.js?v=2.11.0"></script>
+  <script src="js/feedback.js?v=2.11.0"></script>
+  <script src="js/moderation.js?v=2.11.0"></script>
+  <script src="js/supabase-client.js?v=2.11.0"></script>
+  <script src="js/data.js?v=2.11.0"></script>
+  <script src="js/app.js?v=2.11.0"></script>
 </body>
 </html>
