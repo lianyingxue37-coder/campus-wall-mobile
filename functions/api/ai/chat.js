@@ -2,14 +2,13 @@
  * 纸飞机校园墙（子华 × 三彩）·「蓝色大肥鱼」DeepSeek 大模型纯文字对话边缘接口 (/api/ai/chat)
  * - 兼容 Cloudflare Pages 与腾讯云 EdgeOne Pages
  * - DeepSeek API Key 仅存在服务端环境变量（DEEPSEEK_API_KEY），绝不暴露前端
- * - 强制校验 Supabase 登录 JWT + 原子扣减每日额度（campus_ai_consume）
- * - 支持实时 SSE 流式打字机输出，纯粹文字对话、零冗余插件
+ * - 按真实 Token 额度计量：Free 每周 100,000 tok（周一 0 点刷新），升级订阅后每天 1,000,000 tok（每日 0 点刷新）
+ * - 开启 stream_options.include_usage 精准采集 DeepSeek 实际账单 total_tokens，流式结束原子记账并回传剩余额度
  */
 
 const SUPABASE_URL = 'https://aqwzuowsamushbyqclnx.supabase.co';
 const DEEPSEEK_API = 'https://api.deepseek.com/chat/completions';
 
-// 蓝色大肥鱼人设（融合 Aurabot “数字伙伴、非机械客服” 理念 + 纸飞机校园墙子华×三彩青春核心）
 const SYSTEM_PROMPT = [
   '你是「蓝色大肥鱼」，住在「纸飞机校园墙」（主要服务巩义市子华初级中学 × 巩义市三彩实验学校，也欢迎周边同学）里的大语言模型文字伙伴。',
   '你的底层是真正的大模型（DeepSeek），绝不是死板关键词回复的普通聊天机器人。',
@@ -38,6 +37,12 @@ function jsonResp(request, status, data) {
       ...corsHeaders(request),
     },
   });
+}
+
+function formatTokWan(n) {
+  const v = Number(n || 0);
+  if (v >= 10000) return `${(v / 10000).toFixed(v % 10000 === 0 ? 0 : 1)}万`;
+  return String(v);
 }
 
 export async function onRequest(context) {
@@ -84,10 +89,10 @@ export async function onRequest(context) {
 
   const sbBase = (env && env.SUPABASE_UPSTREAM_URL ? String(env.SUPABASE_UPSTREAM_URL) : SUPABASE_URL).replace(/\/+$/, '');
 
-  // 1. 服务端以当前用户的真实 JWT 调用 campus_ai_consume 原子校验订阅状态与每日额度
+  // 1. 对话前校验当前用户的 Token 额度是否充足（免费 10万/周，订阅 100万/天）
   let quota;
   try {
-    const qRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_consume`, {
+    const qRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_check`, {
       method: 'POST',
       headers: {
         apikey: apiKey,
@@ -112,23 +117,28 @@ export async function onRequest(context) {
     if (reason === 'auth_required') {
       return jsonResp(request, 401, { code: 'AUTH_REQUIRED', error: '请先登录纸飞机校园账号' });
     }
+    const isSub = Boolean(quota && quota.is_sub);
+    const limTxt = formatTokWan(quota && quota.limit_tokens);
     return jsonResp(request, 429, {
       code: 'QUOTA_EXCEEDED',
-      error: quota && quota.is_sub
-        ? `今天的 ${quota.limit} 次大模型对话额度已用完，明天零点自动刷新～`
-        : `今天免费体验的 ${quota.limit || 3} 次已用完啦，开通订阅即可解锁高频畅聊！`,
+      error: isSub
+        ? `今天的 ${limTxt} tok 大模型额度已用完，明天零点自动刷新～`
+        : `本周免费的 ${limTxt} tok 额度已用完啦，升级订阅即可解锁每天 100万 tok 畅聊！`,
       quota,
     });
   }
 
-  // 2. 转发 DeepSeek 官方大模型 API（流式 SSE 输出）
+  // 2. 转发 DeepSeek 官方大模型 API（开启 stream_options.include_usage 获取精确账单 Token）
   const wantDeep = Boolean(body && body.deepThink && quota.is_sub);
   const model = wantDeep ? 'deepseek-reasoner' : 'deepseek-chat';
+  const promptChars = SYSTEM_PROMPT.length + cleanMessages.reduce((acc, m) => acc + m.content.length, 0);
+
   const payload = {
     model,
     messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...cleanMessages],
     stream: true,
-    max_tokens: wantDeep ? 1400 : 800,
+    stream_options: { include_usage: true },
+    max_tokens: wantDeep ? 1800 : 1000,
     temperature: wantDeep ? undefined : 0.82,
   };
 
@@ -155,14 +165,66 @@ export async function onRequest(context) {
     });
   }
 
+  // 3. 零延迟流式透传，同时采集 DeepSeek 返回的真实 total_tokens 并在流尾原子入账 + 回传最新剩余额度
+  const decoder = new TextDecoder('utf-8');
+  const encoder = new TextEncoder();
+  let sseBuf = '';
+  let exactTokens = 0;
+  let outputChars = 0;
+
+  const transform = new TransformStream({
+    transform(chunk, controller) {
+      controller.enqueue(chunk);
+      sseBuf += decoder.decode(chunk, { stream: true });
+      const lines = sseBuf.split('\n');
+      sseBuf = lines.pop() || '';
+      for (const rawLine of lines) {
+        const line = rawLine.trim();
+        if (!line.startsWith('data:')) continue;
+        const dataStr = line.slice(5).trim();
+        if (!dataStr || dataStr === '[DONE]') continue;
+        try {
+          const obj = JSON.parse(dataStr);
+          const delta = obj && obj.choices && obj.choices[0] && obj.choices[0].delta;
+          if (delta) {
+            if (typeof delta.content === 'string') outputChars += delta.content.length;
+            if (typeof delta.reasoning_content === 'string') outputChars += delta.reasoning_content.length;
+          }
+          if (obj && obj.usage && Number(obj.usage.total_tokens) > 0) {
+            exactTokens = Number(obj.usage.total_tokens);
+          }
+        } catch {}
+      }
+    },
+    async flush(controller) {
+      const billedTokens = exactTokens > 0 ? exactTokens : Math.max(120, Math.round((promptChars + outputChars) * 1.15));
+      try {
+        const recRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_record_tokens`, {
+          method: 'POST',
+          headers: {
+            apikey: apiKey,
+            authorization: authHeader,
+            'content-type': 'application/json',
+          },
+          body: JSON.stringify({ p_tokens: billedTokens }),
+        });
+        if (recRes.ok) {
+          const rec = await recRes.json();
+          controller.enqueue(encoder.encode(`\ndata: ${JSON.stringify({ zhifeiji_quota: rec })}\n\n`));
+        }
+      } catch {}
+    },
+  });
+
   const outHeaders = new Headers({
     'content-type': 'text/event-stream; charset=utf-8',
     'cache-control': 'no-cache, no-transform',
-    'x-ai-remaining': String(quota.remaining ?? ''),
-    'x-ai-limit': String(quota.limit ?? ''),
+    'x-ai-remaining-tokens': String(quota.remaining_tokens ?? ''),
+    'x-ai-limit-tokens': String(quota.limit_tokens ?? ''),
+    'x-ai-period': String(quota.period || 'week'),
     'x-ai-sub': quota.is_sub ? '1' : '0',
     ...corsHeaders(request),
   });
 
-  return new Response(dsRes.body, { status: 200, headers: outHeaders });
+  return new Response(dsRes.body.pipeThrough(transform), { status: 200, headers: outHeaders });
 }

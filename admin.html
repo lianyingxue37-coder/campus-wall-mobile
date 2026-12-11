@@ -9,8 +9,8 @@
   <link rel="manifest" href="admin-manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩 运营管理后台</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.7.2" />
-  <link rel="stylesheet" href="styles/admin.css?v=2.7.2" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.8.0" />
+  <link rel="stylesheet" href="styles/admin.css?v=2.8.0" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -336,19 +336,19 @@
             <div class="card-box">
               <div class="card-head">
                 <div>
-                  <h2>大模型总控与每日额度</h2>
-                  <p>随时可关闭 AI 保护 DeepSeek 余额，或调整免费/订阅每日对话次数。</p>
+                  <h2>大模型总控与 Token 额度</h2>
+                  <p>免费用户按自然周刷新（默认 10万 tok/周），升级订阅按自然日刷新（默认 100万 tok/天）。</p>
                 </div>
                 <button type="button" class="ios-switch on" id="aiEnabledSwitch" aria-label="AI总开关"></button>
               </div>
               <div class="form-row-2" style="margin-bottom:10px">
                 <div>
-                  <label class="field-label">免费用户每日体验次数</label>
-                  <input class="field-input tabular-nums" id="aiFreeLimitInput" type="number" value="3" />
+                  <label class="field-label">免费用户每周额度 (tok)</label>
+                  <input class="field-input tabular-nums" id="aiFreeLimitInput" type="number" step="10000" value="100000" />
                 </div>
                 <div>
-                  <label class="field-label">订阅用户每日高频次数</label>
-                  <input class="field-input tabular-nums" id="aiSubLimitInput" type="number" value="60" />
+                  <label class="field-label">订阅用户每日额度 (tok)</label>
+                  <input class="field-input tabular-nums" id="aiSubLimitInput" type="number" step="100000" value="1000000" />
                 </div>
               </div>
               <div id="adminPlanPriceRows" style="display:flex;flex-direction:column;gap:8px;margin:10px 0"></div>
@@ -446,7 +446,7 @@
             <div class="form-row-2" style="margin-bottom:10px">
               <div>
                 <label class="field-label">当前线上最新版本号</label>
-                <input class="field-input tabular-nums" id="relLatestVer" value="2.7.2" placeholder="如：2.7.2" />
+                <input class="field-input tabular-nums" id="relLatestVer" value="2.8.0" placeholder="如：2.8.0" />
               </div>
               <div>
                 <label class="field-label">最低兼容版本（强制升级阈值）</label>
@@ -517,11 +517,11 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.7.2"></script>
-  <script src="js/config.js?v=2.7.2"></script>
-  <script src="js/moderation.js?v=2.7.2"></script>
-  <script src="js/supabase-client.js?v=2.7.2"></script>
-  <script src="js/data.js?v=2.7.2"></script>
-  <script src="js/admin.js?v=2.7.2"></script>
+  <script src="glass/liquid-glass.js?v=2.8.0"></script>
+  <script src="js/config.js?v=2.8.0"></script>
+  <script src="js/moderation.js?v=2.8.0"></script>
+  <script src="js/supabase-client.js?v=2.8.0"></script>
+  <script src="js/data.js?v=2.8.0"></script>
+  <script src="js/admin.js?v=2.8.0"></script>
 </body>
 </html>

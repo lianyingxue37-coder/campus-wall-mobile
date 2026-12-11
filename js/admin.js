@@ -30,14 +30,14 @@
     payCodes: [],
     payPlans: [],
     orderFilter: 'open',
-    aiConfig: { enabled: true, freeDailyLimit: 3, subDailyLimit: 60, orderLimitSeconds: 600 },
+    aiConfig: { enabled: true, freeWeeklyTokens: 100000, subDailyTokens: 1000000, orderLimitSeconds: 600 },
     payNotify: { enabled: false, has_url: false, masked: '' },
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.7.2',
+      latestVersion: '2.8.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 全新接入「蓝色大肥鱼」DeepSeek 大模型纯文字聊天伙伴（非普通聊天机器人）\n2. 新增周卡 ¥2 / 半月卡 ¥5 / 月卡 ¥9 扫码订阅与订单核单闭环\n3. 桌面管理后台新增订单审核、收款码管理与手机推送提醒',
+      notes: '1. 「蓝色大肥鱼」全面升级为精确 Token 额度制：免费版每周刷新 10万 tok，升级订阅每天刷新 100万 tok\n2. 网页版 HTML 导航升级网络优先，刷新 1 次即享最新版\n3. 全套微信/支付宝扫码订阅通道正式开放',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
@@ -293,8 +293,8 @@
 
     if ($('#aiEnabledSwitch')) {
       $('#aiEnabledSwitch').classList.toggle('on', Boolean(state.aiConfig.enabled));
-      $('#aiFreeLimitInput').value = state.aiConfig.freeDailyLimit ?? 3;
-      $('#aiSubLimitInput').value = state.aiConfig.subDailyLimit ?? 60;
+      $('#aiFreeLimitInput').value = state.aiConfig.freeWeeklyTokens ?? 100000;
+      $('#aiSubLimitInput').value = state.aiConfig.subDailyTokens ?? 1000000;
     }
 
     const planRowsEl = $('#adminPlanPriceRows');
@@ -1260,8 +1260,8 @@
       const nextCfg = {
         ...state.aiConfig,
         enabled: Boolean(state.aiConfig.enabled),
-        freeDailyLimit: Math.max(0, Number($('#aiFreeLimitInput').value) || 0),
-        subDailyLimit: Math.max(1, Number($('#aiSubLimitInput').value) || 60),
+        freeWeeklyTokens: Math.max(0, Number($('#aiFreeLimitInput').value) || 0),
+        subDailyTokens: Math.max(10000, Number($('#aiSubLimitInput').value) || 1000000),
       };
       try {
         await api('/rest/v1/campus_settings?on_conflict=key', {

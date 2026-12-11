@@ -840,8 +840,9 @@
 
     if (onMeta) {
       onMeta({
-        remaining: res.headers.get('x-ai-remaining'),
-        limit: res.headers.get('x-ai-limit'),
+        remainingTokens: res.headers.get('x-ai-remaining-tokens'),
+        limitTokens: res.headers.get('x-ai-limit-tokens'),
+        period: res.headers.get('x-ai-period') || 'week',
         isSub: res.headers.get('x-ai-sub') === '1',
       });
     }
@@ -869,6 +870,10 @@
         if (!payload || payload === '[DONE]') continue;
         try {
           const obj = JSON.parse(payload);
+          if (obj && obj.zhifeiji_quota && onMeta) {
+            onMeta({ quota: obj.zhifeiji_quota });
+            continue;
+          }
           const delta = obj && obj.choices && obj.choices[0] && obj.choices[0].delta;
           const piece = delta && typeof delta.content === 'string' ? delta.content : '';
           if (piece) {

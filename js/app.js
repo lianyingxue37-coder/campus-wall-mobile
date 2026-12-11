@@ -86,7 +86,17 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.7.2';
+  const APP_VERSION = '2.8.0';
+
+  function formatTok(n) {
+    const v = Math.max(0, Number(n || 0));
+    if (v >= 10000) {
+      const wan = v / 10000;
+      const str = wan >= 100 || Number.isInteger(wan) ? String(Math.round(wan)) : wan.toFixed(1).replace(/\.0$/, '');
+      return `${str}万 tok`;
+    }
+    return `${v.toLocaleString()} tok`;
+  }
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {
@@ -1635,11 +1645,13 @@
       const aiSubHint =
         aiSt && aiSt.is_sub
           ? aiSt.is_official
-            ? '官方畅聊 · 深度大模型在线'
+            ? `官方大模型特权 · 今日剩 ${formatTok(aiSt.remaining_tokens)}`
             : aiSt.expires_at
-              ? `已订阅至 ${new Date(aiSt.expires_at).toLocaleDateString('zh-CN')} · 今日剩 ${aiSt.remaining}/${aiSt.limit}`
-              : `已订阅 · 今日剩 ${aiSt.remaining}/${aiSt.limit}`
-          : `大语言模型（非普通聊天机器人）· 纯文字聊天伙伴`;
+              ? `已订阅至 ${new Date(aiSt.expires_at).toLocaleDateString('zh-CN')} · 今日剩 ${formatTok(aiSt.remaining_tokens)} / ${formatTok(aiSt.limit_tokens)}`
+              : `已订阅 · 今日剩 ${formatTok(aiSt.remaining_tokens)} / ${formatTok(aiSt.limit_tokens)}`
+          : aiSt
+            ? `免费版每周 10万 tok · 本周剩 ${formatTok(aiSt.remaining_tokens)}`
+            : `大语言模型（非普通聊天机器人）· 每周免费 10万 tok`;
       const fishCardHtml = `
         <article class="fish-entry-card lg-tactile" id="openAiFishMsgCard">
           <img class="fish-entry-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
@@ -3424,9 +3436,9 @@
   // ─── 二级页 12 & 13：「蓝色大肥鱼」DeepSeek 大模型纯文字聊天 + 扫码订阅 ──
   const AI_HISTORY_PREFIX = 'campus_blue_fish_chat_v1_';
   const DEFAULT_AI_PLANS = [
-    { id: 'ai_7d', name: '周卡 · 7天', days: 7, price_cny: 2, badge: '尝鲜推荐', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 7天高频纯文字畅聊' },
-    { id: 'ai_15d', name: '半月卡 · 15天', days: 15, price_cny: 5, badge: '人气之选', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 15天高频纯文字畅聊' },
-    { id: 'ai_30d', name: '月卡 · 30天', days: 30, price_cny: 9, badge: '超值划算', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 30天高频纯文字畅聊' },
+    { id: 'ai_7d', name: '周卡 · 7天', days: 7, price_cny: 2, badge: '尝鲜推荐', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 7天享每天 100 万 tok 纯文字畅聊' },
+    { id: 'ai_15d', name: '半月卡 · 15天', days: 15, price_cny: 5, badge: '人气之选', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 15天享每天 100 万 tok 纯文字畅聊' },
+    { id: 'ai_30d', name: '月卡 · 30天', days: 30, price_cny: 9, badge: '超值划算', description: 'DeepSeek 大模型驱动（非普通聊天机器人）· 30天享每天 100 万 tok 纯文字畅聊' },
   ];
 
   function getAiHistoryKey() {
@@ -3474,10 +3486,10 @@
     const leftText = st
       ? isSub
         ? st.is_official
-          ? `官方大模型特权 · 今日剩 ${st.remaining}/${st.limit}`
-          : `已订阅大模型 · 今日剩 ${st.remaining}/${st.limit}`
-        : `免费体验大模型 · 今日剩 ${st.remaining}/${st.limit}`
-      : 'DeepSeek 大模型 · 纯文字聊天';
+          ? `官方特权 · 今日剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}`
+          : `已订阅 · 今日剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}`
+        : `免费额度 · 本周剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}`
+      : 'DeepSeek 大模型 · 每周免费 10万 tok';
     strip.innerHTML = `
       <span class="tabular-nums">${esc(leftText)}</span>
       <div style="display:flex;align-items:center;gap:5px">
@@ -3560,9 +3572,19 @@
         messages: payloadMessages,
         deepThink: ui.ai.deepThink,
         onMeta: (meta) => {
-          if (meta && meta.remaining !== null && ui.ai.status) {
-            ui.ai.status.remaining = Number(meta.remaining);
-            ui.ai.status.limit = Number(meta.limit || ui.ai.status.limit);
+          if (meta && meta.quota) {
+            ui.ai.status = {
+              ...(ui.ai.status || {}),
+              used_tokens: meta.quota.used_tokens,
+              limit_tokens: meta.quota.limit_tokens,
+              remaining_tokens: meta.quota.remaining_tokens,
+              period: meta.quota.period,
+              is_sub: meta.quota.is_sub,
+            };
+            renderAiStatusStrip();
+          } else if (meta && meta.remainingTokens !== null && ui.ai.status) {
+            ui.ai.status.remaining_tokens = Number(meta.remainingTokens);
+            ui.ai.status.limit_tokens = Number(meta.limitTokens || ui.ai.status.limit_tokens);
             renderAiStatusStrip();
           }
         },
@@ -3644,10 +3666,10 @@
     const statusLine = !me
       ? '请先登录校园账号后订阅'
       : st && st.is_official
-        ? '你的官方账号已内置全量畅聊权限（也可体验订阅流程）'
+        ? `你的官方账号已内置超大日额度（每日 ${formatTok(st.limit_tokens)}）`
         : st && st.is_sub && st.expires_at
-          ? `已开通 · 有效期至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}（续费自动顺延天数）`
-          : `当前为免费体验（每日 ${st ? st.limit : 3} 次）· 开通即享每日 60 次高频纯文字畅聊 + 深度思考`;
+          ? `已开通 · 每日 100万 tok（有效期至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}，续费自动顺延）`
+          : `免费版：每周一 0 点刷新 ${formatTok(st ? st.limit_tokens : 100000)} · 升级后立即享每天 100万 tok + 深度思考`;
 
     const hasChannelForAmount = (amt, ch) =>
       codes.some((c) => c.channel === ch && Math.abs(Number(c.amount) - Number(amt)) < 0.005);
