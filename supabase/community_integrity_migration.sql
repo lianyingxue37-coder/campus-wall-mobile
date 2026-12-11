@@ -1,6 +1,6 @@
 begin;
 
-create table public.campus_blocks (
+create table if not exists public.campus_blocks (
   blocker_id uuid not null,
   blocked_id uuid not null,
   created_at timestamptz not null default now(),
@@ -10,15 +10,18 @@ create table public.campus_blocks (
 alter table public.campus_blocks enable row level security;
 revoke all on public.campus_blocks from public, anon, authenticated;
 grant select on public.campus_blocks to authenticated;
+drop policy if exists campus_blocks_read_own on public.campus_blocks;
 create policy campus_blocks_read_own on public.campus_blocks for select to authenticated
   using (blocker_id = auth.uid());
 
 -- Keep the base tables available to their owners and moderation tools. The
 -- community feed below is the only cross-user read path for posts and comments.
 drop policy if exists posts_read_active on public.campus_posts;
+drop policy if exists posts_read_own on public.campus_posts;
 create policy posts_read_own on public.campus_posts for select to authenticated
   using (author_id = auth.uid()::text);
 drop policy if exists posts_update_interaction on public.campus_posts;
+drop policy if exists posts_update_own on public.campus_posts;
 create policy posts_update_own on public.campus_posts for update to authenticated
   using (author_id = auth.uid()::text and status = 'active')
   with check (author_id = auth.uid()::text and status = 'active');
@@ -38,6 +41,7 @@ as $$
   );
 $$;
 
+drop policy if exists comments_read_own_or_admin on public.campus_comments;
 create policy comments_read_own_or_admin on public.campus_comments for select to authenticated
   using (public.is_campus_admin() or
     (author_id = auth.uid()::text and public.campus_can_read_post(post_id)));
@@ -168,6 +172,7 @@ begin
   return new;
 end;
 $$;
+drop trigger if exists campus_guard_post on public.campus_posts;
 create trigger campus_guard_post before insert or update on public.campus_posts
   for each row execute function public.campus_guard_post();
 
@@ -183,12 +188,13 @@ begin
   return new;
 end;
 $$;
+drop trigger if exists campus_guard_comment on public.campus_comments;
 create trigger campus_guard_comment before insert on public.campus_comments
   for each row execute function public.campus_guard_comment();
 
-create index campus_posts_author_recent on public.campus_posts(author_id, created_at desc);
-create index campus_comments_author_recent on public.campus_comments(author_id, created_at desc);
-create index campus_reports_reporter_recent on public.campus_reports(reporter_id, created_at desc);
+create index if not exists campus_posts_author_recent on public.campus_posts(author_id, created_at desc);
+create index if not exists campus_comments_author_recent on public.campus_comments(author_id, created_at desc);
+create index if not exists campus_reports_reporter_recent on public.campus_reports(reporter_id, created_at desc);
 
 revoke insert, update, delete on public.campus_posts, public.campus_comments from public, anon, authenticated;
 grant insert (id,type,author_id,author_name,college,avatar_bg,avatar_text,is_anonymous,content,tags,media_urls,meta,status,likes_count)
@@ -198,7 +204,7 @@ grant insert (id,post_id,author_id,author_name,is_anonymous,content) on public.c
 grant delete on public.campus_posts, public.campus_comments to authenticated;
 
 -- Deduplicate existing reports for enforcement without deleting audit rows.
-alter table public.campus_reports add column counts_toward_review boolean not null default true;
+alter table public.campus_reports add column if not exists counts_toward_review boolean not null default true;
 with duplicates as (
   select id, row_number() over (partition by post_id, reporter_id order by created_at, id) as position
   from public.campus_reports
@@ -206,7 +212,7 @@ with duplicates as (
 update public.campus_reports r set counts_toward_review = false
   from duplicates d where d.id = r.id and d.position > 1;
 
-create unique index campus_reports_one_per_user on public.campus_reports(post_id, reporter_id)
+create unique index if not exists campus_reports_one_per_user on public.campus_reports(post_id, reporter_id)
   where counts_toward_review;
 drop policy if exists reports_insert_any on public.campus_reports;
 revoke insert on public.campus_reports from public, anon, authenticated;
@@ -307,14 +313,14 @@ begin
 end;
 $$;
 
-create table public.campus_post_actions (
+create table if not exists public.campus_post_actions (
   post_id uuid not null references public.campus_posts(id) on delete cascade,
   uid uuid not null,
   action text not null check (action in ('like','vote','carpool','hug')),
   choice text not null default '',
   primary key (post_id, uid, action)
 );
-create table public.campus_comment_likes (
+create table if not exists public.campus_comment_likes (
   comment_id uuid not null references public.campus_comments(id) on delete cascade,
   uid uuid not null,
   primary key (comment_id, uid)
@@ -497,9 +503,11 @@ as $$
     where p.id::text = split_part(p_path, '/', 1)
       and ('private:' || p_path) = any(p.media_urls) and public.campus_can_read_post(p.id));
 $$;
+drop policy if exists campus_private_media_insert on storage.objects;
 create policy campus_private_media_insert on storage.objects for insert to authenticated
   with check (bucket_id = 'campus-private-media'
     and name ~ '^[0-9a-f-]{36}/[0-9a-f-]{36}\.jpg$');
+drop policy if exists campus_private_media_read on storage.objects;
 create policy campus_private_media_read on storage.objects for select to anon, authenticated
   using (bucket_id = 'campus-private-media' and public.campus_can_read_media(name));
 
