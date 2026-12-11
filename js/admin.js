@@ -34,7 +34,7 @@
     payNotify: { enabled: false, has_url: false, masked: '' },
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.7.0',
+      latestVersion: '2.7.2',
       minVersion: '2.0.0',
       forceUpdate: false,
       notes: '1. 全新接入「蓝色大肥鱼」DeepSeek 大模型纯文字聊天伙伴（非普通聊天机器人）\n2. 新增周卡 ¥2 / 半月卡 ¥5 / 月卡 ¥9 扫码订阅与订单核单闭环\n3. 桌面管理后台新增订单审核、收款码管理与手机推送提醒',

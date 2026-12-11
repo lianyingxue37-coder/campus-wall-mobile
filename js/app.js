@@ -86,7 +86,7 @@
     } catch {}
   }
 
-  const APP_VERSION = '2.7.1';
+  const APP_VERSION = '2.7.2';
 
   // ─── 权益与称号系统目录（可扩展，通过服务端 entitlements 权益解锁） ──
   const ENTITLEMENT_CATALOG = {

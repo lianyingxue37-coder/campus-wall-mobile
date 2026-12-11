@@ -3,22 +3,22 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.7.1';
+const CACHE_NAME = 'campus-wall-v2.7.2';
 const ASSETS = [
   './manifest.webmanifest',
-  './glass/liquid-glass.css?v=2.7.1',
-  './glass/liquid-glass.js?v=2.7.1',
-  './styles/app.css?v=2.7.1',
-  './styles/landing.css',
-  './styles/admin.css?v=2.7.0',
-  './js/config.js?v=2.7.1',
-  './js/feedback.js?v=2.7.1',
-  './js/moderation.js?v=2.7.1',
-  './js/supabase-client.js?v=2.7.1',
-  './js/data.js?v=2.7.1',
-  './js/app.js?v=2.7.1',
-  './js/landing.js',
-  './js/admin.js?v=2.7.0',
+  './glass/liquid-glass.css?v=2.7.2',
+  './glass/liquid-glass.js?v=2.7.2',
+  './styles/app.css?v=2.7.2',
+  './styles/landing.css?v=2.7.2',
+  './styles/admin.css?v=2.7.2',
+  './js/config.js?v=2.7.2',
+  './js/feedback.js?v=2.7.2',
+  './js/moderation.js?v=2.7.2',
+  './js/supabase-client.js?v=2.7.2',
+  './js/data.js?v=2.7.2',
+  './js/app.js?v=2.7.2',
+  './js/landing.js?v=2.7.2',
+  './js/admin.js?v=2.7.2',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -58,6 +58,29 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // HTML 页面导航请求走 Network-First：确保网页版与官网「只要刷新 1 次就立即用上最新版」，断网时优雅回退本地缓存
+  const isHtmlNav =
+    req.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname.endsWith('.html') ||
+    url.pathname === '/app' ||
+    url.pathname === '/admin';
+
+  if (isHtmlNav) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.status === 200 && !res.redirected && res.type === 'basic') {
+            const clone = res.clone();
+            caches.open(CACHE_NAME).then((c) => c.put(req, clone));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)
@@ -71,7 +94,7 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => cached);
 
-      // 命中非重定向缓存直接瞬返（< 20ms），后台静默更新；首次无缓存则走网络
+      // 带版本号的静态资源命中缓存 < 20ms 瞬返，同时后台静默刷新
       if (cached && !cached.redirected) {
         return cached;
       }

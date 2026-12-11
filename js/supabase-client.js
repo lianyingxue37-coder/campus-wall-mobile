@@ -778,8 +778,8 @@
     const origin = (global.location && global.location.origin) || '';
     const eo = 'https://campus-wall-mobile.edgeone.dev/api/ai/chat';
     const cf = 'https://campus-wall-mobile.pages.dev/api/ai/chat';
+    // 腾讯 EdgeOne 已生产级配置 DEEPSEEK_API_KEY 且国内移动直连最稳，全端优先走 EdgeOne，CF 自动兜底
     if (/\.edgeone\.(dev|app|site|cool)$/i.test(host)) return [`${origin}/api/ai/chat`, cf];
-    if (/\.pages\.dev$/i.test(host)) return [`${origin}/api/ai/chat`, eo];
     return [eo, cf];
   }
 
