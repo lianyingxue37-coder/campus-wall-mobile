@@ -3,7 +3,7 @@
  * - 兼容 Cloudflare Pages 与腾讯云 EdgeOne Pages
  * - DeepSeek API Key 仅存在服务端环境变量（DEEPSEEK_API_KEY），绝不暴露前端
  * - 按真实 Token 额度计量：Free 每周 100,000 tok（周一 0 点刷新），升级订阅后每天 1,000,000 tok（每日 0 点刷新）
- * - 开启 stream_options.include_usage 精准采集 DeepSeek 实际账单 total_tokens，流式结束原子记账并回传剩余额度
+ * - 调用前预留额度，按 DeepSeek 的流式 usage 结算并回传剩余额度
  */
 
 const SUPABASE_URL = 'https://aqwzuowsamushbyqclnx.supabase.co';
@@ -45,8 +45,33 @@ function formatTokWan(n) {
   return String(v);
 }
 
+// Cloudflare 与 EdgeOne 的运行时对 AbortSignal.timeout / AbortSignal.any / request.signal 支持不一，缺失时退回手写实现。
+function timeoutSignal(ms) {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), ms);
+  timer?.unref?.();
+  return controller.signal;
+}
+
+function anySignal(signals) {
+  const list = signals.filter(Boolean);
+  if (list.length === 1) return list[0];
+  if (typeof AbortSignal.any === 'function') return AbortSignal.any(list);
+  const controller = new AbortController();
+  for (const signal of list) {
+    if (signal.aborted) {
+      controller.abort(signal.reason);
+      break;
+    }
+    signal.addEventListener('abort', () => controller.abort(signal.reason), { once: true });
+  }
+  return controller.signal;
+}
+
 export async function onRequest(context) {
   const { request, env } = context;
+  const clientSignal = request.signal && typeof request.signal.addEventListener === 'function' ? request.signal : null;
 
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
@@ -62,6 +87,10 @@ export async function onRequest(context) {
       error: '蓝色大肥鱼尚未接入云端大模型密钥（需管理员在边缘后台环境变量配置 DEEPSEEK_API_KEY）',
     });
   }
+  const ledgerSecret = String(env?.CAMPUS_AI_LEDGER_SECRET || '').trim();
+  if (ledgerSecret.length < 32) return jsonResp(request, 503, {
+    code: 'LEDGER_UNAVAILABLE', error: '额度服务暂不可用，请稍后重试',
+  });
 
   const authHeader = request.headers.get('authorization') || '';
   const apiKey = request.headers.get('apikey') || '';
@@ -88,22 +117,58 @@ export async function onRequest(context) {
   }
 
   const sbBase = (env && env.SUPABASE_UPSTREAM_URL ? String(env.SUPABASE_UPSTREAM_URL) : SUPABASE_URL).replace(/\/+$/, '');
+  const requestId = body.requestId || crypto.randomUUID();
+  if (typeof requestId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) {
+    return jsonResp(request, 400, { error: '对话编号无效' });
+  }
+  const encoder = new TextEncoder();
+  const inputChars = cleanMessages.reduce((total, message) => total + message.content.length, SYSTEM_PROMPT.length);
+  const inputBudget = Math.ceil(inputChars * 1.2) + 24 * cleanMessages.length + 64;
+  const reservedTokens = inputBudget + (body.deepThink ? 1800 : 1000);
 
-  // 1. 对话前校验当前用户的 Token 额度是否充足（免费 10万/周，订阅 100万/天）
+  async function settle(tokens) {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const response = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_settle`, {
+          method: 'POST',
+          headers: { apikey: apiKey, authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
+          body: JSON.stringify({ p_id: requestId, p_tokens: tokens, p_secret: ledgerSecret }),
+          signal: timeoutSignal(5000),
+        });
+        if (response.ok) return await response.json();
+        if (response.status < 500) break;
+      } catch {
+        // The reservation is persisted and an identical settlement can be retried.
+      }
+    }
+    return null;
+  }
+
+  let settlement;
+  function finish(tokens) {
+    if (!settlement) {
+      settlement = settle(tokens);
+      if (typeof context.waitUntil === 'function') context.waitUntil(settlement);
+    }
+    return settlement;
+  }
+
   let quota;
   try {
-    const qRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_check`, {
+    const qRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_reserve`, {
       method: 'POST',
       headers: {
         apikey: apiKey,
         authorization: authHeader,
         'content-type': 'application/json',
       },
-      body: '{}',
+      body: JSON.stringify({ p_id: requestId, p_tokens: reservedTokens, p_secret: ledgerSecret }),
+      signal: timeoutSignal(6000),
     });
-    if (!qRes.ok) {
+    if (qRes.status === 401) {
       return jsonResp(request, 401, { code: 'AUTH_INVALID', error: '登录状态已过期，请重新登录纸飞机账号' });
     }
+    if (!qRes.ok) return jsonResp(request, 503, { code: 'LEDGER_UNAVAILABLE', error: '额度服务暂不可用，请稍后重试' });
     quota = await qRes.json();
   } catch {
     return jsonResp(request, 502, { error: '校验额度失败，请稍后重试' });
@@ -117,11 +182,14 @@ export async function onRequest(context) {
     if (reason === 'auth_required') {
       return jsonResp(request, 401, { code: 'AUTH_REQUIRED', error: '请先登录纸飞机校园账号' });
     }
+    if (reason === 'duplicate_request') {
+      return jsonResp(request, 409, { code: 'DUPLICATE_REQUEST', error: '这条请求已经受理，请查看已有回复' });
+    }
     const isSub = Boolean(quota && quota.is_sub);
     const limTxt = formatTokWan(quota && quota.limit_tokens);
     return jsonResp(request, 429, {
       code: 'QUOTA_EXCEEDED',
-      error: isSub
+      error: reason === 'quota_insufficient' ? '剩余额度不足以处理这段对话，请缩短消息或开启新会话' : isSub
         ? `今天的 ${limTxt} tok 大模型额度已用完，明天零点自动刷新～`
         : `本周免费的 ${limTxt} tok 额度已用完啦，升级订阅即可解锁每天 100万 tok 畅聊！`,
       quota,
@@ -131,7 +199,6 @@ export async function onRequest(context) {
   // 2. 转发 DeepSeek 官方大模型 API（开启 stream_options.include_usage 获取精确账单 Token）
   const wantDeep = Boolean(body && body.deepThink && quota.is_sub);
   const model = wantDeep ? 'deepseek-reasoner' : 'deepseek-chat';
-  const promptChars = SYSTEM_PROMPT.length + cleanMessages.reduce((acc, m) => acc + m.content.length, 0);
 
   const payload = {
     model,
@@ -152,68 +219,92 @@ export async function onRequest(context) {
         accept: 'text/event-stream',
       },
       body: JSON.stringify(payload),
+      signal: anySignal([clientSignal, timeoutSignal(120000)]),
     });
   } catch {
+    await finish(0);
     return jsonResp(request, 502, { error: '连接 DeepSeek 大模型网络波动，请稍后重试' });
   }
 
-  if (!dsRes.ok) {
-    const errText = await dsRes.text().catch(() => '');
+  if (!dsRes.ok || !dsRes.body) {
+    dsRes.body?.cancel().catch(() => {});
+    await finish(0);
     return jsonResp(request, 502, {
       error: '蓝色大肥鱼思考卡壳了，请稍后再试',
-      detail: errText.slice(0, 160),
     });
   }
 
-  // 3. 零延迟流式透传，同时采集 DeepSeek 返回的真实 total_tokens 并在流尾原子入账 + 回传最新剩余额度
   const decoder = new TextDecoder('utf-8');
-  const encoder = new TextEncoder();
+  const reader = dsRes.body.getReader();
   let sseBuf = '';
   let exactTokens = 0;
   let outputChars = 0;
+  let cancelled = false;
+  let onAbort;
 
-  const transform = new TransformStream({
-    transform(chunk, controller) {
-      controller.enqueue(chunk);
-      sseBuf += decoder.decode(chunk, { stream: true });
-      const lines = sseBuf.split('\n');
-      sseBuf = lines.pop() || '';
-      for (const rawLine of lines) {
-        const line = rawLine.trim();
-        if (!line.startsWith('data:')) continue;
-        const dataStr = line.slice(5).trim();
-        if (!dataStr || dataStr === '[DONE]') continue;
-        try {
-          const obj = JSON.parse(dataStr);
-          const delta = obj && obj.choices && obj.choices[0] && obj.choices[0].delta;
-          if (delta) {
-            if (typeof delta.content === 'string') outputChars += delta.content.length;
-            if (typeof delta.reasoning_content === 'string') outputChars += delta.reasoning_content.length;
-          }
-          if (obj && obj.usage && Number(obj.usage.total_tokens) > 0) {
-            exactTokens = Number(obj.usage.total_tokens);
-          }
-        } catch {}
+  function readEvent(rawLine) {
+    const line = rawLine.trim();
+    if (!line.startsWith('data:')) return;
+    const data = line.slice(5).trim();
+    if (!data || data === '[DONE]') return;
+    try {
+      const event = JSON.parse(data);
+      const tokens = event?.usage?.total_tokens;
+      if (Number.isInteger(tokens) && tokens > 0) exactTokens = tokens;
+      for (const { delta } of event?.choices || []) {
+        if (typeof delta?.content === 'string') outputChars += delta.content.length;
+        if (typeof delta?.reasoning_content === 'string') outputChars += delta.reasoning_content.length;
+      }
+    } catch {}
+  }
+
+  function finishStream() {
+    clientSignal?.removeEventListener('abort', onAbort);
+    if (settlement) return settlement;
+    readEvent(sseBuf + decoder.decode());
+    const estimatedTokens = outputChars ? Math.min(reservedTokens, inputBudget + Math.ceil(outputChars * 1.2)) : 0;
+    return finish(exactTokens || estimatedTokens);
+  }
+
+  function cancelStream(reason) {
+    cancelled = true;
+    const billing = finishStream();
+    reader.cancel(reason).catch(() => {});
+    return billing;
+  }
+
+  const stream = new ReadableStream({
+    start(controller) {
+      onAbort = () => {
+        controller.error(clientSignal.reason);
+        void cancelStream(clientSignal.reason);
+      };
+      if (!clientSignal) return;
+      clientSignal.addEventListener('abort', onAbort, { once: true });
+      if (clientSignal.aborted) onAbort();
+    },
+    async pull(controller) {
+      try {
+        const { done, value } = await reader.read();
+        if (cancelled) return;
+        if (done) {
+          const result = await finishStream();
+          if (cancelled) return;
+          if (result) controller.enqueue(encoder.encode(`\ndata: ${JSON.stringify({ zhifeiji_quota: result })}\n\n`));
+          controller.close();
+          return;
+        }
+        const lines = (sseBuf + decoder.decode(value, { stream: true })).split('\n');
+        sseBuf = lines.pop() || '';
+        for (const line of lines) readEvent(line);
+        controller.enqueue(value);
+      } catch (error) {
+        if (cancelled) return;
+        await finishStream();
+        if (!cancelled) controller.error(error);
       }
     },
-    async flush(controller) {
-      const billedTokens = exactTokens > 0 ? exactTokens : Math.max(120, Math.round((promptChars + outputChars) * 1.15));
-      try {
-        const recRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_record_tokens`, {
-          method: 'POST',
-          headers: {
-            apikey: apiKey,
-            authorization: authHeader,
-            'content-type': 'application/json',
-          },
-          body: JSON.stringify({ p_tokens: billedTokens }),
-        });
-        if (recRes.ok) {
-          const rec = await recRes.json();
-          controller.enqueue(encoder.encode(`\ndata: ${JSON.stringify({ zhifeiji_quota: rec })}\n\n`));
-        }
-      } catch {}
-    },
+    cancel: cancelStream,
   });
 
   const outHeaders = new Headers({
@@ -226,5 +317,5 @@ export async function onRequest(context) {
     ...corsHeaders(request),
   });
 
-  return new Response(dsRes.body.pipeThrough(transform), { status: 200, headers: outHeaders });
+  return new Response(stream, { status: 200, headers: outHeaders });
 }

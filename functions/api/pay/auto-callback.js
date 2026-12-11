@@ -78,11 +78,10 @@ export async function onRequest(context) {
   if (request.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: corsHeaders(request) });
   }
-  if (request.method !== 'POST' && request.method !== 'GET') {
+  if (request.method !== 'POST') {
     return jsonResp(request, 405, { ok: false, error: 'method_not_allowed' });
   }
 
-  const url = new URL(request.url);
   let payload = {};
   if (request.method === 'POST') {
     const ct = (request.headers.get('content-type') || '').toLowerCase();
@@ -113,11 +112,10 @@ export async function onRequest(context) {
   const pick = (k) => {
     const v = payload[k];
     if (v !== undefined && v !== null && String(v).trim() !== '') return String(v).trim();
-    const q = url.searchParams.get(k);
-    return q ? q.trim() : '';
+    return '';
   };
 
-  const secret = request.headers.get('x-autopay-secret') || pick('secret') || pick('key') || pick('token');
+  const secret = request.headers.get('x-autopay-secret');
   if (!secret || secret.length < 16) {
     return jsonResp(request, 401, { ok: false, error: 'missing_or_invalid_secret' });
   }
@@ -129,6 +127,10 @@ export async function onRequest(context) {
   const explicitAmtRaw = pick('amount');
   const explicitCode = pick('code');
   const channel = detectChannel(pick('channel'), pkg, combined);
+  const isTest = payload.test === true;
+  const occurred = pick('occurred_at');
+  const occurredAt = /^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/i.test(occurred) && Number.isFinite(Date.parse(occurred))
+    ? new Date(occurred).toISOString() : null;
 
   let amount = null;
   let code = explicitCode;
@@ -156,7 +158,7 @@ export async function onRequest(context) {
   const safeRaw = (combined || `手动/模拟回调 ¥${amount}`).slice(0, 160);
 
   try {
-    const rpcRes = await fetch(`${sbBase}/rest/v1/rpc/campus_pay_auto_verify`, {
+    const rpcRes = await fetch(`${sbBase}/rest/v1/rpc/campus_pay_record_receipt`, {
       method: 'POST',
       headers: {
         apikey: SUPABASE_ANON_KEY,
@@ -169,11 +171,15 @@ export async function onRequest(context) {
         p_amount: amount,
         p_raw_text: safeRaw,
         p_code: code || '',
+        p_event_id: pick('event_id'),
+        p_occurred_at: occurredAt,
+        p_test: isTest,
       }),
+      signal: typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(8000) : undefined,
     });
     const data = await rpcRes.json().catch(() => ({ ok: false, error: 'rpc_parse_error' }));
     if (!rpcRes.ok) {
-      return jsonResp(request, 502, { ok: false, error: (data && data.message) || 'rpc_failed' });
+      return jsonResp(request, 502, { ok: false, error: 'rpc_failed' });
     }
     const statusCode = data && data.ok === false && data.error === 'invalid_secret' ? 401 : 200;
     return jsonResp(request, statusCode, data);

@@ -67,3 +67,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\generate-android-keystore.ps1
 3. 盘点历史匿名帖和好友帖使用的公开桶图片。新版动态不会返回这些历史公开附件，但公开桶 `campus-media` 里的文件仍然任何人都能列出和读取。按业务需要用 Storage API 迁移到私有桶，或者从公开桶删除。新私有对象使用 `<帖子 UUID>/<文件 UUID>.jpg`，数据库记录使用 `private:` 前缀。
 4. 对已有订阅权益和置顶记录做一次核对。新规则限制后续写入，历史授权记录可能来自旧权限路径。已有点赞、投票、拼车数会保留。旧版本没有逐用户互动记录，无法恢复历史投票人或拼车参与者。旧端只保存在本机的黑名单需要用户在新版重新设置，之后由服务端跨设备同步。
 5. 在预发布环境验证游客、普通账号、好友和管理员的读写范围，实际走一遍图片访问、发布失败重试和私信重试。用签好的 Android 包和计划发布的 iOS 安装方式验一次登录、升级和通知送达。
+
+## v2.12.5 上架前检查（支付和 AI）
+
+这一版在 v2.12.4 之上换掉 AI 额度记账和收款回调，主要是数据库和边缘函数的改动，前端只改了管理后台的自动核销区。最低版本可以保持 2.12.4，不用强制更新。
+
+1. 给每个 AI 边缘环境（Cloudflare、EdgeOne）配置同一个高熵 `CAMPUS_AI_LEDGER_SECRET`。在数据库私有配置表 `campus_ai_ledger_config` 写入 `id = 1` 与该密钥的 SHA-256 二进制摘要（在本机算好摘要，SQL 里只出现摘要）。旧版 `chat.js` 不读这个变量，可以提前配好。
+2. 迁移会收回旧函数 `campus_ai_record_tokens` 和 `campus_pay_auto_verify` 的调用权限，所以先在后台关掉自动核销，运行 `payment_ai_integrity_migration.sql`，写入摘要，再立即推送，等两处边缘函数部署完成。
+3. 停用旧式查询串回调并轮换支付密钥。收款端用 POST 和 `x-autopay-secret`，提交 `channel`、`amount`、稳定的真实流水 `event_id`、带时区的到账时间 `occurred_at`、订单备注码 `code`。信息不齐或时间不匹配的到账交给人工核对。后台的连通性测试只校验请求和密钥。重新开启自动核销前，用真手机确认收款端能提供所需字段，并处理升级前的待付款订单（迁移时这些订单的下单时间记为迁移时刻，之前的到账会进人工核对）。
+4. 用测试账号检查字符预算、实际用量结算、无输出退款和中途停止后的估算结算。本地可用 `node --test tests/ai-chat.test.mjs` 回归这些路径。边缘函数在运行时缺少 `AbortSignal.any`、`AbortSignal.timeout` 或 `request.signal` 时会退回手写实现。
+5. 需要回退时，先关掉自动核销，运行 `supabase/rollback/payment_ai_integrity_rollback.sql`，再把 main 回退到 v2.12.4。

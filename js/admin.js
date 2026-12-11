@@ -307,10 +307,12 @@
       const genText = `微信通用码：${hasWxGen ? '✅ 已就绪' : '⚠️ 未上传'} · 支付宝通用码：${hasAliGen ? '✅ 已就绪' : '⚠️ 未上传'}`;
       $('#autoPayStatusLine').textContent = `${ap.enabled ? '🟢 自动核销已启用' : '⏸ 自动核销已暂停'} ｜ ${genText}`;
       const macroUrl = ap.secret
-        ? `https://campus-wall-mobile.pages.dev/api/pay/auto-callback?secret=${ap.secret}&app=[not_app_package]&title=[not_title]&text=[notification]`
-        : '请先在云端执行 ai_autopay_migration.sql';
+        ? 'https://campus-wall-mobile.pages.dev/api/pay/auto-callback'
+        : '自动核销尚未配置';
       const urlInput = $('#autoPayMacroUrl');
       if (urlInput) urlInput.value = macroUrl;
+      const secretInput = $('#autoPayHeaderSecret');
+      if (secretInput) secretInput.value = ap.secret || '';
     }
 
     const cbEl = $('#adminCallbackLogs');
@@ -319,12 +321,13 @@
         paid: { txt: '✅ 自动核销到账', cls: 'green' },
         ignored_no_order: { txt: '已忽略(无对应订单)', cls: 'blue' },
         collision_manual_review: { txt: '⚠️ 撞单转人工', cls: 'orange' },
+        receipt_manual_review: { txt: '待人工核对', cls: 'orange' },
         disabled: { txt: '已暂停未核销', cls: 'orange' },
         invalid_secret: { txt: '❌ 密钥不匹配', cls: 'red' },
         invalid_amount: { txt: '金额无效', cls: 'red' },
       };
       if (!state.callbackLogs.length) {
-        cbEl.innerHTML = `<div style="font-size:12px;color:var(--hig-text-3);padding:8px 10px;background:var(--hig-card-subtle);border-radius:10px">暂无自动回调记录，配置 MacroDroid 或点击上方「发送测试」即可实时看到日志。</div>`;
+        cbEl.innerHTML = `<div style="font-size:12px;color:var(--hig-text-3);padding:8px 10px;background:var(--hig-card-subtle);border-radius:10px">暂无到账回调记录。</div>`;
       } else {
         cbEl.innerHTML = state.callbackLogs
           .map((log) => {
@@ -1323,14 +1326,23 @@
       if (!val || !val.startsWith('https://')) return toast('暂无可复制的回调地址', 'orange');
       try {
         await navigator.clipboard.writeText(val);
-        toast('已复制 MacroDroid 回调链接（含专属密钥），请勿外泄！', 'green');
+        toast('已复制回调地址', 'green');
       } catch {
         $('#autoPayMacroUrl')?.select();
         toast('请手动复制输入框内的链接', 'blue');
       }
     });
+    $('#copyAutoPaySecretBtn')?.addEventListener('click', async () => {
+      if (!state.autoPay?.secret) return toast('暂无可复制的回调密钥', 'orange');
+      try {
+        await navigator.clipboard.writeText(state.autoPay.secret);
+        toast('已复制回调请求头密钥', 'green');
+      } catch {
+        toast('无法访问剪贴板，请检查浏览器权限', 'orange');
+      }
+    });
     $('#rotateAutoPaySecretBtn')?.addEventListener('click', async () => {
-      if (!confirm('重置密钥后，需要在手机 MacroDroid 里更新为新链接。确定重置吗？')) return;
+      if (!confirm('重置后需要更新收款端的请求头密钥。确定重置吗？')) return;
       try {
         const res = await api('/rest/v1/rpc/campus_admin_save_autopay', {
           method: 'POST',
@@ -1339,7 +1351,7 @@
         });
         if (res) state.autoPay = res;
         renderAiPayPanel();
-        toast('自动核销密钥已重置，请重新复制链接到 MacroDroid', 'green');
+        toast('密钥已重置，请更新收款端的请求头', 'green');
       } catch (err) {
         toast(`重置失败：${err.message}`, 'red');
       }
@@ -1356,20 +1368,17 @@
         const fakeText = ch === 'wechat' ? `微信支付收款${amt.toFixed(2)}元` : `支付宝成功收款${amt.toFixed(2)}元`;
         const resp = await fetch('https://campus-wall-mobile.pages.dev/api/pay/auto-callback', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-autopay-secret': secret },
           body: JSON.stringify({
-            secret,
+            test: true,
             channel: ch,
             title: ch === 'wechat' ? '微信支付' : '支付宝',
             text: fakeText,
           }),
         });
         const data = await resp.json().catch(() => ({}));
-        if (data && data.matched) {
-          toast(`🎉 模拟测试命中并自动核销订单 #${data.order_code}（¥${Number(data.amount).toFixed(2)}）！`, 'green');
-        } else {
-          toast(`测试回调已送达云端：${(data && (data.status || data.error)) || 'ok'}（当前无匹配该金额的待付订单）`, 'blue');
-        }
+        if (!resp.ok || data.status !== 'connection_verified') throw new Error(data.error || '回调验证失败');
+        toast('回调连接和密钥验证通过', 'green');
         await loadAllData();
       } catch (err) {
         toast(`测试失败：${err.message}`, 'red');
