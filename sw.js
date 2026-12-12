@@ -1,5 +1,5 @@
 /**
- * 纸飞机校园墙（子华 × 三彩）Service Worker v1.8.0（Cache-First + Stale-While-Revalidate 极致秒开）
+ * 纸飞机校园墙（子华 × 三彩）Service Worker
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
@@ -75,10 +75,33 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
+const APP_PAGE = new URL('./app.html', self.registration.scope);
+const APP_ROUTE = new URL('./app', self.registration.scope);
+function isAppPage(url) {
+  return url.origin === APP_PAGE.origin && (url.pathname === APP_PAGE.pathname || url.pathname === APP_ROUTE.pathname);
+}
+
+// 首次访问还没有受控页面，升级时旧缓存又会被清理。切换前必须准备好同一版的公开入口。
+async function installAppShell() {
+  const response = await fetch(APP_PAGE.href, { credentials: 'omit', mode: 'same-origin', cache: 'reload' });
+  if (response.status !== 200 || !isAppPage(new URL(response.url))) throw new Error('校园墙入口暂不可用');
+  const html = await response.text();
+  const main = ASSETS.find((path) => path.startsWith('./js/app/main.js?'));
+  if (!main || !html.includes(main.slice(2))) throw new Error('入口页面与资源版本不一致');
+
+  const cache = await caches.open(CACHE_NAME);
+  await cache.addAll(ASSETS);
+  // 静态站可能把 /app.html 重定向到 /app。导航离线回退需要没有重定向标记的响应。
+  const headers = new Headers(response.headers);
+  headers.delete('content-length');
+  headers.delete('content-encoding');
+  headers.set('content-type', 'text/html; charset=utf-8');
+  await cache.put(APP_PAGE.href, new Response(html, { headers }));
+  await self.skipWaiting();
+}
+
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)).then(() => self.skipWaiting())
-  );
+  event.waitUntil(installAppShell());
 });
 
 self.addEventListener('activate', (event) => {
@@ -109,6 +132,11 @@ self.addEventListener('fetch', (event) => {
     url.pathname === '/admin';
 
   if (isHtmlNav) {
+    if (isAppPage(url)) {
+      // 分享链接等查询参数只用于当前导航，离线时统一使用安装时验证过的静态入口。
+      event.respondWith(fetch(req).catch(() => caches.match(APP_PAGE.href, { cacheName: CACHE_NAME })));
+      return;
+    }
     event.respondWith(
       fetch(req)
         .then((res) => {
