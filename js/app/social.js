@@ -330,7 +330,7 @@ function renderUserProfileSheet(uid) {
       `;
   } else {
     actionBtns = `
-        <button type="button" class="cta-chip blue lg-tactile" data-friend-action="add" data-uid="${esc(uid)}" style="min-height:34px;padding:0 16px">+ 加好友</button>
+        <button type="button" class="cta-chip blue lg-tactile" data-friend-action="add" data-uid="${esc(uid)}" style="min-height:34px;padding:0 16px">${friendAddLabel()}</button>
         <button type="button" class="cta-chip muted lg-tactile" data-friend-action="chat" data-uid="${esc(uid)}" style="min-height:34px;padding:0 14px">💬 私信</button>
       `;
   }
@@ -553,17 +553,18 @@ function handleForwardAndFriendClick(e) {
       return true;
     }
     if (act === 'add') {
-      friendActBtn.disabled = true;
-      Cloud.sendFriendRequest(uid, '')
-        .then(() => syncSocialData())
-        .then(() => {
-          const relNow = getFriendshipWith(uid).relation;
-          notifyToast(relNow === 'friend' ? '你们已成为纸飞机好友 🎉' : '已发送好友申请', 'green');
-        })
-        .catch((err) => {
-          friendActBtn.disabled = false;
-          notifyToast(err.message || '发送失败', 'orange');
-        });
+      if (friendActBtn.disabled) return true;
+      // 点下就变成「已申请」，申请在后台发；没发出去就变回来并说明原因
+      morphFriendButton(friendActBtn, true);
+      fx('tap');
+      Cloud.sendFriendRequest(uid, '').then(async () => {
+        await syncSocialData();
+        if (getFriendshipWith(uid).relation === 'friend') notifyToast('你们已成为纸飞机好友 🎉', 'green');
+      }, (err) => {
+        morphFriendButton(friendActBtn, false);
+        shakeElement(friendActBtn);
+        notifyToast(`好友申请没有发出：${err.message || '网络不稳定，请再试一次'}`, 'orange');
+      });
       return true;
     }
     if ((act === 'accept' || act === 'reject') && fid) {

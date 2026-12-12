@@ -600,9 +600,84 @@ function openPhotoPreview(thumbnail) {
   };
 }
 
+// ─── 以下三处改编自 DawnUI（github.com/csuyincs-creator/dawnui）──────────────
+// 许可：PolyForm Noncommercial 1.0.0（https://polyformproject.org/licenses/noncommercial/1.0.0），校园墙为非商业项目。
+// Required Notice: Copyright 2026 清晨方白晓 (Fang Baixiao in the morning)
+
+// 图片渐显（Blur-up Image）：配图还没到时露出占位底色，到了以后从模糊、略放大过渡到清晰。
+// 已在缓存里的图片插入时就标成已加载，局部刷新不会闪一下。
+function markPostImage(img, state) {
+  const frame = img.closest && img.closest('.post-media');
+  if (frame && frame.dataset.img !== state) frame.dataset.img = state;
+}
+function markReadyPostImages(root) {
+  if (!root.querySelectorAll) return;
+  root.querySelectorAll('.post-media:not([data-img]) img').forEach((img) => {
+    if (img.complete) markPostImage(img, img.naturalWidth ? 'loaded' : 'failed');
+  });
+}
+function bindImageReveal() {
+  const onImage = (state) => (e) => {
+    if (e.target instanceof HTMLImageElement) markPostImage(e.target, state);
+  };
+  document.addEventListener('load', onImage('loaded'), true);
+  document.addEventListener('error', onImage('failed'), true);
+  markReadyPostImages(phoneScreen);
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver((records) => {
+      records.forEach((r) => r.addedNodes.forEach((node) => {
+        if (node.nodeType === 1) markReadyPostImages(node);
+      }));
+    }).observe(phoneScreen, { childList: true, subtree: true });
+  }
+}
+
+// 复制完成（Copy Done）：图标和文字向上滚成对勾，1.6 秒后滚回。成功不再弹提示，失败仍说明原因。
+function flipCopyButton(btn) {
+  if (!btn || !btn.isConnected) return;
+  clearTimeout(btn._flipTimer);
+  const [idle, done] = btn.querySelectorAll('.cf > span');
+  const set = (on) => {
+    btn.classList.toggle('done', on);
+    if (idle && done) {
+      idle.setAttribute('aria-hidden', String(on));
+      done.setAttribute('aria-hidden', String(!on));
+    }
+  };
+  set(true);
+  if (motionAllowed()) {
+    playMotion(btn, [{ transform: 'scale(1)' }, { transform: 'scale(.93)' }, { transform: 'scale(1)' }], { duration: 260 });
+  }
+  btn._flipTimer = setTimeout(() => set(false), 1600);
+}
+
+// 关注按钮（Follow Button）：加号弯成对勾，按钮宽度随新文字弹性收放。
+const FRIEND_PLUS_PATH = 'M12 5L12 19M5 12L19 12';
+const FRIEND_CHECK_PATH = 'M5 12.5L9.5 17M9.5 17L19 7.5';
+function friendAddLabel() {
+  return `<svg class="fo-ic" viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="${FRIEND_PLUS_PATH}"/></svg><span class="fo-tx">加好友</span>`;
+}
+function morphFriendButton(btn, sent) {
+  if (!btn || !btn.isConnected) return;
+  const before = btn.offsetWidth;
+  const path = btn.querySelector('.fo-ic path');
+  if (path) path.setAttribute('d', sent ? FRIEND_CHECK_PATH : FRIEND_PLUS_PATH);
+  const label = btn.querySelector('.fo-tx');
+  if (label) label.textContent = sent ? '已申请' : '加好友';
+  btn.classList.toggle('is-sent', sent);
+  btn.disabled = sent;
+  if (!motionAllowed()) return;
+  const after = btn.offsetWidth;
+  if (before && after && Math.abs(before - after) > 1) {
+    playMotion(btn, [{ width: `${before}px` }, { width: `${after}px` }], { duration: 520, easing: springEasing('bouncy') });
+  }
+  playMotion(btn, [{ transform: 'scale(.93)' }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
+}
+
 // 启动时调用一次：长按菜单 + 渲染后自动检查数字变化
 function bindMotion() {
   bindPostPeek();
+  bindImageReveal();
   if (typeof MutationObserver === 'function') {
     new MutationObserver(scheduleValueScan).observe(phoneScreen, { childList: true, subtree: true });
   }

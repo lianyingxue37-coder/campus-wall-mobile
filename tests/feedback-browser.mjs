@@ -903,7 +903,7 @@ async function AI() {
     window.rejectCopy = false;
   });
   await click('[data-ai-copy]');
-  await has('#toastText', '已复制');
+  await page.waitForFunction(() => document.querySelector('[data-ai-copy]')?.classList.contains('done'));
   assert.equal(await page.evaluate(() => window.fakeClipboard), '建议先整理笔记');
   pass('复制失败不误报成功，剪贴板仅在模拟环境中写入');
   await send('再聊一条', 4);

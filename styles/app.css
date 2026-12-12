@@ -4577,8 +4577,8 @@ body.theme-dark .ai-msg-bubble code {
   color: var(--hig-text-3);
   font-size: 11px;
   font-weight: 600;
-  height: 24px;
-  padding: 0 9px;
+  height: 28px; /* 可点区域不小于 28×28 */
+  padding: 0 10px;
   border-radius: 999px;
   cursor: pointer;
   display: inline-flex;
@@ -4936,4 +4936,35 @@ body.reduce-fx .ai-typing-dot, body.reduce-fx .ai-stream-caret { animation: none
   .skel-shimmer, .skel-shimmer::after, [data-action][aria-busy]::after, .ai-typing-dot,
   .ai-stream-caret, .bubble-row { animation: none !important; }
   .lightbox, .lightbox img { transition: none !important; }
+}
+
+/* ─── 改编自 DawnUI（github.com/csuyincs-creator/dawnui，PolyForm Noncommercial 1.0.0）──────
+   Required Notice: Copyright 2026 清晨方白晓 (Fang Baixiao in the morning) */
+
+/* 图片渐显（Blur-up Image）：没加载完先露占位底色，下载中的部分模糊显示，加载完过渡到清晰 */
+.post-media { background: rgba(120, 128, 144, 0.14); }
+.post-media:not([data-img]) { min-height: 150px; }
+.post-media img { transition: filter 0.5s ease-out, transform 0.35s var(--lg-spring); }
+.post-media:not([data-img]) img { filter: blur(14px) brightness(0.92); transform: scale(1.06); }
+.post-media[data-img="failed"] { display: grid; place-items: center; min-height: 64px; cursor: default; }
+.post-media[data-img="failed"] img { display: none; }
+.post-media[data-img="failed"]::after { content: "图片没加载出来，稍后下拉刷新再试"; font-size: 13px; color: var(--hig-text-2); }
+
+/* 复制完成（Copy Done）：「复制」向上滚走，「已复制」从下面滚上来 */
+.copy-flip .cf { display: grid; overflow: hidden; height: 1.4em; line-height: 1.4em; }
+.copy-flip .cf > span { grid-area: 1 / 1; white-space: nowrap; transition: transform 0.4s var(--motion-spring-bouncy), opacity 0.25s; }
+.copy-flip .cf > span + span { transform: translateY(100%); opacity: 0; }
+.copy-flip.done { color: var(--hig-text-1); }
+.copy-flip.done .cf > span:first-child { transform: translateY(-100%); opacity: 0; }
+.copy-flip.done .cf > span + span { transform: none; opacity: 1; }
+
+/* 关注按钮（Follow Button）：加号弯成对勾，申请发出后换成灰色 */
+.fo-ic { flex: none; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.fo-ic path { transition: d 0.45s cubic-bezier(0.3, 1.4, 0.5, 1); }
+button[data-friend-action="add"] { gap: 4px; }
+button[data-friend-action="add"].is-sent { background: rgba(120, 120, 128, 0.14); color: var(--hig-text-2); }
+
+body.reduce-fx .post-media img, body.reduce-fx .copy-flip .cf > span, body.reduce-fx .fo-ic path { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .post-media img, .copy-flip .cf > span, .fo-ic path { transition: none; }
 }

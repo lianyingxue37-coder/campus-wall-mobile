@@ -126,7 +126,7 @@ function renderFriendCardRow(u, mode = 'friend', extra = {}) {
     } else if (rel === 'incoming') {
       actionsHtml = `<button type="button" class="friend-mini-btn primary lg-tactile" data-friend-action="accept" data-uid="${esc(u.id)}">同意</button>`;
     } else {
-      actionsHtml = `<button type="button" class="friend-mini-btn primary lg-tactile" data-friend-action="add" data-uid="${esc(u.id)}">+ 加好友</button>`;
+      actionsHtml = `<button type="button" class="friend-mini-btn primary lg-tactile" data-friend-action="add" data-uid="${esc(u.id)}">${friendAddLabel()}</button>`;
     }
   }
 

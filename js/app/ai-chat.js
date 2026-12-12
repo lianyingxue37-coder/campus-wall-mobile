@@ -218,7 +218,7 @@ function renderAiChatBody() {
       const actionsHtml =
         !isStreamingThis && (m.content || isLast)
           ? `<div class="ai-msg-actions">
-                 ${m.content ? `<button type="button" class="ai-msg-act-btn lg-tactile" data-ai-copy="${idx}">📋 复制</button>` : ''}
+                 ${m.content ? `<button type="button" class="ai-msg-act-btn copy-flip lg-tactile" data-ai-copy="${idx}" aria-live="polite"><span class="cf"><span>📋 复制</span><span aria-hidden="true">✓ 已复制</span></span></button>` : ''}
                  ${isLast ? `<button type="button" class="ai-msg-act-btn lg-tactile" data-ai-regen="${idx}">↻ 重新生成</button>` : ''}
                </div>`
           : '';
@@ -371,7 +371,7 @@ function handleAiChatClick(e) {
   if (aiCopyBtn) {
     const idx = Number(aiCopyBtn.dataset.aiCopy);
     const msg = ui.ai.messages && ui.ai.messages[idx];
-    if (msg && msg.content) copyAiReply(msg.content);
+    if (msg && msg.content) copyAiReply(msg.content, aiCopyBtn);
     return true;
   }
   const aiRegenBtn = e.target.closest('[data-ai-regen]');
@@ -414,11 +414,11 @@ function handleAiChatClick(e) {
   return false;
 }
 
-async function copyAiReply(text) {
+async function copyAiReply(text, button) {
   try {
     await navigator.clipboard.writeText(text);
     fx('like');
-    notifyToast('已复制蓝色大肥鱼的回复', 'green');
+    flipCopyButton(button);
   } catch {
     notifyToast('无法访问剪贴板，请长按回复选择复制', 'orange');
   }

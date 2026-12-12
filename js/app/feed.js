@@ -330,7 +330,7 @@ function renderSuggestedFriendsStrip() {
           ${candidates
           .map((u) => {
             const rel = getFriendshipWith(u.id).relation;
-            const btnLabel = rel === 'outgoing' ? '已申请' : rel === 'incoming' ? '同意' : '+ 加好友';
+            const btnLabel = rel === 'outgoing' ? '已申请' : rel === 'incoming' ? '同意' : friendAddLabel();
             const btnCls = rel === 'outgoing' ? 'muted' : 'primary';
             return `
                 <div class="suggest-card">
