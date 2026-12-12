@@ -63,7 +63,7 @@ function saveAiHistory() {
   try {
     const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
     if (cur) {
-      cur.messages = (ui.ai.messages || []).slice(-24);
+      cur.messages = (ui.ai.messages || []).filter((m) => m.content || m.outcome).slice(-24);
       const firstUser = cur.messages.find((m) => m.role === 'user');
       if (firstUser && (!cur.title || /^会话\s*\d+$/.test(cur.title))) {
         cur.title = firstUser.content.trim().slice(0, 8) + (firstUser.content.trim().length > 8 ? '…' : '');
@@ -79,7 +79,7 @@ function renderAiSessionBar() {
   const maxS = getAiMaxSessions();
   const sessions = (ui.ai.sessions || []).slice(0, maxS);
   if (!sessions.length) return;
-  if (!sessions.some((s) => s.id === ui.ai.activeSessionId)) {
+  if (!ui.ai.sending && !sessions.some((s) => s.id === ui.ai.activeSessionId)) {
     ui.ai.activeSessionId = sessions[0].id;
     syncActiveSessionMessages();
   }
@@ -104,7 +104,9 @@ function renderAiSessionBar() {
 
 async function refreshAiStatus() {
   if (IN_SHOWCASE || !Cloud || !Cloud.fetchAiStatus) return null;
+  const uid = getActiveUser()?.id;
   const st = await Cloud.fetchAiStatus();
+  if (uid !== getActiveUser()?.id) return null;
   if (st) ui.ai.status = st;
   if (ui.activeSheet === 'aiChatSheet') {
     renderAiStatusStrip();
@@ -141,16 +143,11 @@ function renderAiStatusStrip() {
   const rem = Math.max(0, Math.min(lim, Number(st && st.remaining_tokens != null ? st.remaining_tokens : lim)));
   const pct = Math.max(2, Math.round((rem / lim) * 100));
   const isLow = pct <= 18;
-  const leftText = st
-    ? isSub
-      ? st.is_official
-        ? `官方特权 · 今日剩 ${formatTok(rem)} / ${formatTok(lim)}`
-        : `已订阅 · 今日剩 ${formatTok(rem)} / ${formatTok(lim)}`
-      : `免费额度 · 本周剩 ${formatTok(rem)} / ${formatTok(lim)}`
-    : 'DeepSeek 大模型 · 每周免费 10万 tok';
+  const plan = isSub ? (st.is_official ? '官方特权 · 今日剩' : '已订阅 · 今日剩') : '免费额度 · 本周剩';
+  const quota = st ? `${formatTok(rem)} / ${formatTok(lim)}` : '每周免费 10万 tok';
   strip.innerHTML = `
       <div class="ai-quota-meta">
-        <span class="ai-quota-label tabular-nums">${esc(leftText)}</span>
+        <span class="ai-quota-label tabular-nums"><span>${st ? plan : 'DeepSeek 大模型'}</span> <span>${esc(quota)}</span></span>
         <div class="ai-quota-bar-track"><div class="ai-quota-bar-fill ${isLow ? 'low' : ''}" style="width:${pct}%"></div></div>
       </div>
       <div class="ai-mode-seg" role="group" aria-label="对话模式">
@@ -210,13 +207,18 @@ function renderAiChatBody() {
       }
       const isLast = idx === msgs.length - 1;
       const isStreamingThis = isLast && ui.ai.sending;
+      const interrupted = m.outcome === 'stopped' ? '已停止生成'
+        : m.outcome === 'unavailable' ? 'AI 额度服务暂不可用，请稍后重试'
+        : m.content ? '连接中断，已保留收到的内容' : '没有收到回复';
       const innerHtml = m.content
         ? `${formatAiTextHtml(m.content)}${isStreamingThis ? '<span class="ai-stream-caret"></span>' : ''}`
-        : `<span class="ai-typing-wave"><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><span>${ui.ai.deepThink ? '蓝色大肥鱼深度推理中…' : '蓝色大肥鱼思考中…'}</span></span>`;
+        : isStreamingThis
+          ? '<span class="ai-typing-wave" aria-hidden="true"><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i><i class="ai-typing-dot"></i></span>'
+          : interrupted;
       const actionsHtml =
-        m.content && !isStreamingThis
+        !isStreamingThis && (m.content || isLast)
           ? `<div class="ai-msg-actions">
-                 <button type="button" class="ai-msg-act-btn lg-tactile" data-ai-copy="${idx}">📋 复制</button>
+                 ${m.content ? `<button type="button" class="ai-msg-act-btn lg-tactile" data-ai-copy="${idx}">📋 复制</button>` : ''}
                  ${isLast ? `<button type="button" class="ai-msg-act-btn lg-tactile" data-ai-regen="${idx}">↻ 重新生成</button>` : ''}
                </div>`
           : '';
@@ -225,6 +227,7 @@ function renderAiChatBody() {
             <img class="ai-msg-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
             <div class="ai-msg-col">
               <div class="ai-msg-bubble" data-ai-bubble-idx="${idx}">${innerHtml}</div>
+              ${m.outcome && m.content ? `<span class="ai-end-note">${interrupted}</span>` : ''}
               ${actionsHtml}
             </div>
           </div>`;
@@ -234,6 +237,7 @@ function renderAiChatBody() {
 }
 
 async function openAiChatSheet() {
+  if (ui.activeSheet === 'aiChatSheet') return;
   loadAiHistory();
   renderAiStatusStrip();
   renderAiSessionBar();
@@ -243,78 +247,117 @@ async function openAiChatSheet() {
   await refreshAiStatus();
 }
 
-async function sendAiPrompt(rawText) {
+let activeAiRequest = null;
+
+function showAiProgress(label = '') {
+  const status = $('#aiResponseStatus');
+  status.hidden = !label;
+  status.textContent = label ? `${label} · 离开会话将停止生成` : '';
+  $('#aiStopBtn').hidden = !label;
+  $('#aiSendBtn').hidden = Boolean(label);
+  $('#aiSendBtn').disabled = Boolean(label);
+  $('#aiClearChatBtn').disabled = Boolean(label);
+}
+
+function ownsAiRequest(request) {
+  return request === activeAiRequest && request.uid === getActiveUser()?.id &&
+    request.session === ui.ai.activeSessionId;
+}
+
+function finishAiRequest(request, outcome = '', error = null) {
+  if (request !== activeAiRequest) return;
+  const current = ownsAiRequest(request);
+  activeAiRequest = null;
+  ui.ai.sending = false;
+  showAiProgress();
+  if (!current) return;
+  if (outcome) request.reply.outcome = outcome;
+  saveAiHistory();
+  renderAiChatBody();
+  renderAiSessionBar();
+  if (error) {
+    fx('warn');
+    notifyToast(error.message || '连接中断，可重新生成', 'orange');
+    if (error.code === 'QUOTA_EXCEEDED' && ui.activeSheet === 'aiChatSheet') openAiSubSheet();
+  }
+  // 状态刷新失败不能把已收到的完整回复改成“生成失败”。
+  refreshAiStatus().catch(() => {});
+}
+
+function stopAiPrompt() {
+  const current = activeAiRequest;
+  if (!current) return;
+  current.controller.abort();
+  finishAiRequest(current, 'stopped');
+}
+
+function sendAiPrompt(rawText) {
   const text = String(rawText || '').trim();
-  if (!text || ui.ai.sending) return;
-  if (!requireAuth('和蓝色大肥鱼聊天')) return;
-
+  if (!text || ui.ai.sending || !requireAuth('和蓝色大肥鱼聊天')) return false;
+  const reply = { role: 'assistant', content: '' };
+  const request = {
+    controller: new AbortController(), uid: getActiveUser()?.id,
+    session: ui.ai.activeSessionId, deepThink: ui.ai.deepThink, reply,
+  };
+  activeAiRequest = request;
   ui.ai.sending = true;
-  const sendBtn = $('#aiSendBtn');
-  if (sendBtn) sendBtn.disabled = true;
-
-  ui.ai.messages.push({ role: 'user', content: text });
-  ui.ai.messages.push({ role: 'assistant', content: '' });
-  const replyIdx = ui.ai.messages.length - 1;
+  ui.ai.messages.push({ role: 'user', content: text }, reply);
   saveAiHistory();
   renderAiSessionBar();
   renderAiChatBody();
-  fx('send');
-  flyPaperPlane(sendBtn);
+  showAiProgress('正在连接');
+  streamAiReply(request);
+  return true;
+}
 
-  const payloadMessages = ui.ai.messages.slice(0, replyIdx).slice(-14);
+async function streamAiReply(request) {
+  const { reply, controller, deepThink } = request;
+  // 中途停止等状态只用于本地展示，不进入下一轮提示词。
+  const messages = ui.ai.messages.filter((m) => m.content).slice(-14)
+    .map(({ role, content }) => ({ role, content }));
+  const replyIdx = ui.ai.messages.length - 1;
+  const updateReply = (fullText) => {
+    if (!ownsAiRequest(request) || !fullText) return;
+    if (!reply.content) {
+      showAiProgress('正在生成');
+      fx('send');
+      flyPaperPlane($('#aiStopBtn'));
+    }
+    reply.content = fullText;
+    const bubble = document.querySelector(`[data-ai-bubble-idx="${replyIdx}"]`);
+    if (!bubble) return;
+    const body = $('#aiChatBody');
+    const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 64;
+    bubble.innerHTML = `${formatAiTextHtml(fullText)}<span class="ai-stream-caret"></span>`;
+    if (follow) body.scrollTop = body.scrollHeight;
+  };
   try {
     const finalReply = await Cloud.streamAiChat({
-      messages: payloadMessages,
-      deepThink: ui.ai.deepThink,
+      messages, deepThink, signal: controller.signal,
       onMeta: (meta) => {
-        if (meta && meta.quota) {
-          ui.ai.status = {
-            ...(ui.ai.status || {}),
-            used_tokens: meta.quota.used_tokens,
-            limit_tokens: meta.quota.limit_tokens,
-            remaining_tokens: meta.quota.remaining_tokens,
-            period: meta.quota.period,
-            is_sub: meta.quota.is_sub,
-          };
+        if (!ownsAiRequest(request)) return;
+        if (!reply.content) showAiProgress(deepThink ? '深度思考中' : '思考中');
+        if (meta?.quota) {
+          const { used_tokens, limit_tokens, remaining_tokens, period, is_sub } = meta.quota;
+          ui.ai.status = { ...ui.ai.status, used_tokens, limit_tokens, remaining_tokens, period, is_sub };
           renderAiStatusStrip();
-        } else if (meta && meta.remainingTokens !== null && ui.ai.status) {
+        } else if (meta?.remainingTokens != null && ui.ai.status) {
           ui.ai.status.remaining_tokens = Number(meta.remainingTokens);
           ui.ai.status.limit_tokens = Number(meta.limitTokens || ui.ai.status.limit_tokens);
           renderAiStatusStrip();
         }
       },
-      onDelta: (_piece, fullText) => {
-        ui.ai.messages[replyIdx].content = fullText;
-        const bubble = document.querySelector(`[data-ai-bubble-idx="${replyIdx}"]`);
-        if (bubble) {
-          bubble.innerHTML = `${formatAiTextHtml(fullText)}<span class="ai-stream-caret"></span>`;
-          const body = $('#aiChatBody');
-          if (body) body.scrollTop = body.scrollHeight;
-        }
-      },
+      onDelta: (_piece, fullText) => updateReply(fullText),
     });
-    if (!finalReply) {
-      ui.ai.messages[replyIdx].content = '刚才脑子打了个盹，你再发一次试试看呀～';
-    }
-    ui.ai.sending = false;
-    renderAiChatBody();
-    saveAiHistory();
-    refreshAiStatus();
-  } catch (err) {
-    ui.ai.sending = false;
-    ui.ai.messages.pop(); // 移除空气泡
-    saveAiHistory();
-    renderAiChatBody();
-    fx('warn');
-    if (err && err.code === 'QUOTA_EXCEEDED') {
-      notifyToast(err.message, 'orange');
-      setTimeout(() => openAiSubSheet(), 420);
-    } else {
-      notifyToast((err && err.message) || '发送失败，请稍后重试', 'orange');
-    }
+    if (!ownsAiRequest(request)) return;
+    if (!finalReply) throw new Error('没有收到回复，请稍后重试');
+    if (reply.content !== finalReply) updateReply(finalReply);
+    finishAiRequest(request);
+  } catch (error) {
+    if (controller.signal.aborted) finishAiRequest(request, 'stopped');
+    else finishAiRequest(request, error?.code === 'LEDGER_UNAVAILABLE' ? 'unavailable' : 'failed', error);
   } finally {
-    ui.ai.sending = false;
-    if (sendBtn) sendBtn.disabled = false;
+    if (request === activeAiRequest) finishAiRequest(request, 'stopped');
   }
 }
 
@@ -328,11 +371,7 @@ function handleAiChatClick(e) {
   if (aiCopyBtn) {
     const idx = Number(aiCopyBtn.dataset.aiCopy);
     const msg = ui.ai.messages && ui.ai.messages[idx];
-    if (msg && msg.content) {
-      try { navigator.clipboard.writeText(msg.content); } catch {}
-      fx('like');
-      notifyToast('已复制蓝色大肥鱼的回复', 'green');
-    }
+    if (msg && msg.content) copyAiReply(msg.content);
     return true;
   }
   const aiRegenBtn = e.target.closest('[data-ai-regen]');
@@ -355,6 +394,10 @@ function handleAiChatClick(e) {
   }
   const aiModeBtn = e.target.closest('[data-ai-mode]');
   if (aiModeBtn) {
+    if (ui.ai.sending) {
+      notifyToast('请先停止当前回复再切换模式', 'blue');
+      return true;
+    }
     const wantDeep = aiModeBtn.dataset.aiMode === 'deep';
     if (wantDeep && !(ui.ai.status && ui.ai.status.is_sub)) {
       fx('warn');
@@ -371,8 +414,22 @@ function handleAiChatClick(e) {
   return false;
 }
 
+async function copyAiReply(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    fx('like');
+    notifyToast('已复制蓝色大肥鱼的回复', 'green');
+  } catch {
+    notifyToast('无法访问剪贴板，请长按回复选择复制', 'orange');
+  }
+}
+
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：新建 / 删除 / 切换会话。返回 true 表示已处理。
 function handleAiSessionClick(e) {
+  if (ui.ai.sending && e.target.closest('#aiNewSessionBtn, [data-ai-del-session], [data-ai-switch-session]')) {
+    notifyToast('请先停止当前回复再切换会话', 'blue');
+    return true;
+  }
   if (e.target.closest('#aiNewSessionBtn')) {
     const maxS = getAiMaxSessions();
     if (maxS <= 1) {

@@ -33,6 +33,30 @@ function promptSignUpOnLaunch() {
 
 // 退出登录或登录失效后，清掉上一个账号的私信、好友和拉黑列表，回到游客状态。
 function resetToGuest({ closeSheets = true } = {}) {
+  stopAiPrompt();
+  postActionsInFlight.clear();
+  pendingPostUpload = null;
+  ui.compose.ownerId = '';
+  ui.compose.uploadedPhoto = null;
+  ui.compose.draftText = '';
+  ui.compose.draftTags = '';
+  $('#composeSheetBody').replaceChildren();
+  if (!closeSheets && ui.activeSheet === 'composeSheet') closeAllSheets();
+  ui.ai.sessions = [];
+  ui.ai.messages = [];
+  ui.ai.activeSessionId = '';
+  ui.ai.status = null;
+  ui.ai.deepThink = false;
+  $('#aiChatInput').value = '';
+  $('#chatInput').value = '';
+  $('#chatSheetBody').replaceChildren();
+  $('#chatSheetTitle').textContent = '私信';
+  $('#chatNewMessages').hidden = true;
+  $('#chatNewMessages').textContent = '';
+  ui.activeChatId = null;
+  $('#aiSessionBar').replaceChildren();
+  $('#aiChatBody').replaceChildren();
+  $('#aiStatusStrip').replaceChildren();
   social.friendships = [];
   social.messages = [];
   if (!IN_SHOWCASE) {

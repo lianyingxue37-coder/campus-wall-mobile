@@ -240,7 +240,29 @@
     return refreshInFlight;
   }
 
-  async function fetchAcrossRoutes(endpoint, init, retrySafe = !init.method || ['GET', 'HEAD'].includes(init.method)) {
+  // 仅有进度回调的图片写入走 XHR。沿用原有线路、鉴权和超时，POST 不自动重放。
+  function sendImageWithProgress(url, init, timeout, progress) {
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open(init.method, url);
+      xhr.timeout = timeout;
+      for (const [key, value] of Object.entries(init.headers)) xhr.setRequestHeader(key, value);
+      if (xhr.upload) xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) progress(event.loaded, event.total);
+      };
+      xhr.onload = () => resolve({
+        ok: xhr.status >= 200 && xhr.status < 300,
+        status: xhr.status,
+        headers: new Headers({ 'content-type': xhr.getResponseHeader('content-type') || '' }),
+      });
+      xhr.onerror = () => reject(new Error('图片上传中断，请检查网络'));
+      xhr.ontimeout = () => reject(new Error('图片上传超时'));
+      xhr.onabort = () => reject(new Error('已停止上传图片'));
+      xhr.send(init.body);
+    });
+  }
+
+  async function fetchAcrossRoutes(endpoint, init, retrySafe = !init.method || ['GET', 'HEAD'].includes(init.method), uploadProgress) {
     const cfg = getConfig();
     const routes = cfg.routes.length ? cfg.routes : [cfg.directUrl];
     let lastErr = null;
@@ -250,7 +272,9 @@
       const base = routes[idx];
       const timeoutMs = step < attempts - 1 ? 4200 : 12000;
       try {
-        const res = await fetchWithTimeout(`${base}${endpoint}`, init, timeoutMs);
+        const res = uploadProgress && typeof XMLHttpRequest !== 'undefined'
+          ? await sendImageWithProgress(`${base}${endpoint}`, init, timeoutMs, uploadProgress)
+          : await fetchWithTimeout(`${base}${endpoint}`, init, timeoutMs);
         const ct = (res.headers.get('content-type') || '').toLowerCase();
         const isProxyGeoBlock = base !== cfg.directUrl && (res.status === 401 || res.status === 403) && ct.includes('text/html');
         // 502/503/504 边缘故障或边缘节点地区限制 HTML 401 时，自动切下一通道，绝不卡死用户
@@ -631,18 +655,18 @@
     }));
   }
 
-  async function uploadPrivatePostImage(blob, postId, fileId) {
+  async function uploadPrivatePostImage(blob, postId, fileId, onProgress) {
     const path = `${postId}/${fileId}.jpg`;
     const response = await fetchAcrossRoutes(`/storage/v1/object/campus-private-media/${path}`, {
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
       body: blob,
-    });
+    }, false, onProgress);
     if (!response.ok && response.status !== 409) throw new Error('私有图片上传失败');
     return `private:${path}`;
   }
 
-  async function uploadImage(blob, prefix = 'post') {
+  async function uploadImage(blob, prefix = 'post', onProgress) {
     const cfg = getConfig();
     if (!cfg.enabled || !blob) return null;
     const filename = `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.jpg`;
@@ -650,7 +674,7 @@
       method: 'POST',
       headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
       body: blob,
-    });
+    }, false, onProgress);
     if (!res.ok) throw new Error('云端图片上传失败');
     return `${cfg.directUrl}/storage/v1/object/public/campus-media/${filename}`;
   }
@@ -966,7 +990,7 @@
     const reader = res.body && res.body.getReader ? res.body.getReader() : null;
     if (!reader) {
       const txt = await res.text();
-      if (onDelta && txt) onDelta(txt);
+      if (onDelta && txt) onDelta(txt, txt);
       return txt;
     }
 

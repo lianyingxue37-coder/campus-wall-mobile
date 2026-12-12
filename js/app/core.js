@@ -57,7 +57,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.12.6';
+const APP_VERSION = '2.12.7';
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
@@ -151,7 +151,7 @@ function hapticTap(ms = 10) {
 }
 
 function spawnTapGlow(el, clientX, clientY) {
-  if (!el || appState.preferences.motionTier === 'lite') return;
+  if (!el || !motionAllowed()) return;
   const rect = el.getBoundingClientRect();
   if (!rect.width || !rect.height) return;
   const glow = document.createElement('span');
@@ -166,7 +166,7 @@ function spawnTapGlow(el, clientX, clientY) {
 }
 
 function spawnHeartSparks(anchorEl, color = '#FF2D55') {
-  if (!anchorEl || !anchorEl.getBoundingClientRect) return;
+  if (!anchorEl || !anchorEl.getBoundingClientRect || !motionAllowed()) return;
   const rect = anchorEl.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
@@ -212,6 +212,7 @@ const ui = {
   settingsGuidelineOpen: false,
   pendingDeepLinkPostId: null,
   cloudSyncingFirst: false,
+  cloudSyncFailed: false,
   lastCloudSyncAt: 0,
   latestRelease: null,
   swWaitingWorker: null,
@@ -244,6 +245,7 @@ const ui = {
     afdianSyncedAt: 0,
   },
   compose: {
+    ownerId: '',
     type: 'confess',
     isAnonymous: false,
     pinned: false,

@@ -613,6 +613,9 @@ body.in-showcase .scroll-viewport {
 }
 
 .post-media {
+  display: block;
+  width: 100%;
+  padding: 0;
   margin-top: 11px;
   border-radius: 16px;
   overflow: hidden;
@@ -1183,6 +1186,10 @@ body.in-showcase .scroll-viewport {
   cursor: pointer;
   flex-shrink: 0;
   transition: background-color 0.28s var(--lg-spring);
+}
+.ios-switch:disabled {
+  opacity: .5;
+  cursor: not-allowed;
 }
 .ios-switch::after {
   content: "";
@@ -1798,7 +1805,17 @@ body.in-showcase .scroll-viewport {
 }
 
 .lightbox {
-  position: absolute;
+  position: fixed;
+  margin: auto;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  touch-action: pinch-zoom;
+  overscroll-behavior: contain;
+  overflow: hidden;
+  color: #fff;
   inset: 0;
   background: rgba(0, 0, 0, 0.88);
   z-index: 90;
@@ -1820,6 +1837,9 @@ body.in-showcase .scroll-viewport {
 }
 .lightbox img {
   max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  user-select: none;
   border-radius: 18px;
   box-shadow: 0 20px 60px rgba(0, 0, 0, 0.6);
   transform: scale(0.92);
@@ -2969,19 +2989,27 @@ body.kb-open .bottom-dock-wrap {
   100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(0.2); }
 }
 
-/* 5. 图片灯箱弹簧放大展开 */
+/* 5. 图片灯箱。展开与短距离拖动复位由 motion.js 按实际位置处理。 */
 .lightbox {
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
-.lightbox img {
-  transform: scale(0.9);
-  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.24s ease;
-  opacity: 0;
-}
-.lightbox.open img {
-  transform: scale(1);
-  opacity: 1;
+.lightbox:not([open]), .lightbox img[hidden] { display: none; }
+.lightbox::backdrop { background: transparent; }
+.lightbox.open img { transform: none; transition: none; }
+.lightbox button {
+  position: absolute;
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: 16px;
+  z-index: 1;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.3);
+  background: rgba(36,36,40,.72);
+  font-size: 26px;
+  color: #fff;
+  cursor: pointer;
 }
 
 /* 6. 私信气泡轻盈滑入 */
@@ -4802,4 +4830,107 @@ body.theme-dark .post-peek-backdrop {
     backdrop-filter: none;
     background: var(--hig-card);
   }
+}
+
+/* 阻塞、等待与失败反馈。精简模式也要保留文字和可用的操作。 */
+[data-action][aria-busy="true"] { cursor: progress; position: relative; }
+[data-action][aria-busy="true"]::after {
+  content: "";
+  position: absolute;
+  top: 1px;
+  right: -3px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hig-blue);
+  box-shadow: 0 0 0 2px var(--hig-card);
+  animation: pendingMark .16s .28s backwards;
+}
+@keyframes pendingMark { from { opacity: 0; } to { opacity: 1; } }
+.feed-retry strong { color: var(--hig-text-1); font-size: 15px; }
+.feed-retry p { margin: 5px 0 14px; }
+.feed-retry button, #chatNewMessages, #aiStopBtn {
+  color: var(--hig-blue);
+  background: var(--hig-blue-soft);
+  font-weight: 650;
+  border: 0;
+  border-radius: 22px;
+  padding: 8px 16px;
+  font-size: 14px;
+  min-height: 38px;
+  cursor: pointer;
+}
+#chatNewMessages { align-self: center; margin: 0 auto 6px; flex-shrink: 0; }
+.bubble-row.existing { animation: none; }
+[data-retry-message] {
+  padding: 4px 8px;
+  min-height: 32px;
+  background: var(--hig-card);
+  border: 1px solid var(--hig-divider);
+  border-radius: 12px;
+  color: var(--hig-red);
+  cursor: pointer;
+}
+#aiSendBtn[hidden], #aiStopBtn[hidden], #aiResponseStatus[hidden], #chatNewMessages[hidden],
+#composeProgress[hidden], #composeProgressBar[hidden] { display: none; }
+#aiStopBtn { flex: none; order: 1; min-height: 36px; padding: 6px 14px; }
+#aiStopBtn::before {
+  content: "";
+  display: inline-block;
+  background: currentColor;
+  width: 9px;
+  height: 9px;
+  margin-right: 6px;
+  border-radius: 2px;
+}
+#aiResponseStatus, .ai-end-note { font-size: 12px; color: var(--hig-text-2); }
+#aiResponseStatus { padding: 5px 15px; text-align: center; }
+.ai-end-note { display: block; margin-top: 5px; }
+#aiChatSheet .ai-head-icon-btn, #aiChatSheet .ai-head-sub-btn,
+#aiChatSheet .sheet-text-btn { white-space: nowrap; flex-shrink: 0; }
+@media (max-width: 380px) {
+  #aiChatSheet .ai-llm-tag { display: none; }
+  #aiChatSheet .sheet-title-bar { gap: 5px; }
+  #aiChatSheet .ai-head-icon-btn, #aiChatSheet .sheet-text-btn { padding-inline: 3px; }
+  #aiChatSheet .ai-head-sub-btn { padding-inline: 9px; }
+  #aiChatSheet .ai-quota-label { white-space: normal; line-height: 1.35; }
+  #aiChatSheet .ai-quota-label span { display: inline-block; }
+  #aiChatSheet .ai-mode-pill { padding-inline: 8px; }
+}
+.compose-meter {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--hig-text-2);
+  --tone: var(--hig-blue);
+}
+.compose-ring {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  background: conic-gradient(var(--tone) var(--filled), var(--hig-divider) 0);
+  -webkit-mask: radial-gradient(circle, transparent 43%, #000 47%);
+  mask: radial-gradient(circle, transparent 43%, #000 47%);
+}
+.compose-meter.near { --tone: var(--hig-orange); font-weight: 650; }
+.compose-meter.over { --tone: var(--hig-red); color: var(--hig-red); font-weight: 650; }
+#composeProgress {
+  padding: 9px 16px;
+  font-size: 13px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-text-1);
+}
+#composeProgress.failed { background: var(--hig-orange-soft); }
+#composeProgressBar { display: block; margin-top: 5px; accent-color: var(--hig-blue); width: 100%; height: 6px; }
+#composeSheetBody[aria-busy="true"] { pointer-events: none; }
+#submitPostBtn:disabled { color: var(--hig-text-2); cursor: progress; }
+body.reduce-fx .skel-shimmer, body.reduce-fx .skel-shimmer::after,
+body.reduce-fx .ai-typing-dot, body.reduce-fx .ai-stream-caret { animation: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .skel-shimmer, .skel-shimmer::after, [data-action][aria-busy]::after, .ai-typing-dot,
+  .ai-stream-caret, .bubble-row { animation: none !important; }
+  .lightbox, .lightbox img { transition: none !important; }
 }

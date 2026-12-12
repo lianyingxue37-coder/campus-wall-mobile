@@ -55,9 +55,7 @@ function renderStructuredModule(post) {
     return `
         <div class="structured-box secret-box">
           <span class="secret-mood">🌙 心情 · ${esc(m.mood || '匿名倾诉')}</span>
-          <button type="button" class="cta-chip ${m.hugged ? 'purple' : 'muted'} lg-tactile" data-action="hug" data-id="${post.id}">
-            ${m.hugged ? '已抱抱' : '隔空抱抱'} <span class="tabular-nums">${m.hugs || 0}</span>
-          </button>
+          ${renderReactionButton(post, 'hug')}
         </div>
       `;
   }
@@ -208,12 +206,30 @@ function parseSchoolCollege(raw) {
   return { school: '其他学校', grade: s === '本校同学' ? '' : s };
 }
 
+// 仅对视图预估结果。同步、缓存和其他操作仍使用最后一次服务端确认的数据。
+function renderReactionButton(post, action) {
+  const job = postActionsInFlight.get(post.id);
+  const pending = job?.action === action && job.uid === getActiveUser()?.id;
+  const like = action === 'like';
+  const current = Boolean(like ? post.liked : post.meta.hugged);
+  const active = pending ? job.enabled : current;
+  const total = Number((like ? post.likes : post.meta.hugs) || 0);
+  const count = Math.max(0, total + Number(active) - Number(current));
+  const attrs = `data-action="${action}" data-id="${esc(post.id)}" aria-pressed="${active}"${pending ? ' aria-busy="true" aria-disabled="true"' : ''}`;
+  const value = `<span class="tabular-nums" data-roll="${action}:${esc(post.id)}">${count}</span>`;
+  if (!like) return `<button type="button" class="cta-chip ${active ? 'purple' : 'muted'} lg-tactile" ${attrs}>
+    ${active ? '已抱抱' : '隔空抱抱'} ${value}</button>`;
+  return `<button type="button" class="action-btn lg-tactile ${active ? 'liked' : ''}" ${attrs} aria-label="点赞">
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="${active ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
+    ${value}</button>`;
+}
+
 function renderPostCard(post, options = {}) {
   const mediaHtml =
     post.media && post.media.length
-      ? `<div class="post-media" data-zoom-img="${esc(post.media[0])}">
+      ? `<button type="button" class="post-media" aria-label="查看大图" data-zoom-img="${esc(post.media[0])}">
              <img src="${esc(post.media[0])}" alt="校园墙配图" loading="lazy" />
-           </div>`
+           </button>`
       : '';
 
   const tagsHtml =
@@ -277,10 +293,7 @@ function renderPostCard(post, options = {}) {
                 <span>转发</span>
               </button>
 
-              <button type="button" class="action-btn lg-tactile ${post.liked ? 'liked' : ''}" data-action="like" data-id="${post.id}" aria-label="点赞">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="${post.liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-                <span class="tabular-nums" data-roll="like:${esc(post.id)}">${post.likes}</span>
-              </button>
+              ${renderReactionButton(post, 'like')}
 
               ${
               canUnreport
@@ -340,6 +353,7 @@ function renderFeed() {
   const reportedSet = new Set(appState.reportedIds || []);
   let list = appState.posts.filter((p) => !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
   const feedEl = $('#feedList');
+  feedEl.setAttribute('aria-busy', 'false');
   const me = getActiveUser();
 
   if (ui.feedScope === 'friends') {
@@ -398,6 +412,7 @@ function renderFeed() {
   $('#feedCount').textContent = `${scopePrefix}${schoolPrefix}共 ${list.length} 条动态`;
 
   const suggestHtml = ui.feedScope === 'friends' ? renderSuggestedFriendsStrip() : '';
+  feedEl.setAttribute('aria-busy', String(!list.length && ui.cloudSyncingFirst && !IN_SHOWCASE));
   if (!list.length) {
     if (ui.cloudSyncingFirst && !IN_SHOWCASE) {
       $('#feedCount').textContent = '正在同步最新校园动态…';
@@ -415,6 +430,15 @@ function renderFeed() {
           </div>`
         )
         .join('');
+      return;
+    }
+    if (ui.cloudSyncFailed && !appState.posts.length && !IN_SHOWCASE) {
+      $('#feedCount').textContent = '动态暂未加载';
+      feedEl.innerHTML = `<div class="empty-box feed-retry" role="status">
+          <strong>暂时没能加载校园动态</strong>
+          <p>请检查网络，稍后再试。</p>
+          <button type="button" class="cta-chip lg-tactile" data-retry-feed>重新加载</button>
+        </div>`;
       return;
     }
     feedEl.innerHTML = `

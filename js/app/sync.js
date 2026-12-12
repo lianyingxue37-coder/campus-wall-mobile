@@ -44,10 +44,14 @@ async function syncAnnouncement() {
   renderAnnouncementBar(ann);
 }
 
+let socialRequest = 0;
 async function syncSocialData() {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
+  const request = ++socialRequest;
+  const uid = Cloud.getSession()?.user?.id;
   try {
     const profiles = await Cloud.fetchProfiles(80).catch(() => []);
+    if (request !== socialRequest || uid !== Cloud.getSession()?.user?.id) return;
     if (Array.isArray(profiles) && profiles.length) {
       social.profiles = profiles;
       social.profileMap = {};
@@ -73,7 +77,7 @@ async function syncSocialData() {
       Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => null) : Promise.resolve(null),
       Cloud.fetchBlocks().catch(() => null),
     ]);
-    if (getActiveUser()?.id !== me.id) return;
+    if (request !== socialRequest || getActiveUser()?.id !== me.id) return;
     if (Array.isArray(myPayOrders)) ui.ai.orders = myPayOrders;
     if (Array.isArray(friendships)) social.friendships = friendships;
     if (Array.isArray(blocks)) {
@@ -104,7 +108,7 @@ async function syncSocialData() {
         peerCollege: u.college || '子华×三彩同学',
         avatarBg: u.avatar_bg || '#007AFF',
         avatarText: (u.nickname || '同').slice(0, 1),
-        unread: ui.activeSheet === 'chatSheet' && ui.activeChatId === `u_${peerId}` ? 0 : unread,
+        unread,
         contextBadge: lastCtx,
         lastTs: new Date(msgs[msgs.length - 1].created_at).getTime() || 0,
         messages: msgs.map((m) => ({
@@ -126,7 +130,7 @@ async function syncSocialData() {
         const current = mergedChats.find((chat) => chat.id === old.id);
         if (!current) return;
         const ids = new Set(current.messages.map((message) => message.id));
-        current.messages.push(...old.messages.filter((message) => message.delivery && !ids.has(message.id)));
+        current.messages.push(...old.messages.filter((message) => (message.delivery || message.awaitingSync) && !ids.has(message.id)));
       }
     });
     appState.chats = mergedChats;
@@ -251,12 +255,17 @@ async function applyAppUpdate() {
 let feedRequest = 0;
 async function syncFromCloud(silent = false) {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
+  const request = ++feedRequest;
+  const uid = Cloud.getSession()?.user?.id;
+  if (!appState.posts.length && ui.cloudSyncFailed && !ui.cloudSyncingFirst) {
+    ui.cloudSyncingFirst = true;
+    if (ui.activeTab === 'feed') renderFeed();
+  }
   try {
-    const request = ++feedRequest;
-    const uid = Cloud.getSession()?.user?.id;
     const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData()]);
     if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
     ui.cloudSyncingFirst = false;
+    ui.cloudSyncFailed = false;
     ui.lastCloudSyncAt = Date.now();
     const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
     const nextPosts = cloudPosts.map((cp) => {
@@ -274,7 +283,9 @@ async function syncFromCloud(silent = false) {
     if (!silent) notifyToast('校园动态已同步', 'green');
     return true;
   } catch (err) {
+    if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
     ui.cloudSyncingFirst = false;
+    ui.cloudSyncFailed = true;
     if (appState.posts.length === 0) refreshCurrentTab();
     if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
     return false;

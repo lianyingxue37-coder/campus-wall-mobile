@@ -40,13 +40,14 @@
       .filter((w) => w.length >= 1 && w.length <= 32);
   }
 
+  const CONTENT_LIMIT = 800;
   function checkContent(text) {
     const clean = String(text || '').trim();
     if (!clean) {
       return { ok: false, reason: '内容不能为空' };
     }
-    if (clean.length > 800) {
-      return { ok: false, reason: '单条内容请控制在 800 字以内' };
+    if (clean.length > CONTENT_LIMIT) {
+      return { ok: false, reason: `单条内容请控制在 ${CONTENT_LIMIT} 字以内` };
     }
     for (const rule of BLOCK_RULES) {
       if (rule.pattern.test(clean)) {
@@ -178,6 +179,7 @@
   }
 
   global.CampusModeration = {
+    CONTENT_LIMIT,
     REPORT_REASONS,
     setCustomWords,
     checkContent,

@@ -175,10 +175,26 @@ function tryOpenPendingDeepLink() {
 }
 
 // ─── 帖子业务动作处理 ──────────────────────────────────────
-const postActionsInFlight = new Set();
+const postActionsInFlight = new Map();
+function repaintReaction(postId, action) {
+  const post = appState.posts.find((item) => item.id === postId);
+  if (!post) return;
+  const template = document.createElement('template');
+  template.innerHTML = renderReactionButton(post, action);
+  document.querySelectorAll(`[data-action="${action}"][data-id="${CSS.escape(postId)}"]`).forEach((btn) => {
+    const next = template.content.firstElementChild.cloneNode(true);
+    const focused = btn === document.activeElement;
+    btn.replaceWith(next);
+    if (focused) next.focus({ preventScroll: true });
+  });
+  scheduleValueScan();
+}
 function animatePostLike(postId, fallbackButton) {
+  if (!motionAllowed()) return;
   const id = CSS.escape ? CSS.escape(postId) : postId;
-  const button = document.querySelector(`[data-action="like"][data-id="${id}"]`) || fallbackButton;
+  const selector = `[data-action="like"][data-id="${id}"]`;
+  const button = (ui.activeSheet && document.getElementById(ui.activeSheet)?.querySelector(selector))
+    || document.querySelector(selector) || fallbackButton;
   if (!button?.isConnected) return;
   spawnHeartSparks(button, '#FF2D55');
   button.classList.add('like-pop');
@@ -200,12 +216,15 @@ async function handleAction(action, postId, targetEl) {
       'toggle-sold': !post.meta.sold,
       'toggle-resolved': !post.meta.resolved,
     }[action];
-    postActionsInFlight.add(postId);
     const uid = getActiveUser()?.id;
+    const job = { uid, action, enabled };
+    const reaction = action === 'like' || action === 'hug';
+    postActionsInFlight.set(postId, job);
     const choice = targetEl?.dataset.opt || '';
     try {
+      if (reaction) repaintReaction(postId, action);
       const state = await Cloud.setPostAction(postId, action, enabled, choice);
-      if (uid !== getActiveUser()?.id) return;
+      if (uid !== getActiveUser()?.id || postActionsInFlight.get(postId) !== job) return;
       let chatCreated = false;
       if (action === 'carpool' && enabled && post.authorId && !post.isAnonymous) {
         openOrCreateChat(post.author, post.college, post.avatarBg, post.avatarText,
@@ -222,12 +241,21 @@ async function handleAction(action, postId, targetEl) {
             current.liked = state.liked;
           }
           save();
-          refreshCurrentTab();
+          if (!reaction) refreshCurrentTab();
         }
       } else {
-        await syncFromCloud(true);
+        if (!await syncFromCloud(true)) throw new Error('暂时无法核对结果，请刷新后再试');
       }
-      if (uid !== getActiveUser()?.id) return;
+      if (uid !== getActiveUser()?.id || postActionsInFlight.get(postId) !== job) return;
+      if (reaction) {
+        postActionsInFlight.delete(postId);
+        repaintReaction(postId, action);
+        const actual = appState.posts.find((item) => item.id === postId);
+        if (!actual || Boolean(action === 'like' ? actual.liked : actual.meta.hugged) !== enabled) {
+          notifyToast('互动状态已更新，请查看最新结果', 'blue');
+          return;
+        }
+      }
       fx(enabled && (action === 'like' || action === 'hug') ? 'like' : 'tap');
       switch (action) {
         case 'like':
@@ -258,9 +286,12 @@ async function handleAction(action, postId, targetEl) {
           break;
       }
     } catch (error) {
-      notifyToast(error.message, 'orange');
+      if (uid === getActiveUser()?.id) notifyToast(error.message, 'orange');
     } finally {
-      postActionsInFlight.delete(postId);
+      if (postActionsInFlight.get(postId) === job) {
+        postActionsInFlight.delete(postId);
+        if (reaction && uid === getActiveUser()?.id) repaintReaction(postId, action);
+      }
     }
     return;
   }
@@ -400,19 +431,7 @@ async function handleAction(action, postId, targetEl) {
   }
 
   if (action === 'delete') {
-    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
-      try {
-        await Cloud.deletePost(postId);
-      } catch (error) {
-        notifyToast(`删除失败：${error.message}`, 'orange');
-        return;
-      }
-    }
-    appState.posts = appState.posts.filter((p) => p.id !== postId);
-    save();
-    if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) closeAllSheets();
-    refreshCurrentTab();
-    notifyToast('已删除该条发布', 'orange');
+    await confirmRemoval(post);
     return;
   }
 
@@ -490,20 +509,53 @@ async function updateCommentReaction(likeCmt) {
 async function removeComment(delCmt) {
   const p = appState.posts.find((x) => x.id === ui.detailPostId);
   const cid = delCmt.dataset.deleteComment;
-  if (p) {
-    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
-      try {
-        await Cloud.deleteComment(cid);
-      } catch (error) {
-        notifyToast(`删除失败：${error.message}`, 'orange');
-        return;
-      }
+  const comment = p?.comments?.find((item) => item.id === cid);
+  if (comment) await confirmRemoval(p, comment);
+}
+
+const removalsInFlight = new Set();
+async function confirmRemoval(post, comment = null) {
+  const target = comment || post;
+  const uid = getActiveUser()?.id;
+  const key = `${comment ? 'comment' : 'post'}:${target.id}`;
+  if (!uid || target.authorId !== uid || removalsInFlight.has(key)) return;
+  const type = comment ? '评论' : '帖子';
+  const content = String(comment ? comment.text : post.content);
+  const caption = content.length > 52 ? content.slice(0, 52) + '…' : content;
+  const media = !comment && post.media?.length ? `（含 ${post.media.length} 张配图）` : '';
+  removalsInFlight.add(key);
+  try {
+    const yes = await window.confirmCampusAction({
+      title: `确认删除这条${type}？`,
+      detail: `「${caption}」${media}\n删除后无法在应用内恢复。`,
+      cancel: `保留${type}`, accept: '确认删除',
+    });
+    if (!yes || getActiveUser()?.id !== uid) return;
+    const current = appState.posts.find((item) => item.id === post.id);
+    const item = comment ? current?.comments?.find((c) => c.id === comment.id) : current;
+    if (item?.authorId !== uid || (comment ? item.text : item.content) !== content) {
+      return notifyToast('内容已变化，请刷新后再确认', 'orange');
     }
-    p.comments = (p.comments || []).filter((c) => c.id !== cid);
+    if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
+      if (comment) await Cloud.deleteComment(comment.id);
+      else await Cloud.deletePost(post.id);
+    }
+    if (getActiveUser()?.id !== uid) return;
+    ++feedRequest;
+    if (comment) {
+      const latest = appState.posts.find((p) => p.id === post.id);
+      if (latest) latest.comments = latest.comments.filter((c) => c.id !== comment.id);
+    } else {
+      appState.posts = appState.posts.filter((p) => p.id !== post.id);
+      if (ui.activeSheet === 'detailSheet' && ui.detailPostId === post.id) closeAllSheets();
+    }
     save();
-    renderDetailSheet(p);
     refreshCurrentTab();
-    notifyToast('评论已删除', 'orange');
+    notifyToast(comment ? '评论已删除' : '已删除该条发布', 'orange');
+  } catch (error) {
+    if (getActiveUser()?.id === uid) notifyToast(`删除失败：${error.message}`, 'orange');
+  } finally {
+    removalsInFlight.delete(key);
   }
 }
 

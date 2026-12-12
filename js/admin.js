@@ -241,6 +241,16 @@
     }
   }
 
+  function renderAfdianStatus() {
+    const af = state.afdian;
+    const activePlans = state.payPlans.filter((p) => p.active !== false);
+    const linked = state.afdianLinksDirty
+      ? $$('[data-afdian-link]').filter((el) => AFDIAN_LINK_RE.test(el.value.trim())).length
+      : activePlans.filter((p) => AFDIAN_LINK_RE.test(String(af.links[p.id] || ''))).length;
+    $('#afdianStatusLine').textContent =
+      `${state.afdianLinksDirty ? '待保存' : '当前设置'} · ${af.enabled ? '爱发电收款' : '收款码收款'} · 已填链接的套餐 ${linked}/${activePlans.length}`;
+  }
+
   function renderAiPayPanel() {
     const ordEl = $('#adminOrderList');
     if (ordEl) {
@@ -311,10 +321,7 @@
       $('#afdianEnabledSwitch').classList.toggle('on', Boolean(af.enabled));
       $('#afdianEnabledSwitch').setAttribute('aria-pressed', af.enabled ? 'true' : 'false');
       const activePlans = state.payPlans.filter((p) => p.active !== false);
-      const linked = activePlans.filter((p) => AFDIAN_LINK_RE.test(String(af.links[p.id] || ''))).length;
-      $('#afdianStatusLine').textContent =
-        `${af.enabled ? '已开启：前台用爱发电收款' : '未开启：前台用收款码收款'} · 已填链接的套餐 ${linked}/${activePlans.length}` +
-        (state.afdianLinksDirty ? ' · 有改动还没保存' : '');
+      renderAfdianStatus();
       const linksEl = $('#afdianPlanLinks');
       if (linksEl && !state.afdianLinksDirty) {
         linksEl.innerHTML = activePlans.length
@@ -500,12 +507,38 @@
     $('#relMinVer').value = state.release.minVersion || '2.0.0';
     $('#relNotesInput').value = state.release.notes || '';
     $('#relApkUrl').value = state.release.apkUrl || '';
-    $('#relForceSwitch').classList.toggle('on', Boolean(state.release.forceUpdate));
-    $('#relForceHint').textContent = state.release.forceUpdate
-      ? '强制升级：已开启（低于最低版本的客户端必须更新）'
-      : '强制升级：关闭（仅温和弹出更新提示）';
+    renderForceSwitch(Boolean(state.release.forceUpdate));
     if ($('#sensitiveWordsInput')) {
       $('#sensitiveWordsInput').value = (state.sensitiveWords || []).join(', ');
+    }
+  }
+
+  function renderForceSwitch(enabled) {
+    const control = $('#relForceSwitch');
+    control.classList.toggle('on', enabled);
+    control.setAttribute('aria-pressed', String(enabled));
+    const prefix = enabled === Boolean(state.release.forceUpdate) ? '' : '待保存 · ';
+    $('#relForceHint').textContent = prefix + (enabled
+      ? '强制升级开启，低于最低版本的客户端必须更新'
+      : '强制升级关闭，仅提醒更新');
+  }
+
+  // 预览和实际写入共用同一份 payload；等待时锁定相关输入，避免二次提交。
+  async function confirmSetting(key, value, prompt, controls) {
+    const uid = Cloud.getSession()?.user?.id;
+    const locked = controls.filter((el) => el && !el.disabled);
+    locked.forEach((el) => { el.disabled = true; });
+    try {
+      if (!await window.confirmCampusAction(prompt)) return false;
+      if (!uid || Cloud.getSession()?.user?.id !== uid) throw new Error('当前账号已变化，请重新登录');
+      await api('/rest/v1/campus_settings?on_conflict=key', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+        body: JSON.stringify({ key, value, updated_at: new Date().toISOString() }),
+      });
+      return Cloud.getSession()?.user?.id === uid;
+    } finally {
+      locked.forEach((el) => { el.disabled = false; });
     }
   }
 
@@ -1328,9 +1361,8 @@
       renderAiPayPanel();
     });
     $('#afdianPlanLinks')?.addEventListener('input', () => {
-      if (state.afdianLinksDirty) return;
       state.afdianLinksDirty = true;
-      renderAiPayPanel();
+      renderAfdianStatus();
     });
     $('#saveAfdianBtn')?.addEventListener('click', async () => {
       const links = {};
@@ -1348,21 +1380,25 @@
       }
       const value = { enabled: Boolean(state.afdian.enabled), links };
       const btn = $('#saveAfdianBtn');
-      btn.disabled = true;
+      if (btn.disabled) return;
       try {
-        await api('/rest/v1/campus_settings?on_conflict=key', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify({ key: 'afdian_pay', value, updated_at: new Date().toISOString() }),
-        });
+        const inputs = $$('[data-afdian-link]');
+        const plans = inputs.filter((el) => links[el.dataset.afdianLink]).map((el) => el.dataset.planName);
+        const missing = inputs.length - plans.length;
+        const saved = await confirmSetting('afdian_pay', value, {
+          title: value.enabled ? '确认使用爱发电收款？' : '确认使用收款码收款？',
+          detail: value.enabled
+            ? `已填链接的套餐有 ${plans.join('、')}。${missing ? `另有 ${missing} 个套餐未填链接。` : ''}\n保存前请核对价格、连接和到账开通结果。`
+            : '保存后前台改用收款码。请确认有效收款码已配置，并及时人工核对到账。',
+          accept: '确认保存', cancel: '返回检查',
+        }, [btn, $('#afdianEnabledSwitch'), ...inputs]);
+        if (!saved) return;
         state.afdian = value;
         state.afdianLinksDirty = false;
         renderAiPayPanel();
         toast(value.enabled ? '已保存，前台现在用爱发电收款' : '已保存，前台现在用收款码收款', 'green');
       } catch (err) {
         toast(`保存失败：${err.message}`, 'red');
-      } finally {
-        btn.disabled = false;
       }
     });
     $('#copyAfdianWebhookBtn')?.addEventListener('click', async () => {
@@ -1470,29 +1506,41 @@
 
     // 版本更新与热发布控制
     $('#relForceSwitch')?.addEventListener('click', () => {
-      state.release.forceUpdate = !state.release.forceUpdate;
-      renderReleasePanel();
+      renderForceSwitch(!$('#relForceSwitch').classList.contains('on'));
     });
     $('#saveReleaseBtn')?.addEventListener('click', async () => {
+      const btn = $('#saveReleaseBtn');
+      if (btn.disabled) return;
       const latestVersion = ($('#relLatestVer').value || '').trim().replace(/^v/i, '');
-      const minVersion = ($('#relMinVer').value || '2.0.0').trim().replace(/^v/i, '');
+      const minVersion = $('#relMinVer').value.trim().replace(/^v/i, '');
       const notes = ($('#relNotesInput').value || '').trim();
       const apkUrl = ($('#relApkUrl').value || '').trim();
       if (!latestVersion) return toast('请填写最新版本号（如 2.4.0）', 'orange');
       const payload = {
         latestVersion,
-        minVersion,
-        forceUpdate: Boolean(state.release.forceUpdate),
+        minVersion: minVersion || '2.0.0',
+        forceUpdate: $('#relForceSwitch').classList.contains('on'),
         notes,
         apkUrl,
       };
+      if (payload.forceUpdate) {
+        const valid = /^\d+\.\d+\.\d+$/;
+        if (!valid.test(minVersion) || !valid.test(latestVersion)) return toast('请填写完整版本号，例如 2.12.5', 'orange');
+        const minimum = minVersion.split('.').map(Number);
+        const diff = latestVersion.split('.').map((n, i) => Number(n) - minimum[i]).find((n) => n !== 0);
+        if (diff < 0) return toast('最低版本不能高于最新版本', 'orange');
+      }
       try {
-        await api('/rest/v1/campus_settings?on_conflict=key', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
-          body: JSON.stringify({ key: 'app_release', value: payload, updated_at: new Date().toISOString() }),
-        });
+        const saved = await confirmSetting('app_release', payload, {
+          title: payload.forceUpdate ? '确认下发强制更新？' : '确认下发普通更新？',
+          detail: payload.forceUpdate
+            ? `低于 v${minVersion} 的客户端必须更新，最新版本为 v${latestVersion}。\n请先确认安装包可下载、各站点和后台已验证。`
+            : `最新版本为 v${latestVersion}。保存后仅提示更新，旧版仍可继续使用。`,
+          accept: '确认下发', cancel: '返回检查',
+        }, [btn, $('#relForceSwitch'), $('#relLatestVer'), $('#relMinVer'), $('#relNotesInput'), $('#relApkUrl')]);
+        if (!saved) return;
         state.release = payload;
+        renderForceSwitch(payload.forceUpdate);
         renderOverview();
         toast(`已下发 v${latestVersion} 版本更新配置`, 'green');
       } catch (err) {

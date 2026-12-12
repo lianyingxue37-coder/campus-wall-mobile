@@ -80,6 +80,7 @@ function init() {
     syncCloudConfig();
     // 切回前台（离屏超 10 秒）自动静默拉取最新帖子与消息
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible' && ui.activeSheet === 'chatSheet' && chatAtEnd()) reachChatEnd();
       if (document.visibilityState === 'visible' && Date.now() - ui.lastCloudSyncAt > 10000) {
         syncFromCloud(true);
       }

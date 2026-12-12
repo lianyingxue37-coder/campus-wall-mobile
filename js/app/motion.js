@@ -13,6 +13,7 @@
 const REDUCE_MOTION_QUERY = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
 
 function motionAllowed() {
+  if (!Element.prototype.animate) return false;
   if (REDUCE_MOTION_QUERY && REDUCE_MOTION_QUERY.matches) return false;
   return appState.preferences.motionTier !== 'lite';
 }
@@ -370,7 +371,7 @@ function openPostPeek(card) {
       });
     } else {
       holder.style.transform = lift[1].transform;
-      playMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+      if (layer.animate) playMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
     }
 
     layer.addEventListener('click', (e) => {
@@ -500,6 +501,103 @@ function copyWithTextarea(text) {
   }
   ta.remove();
   return ok;
+}
+
+// 只放大已展示的图片，不重新签名。退出预览时释放图片地址和拖动状态。
+function openPhotoPreview(thumbnail) {
+  const box = $('#lightbox');
+  if (box.classList.contains('open')) return;
+  const image = $('#lightboxImg');
+  const status = $('#lightboxStatus');
+  const start = thumbnail.getBoundingClientRect();
+  const closeBtn = box.querySelector('button');
+  let pointer = null;
+  let dragged = false;
+  let animation;
+  const finish = () => {
+    animation?.cancel();
+    box.classList.remove('open');
+    box.removeAttribute('open');
+    image.onload = image.onerror = null;
+    image.removeAttribute('src');
+    image.style.transform = '';
+    status.textContent = '';
+    box.onclick = box.onkeydown = box.onclose = null;
+    box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = null;
+    if (thumbnail.isConnected) thumbnail.focus({ preventScroll: true });
+  };
+  const dismiss = () => {
+    if (box.open && box.close) box.close();
+    else finish();
+  };
+  box.onclose = finish;
+  box.classList.add('open');
+  try {
+    box.showModal?.();
+  } catch {}
+  if (!box.open) {
+    box.setAttribute('open', '');
+    closeBtn.focus();
+  }
+  box.onkeydown = (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      dismiss();
+    }
+  };
+  status.textContent = '正在加载图片';
+  image.hidden = true;
+  image.onerror = () => { status.textContent = '图片加载失败，请关闭后重试'; };
+  image.onload = () => {
+    status.textContent = '';
+    image.hidden = false;
+    if (!motionAllowed() || !start.width || pointer) return;
+    const end = image.getBoundingClientRect();
+    if (!end.width || !end.height) return;
+    const dx = start.left - end.left + (start.width - end.width) / 2;
+    const dy = start.top - end.top + (start.height - end.height) / 2;
+    const scale = Math.min(start.width / end.width, start.height / end.height);
+    animation = playMotion(image, [
+      { transform: `translate(${dx}px, ${dy}px) scale(${scale})`, opacity: .65 },
+      { transform: 'none', opacity: 1 },
+    ], { duration: 330, easing: springEasing('smooth') });
+  };
+  image.src = thumbnail.dataset.zoomImg;
+  box.onclick = (e) => {
+    if (!dragged || e.target === closeBtn || e.detail === 0) dismiss();
+    dragged = false;
+  };
+  box.onpointerdown = (e) => {
+    if (!e.isPrimary) {
+      pointer = null;
+      dragged = true;
+      image.style.transform = '';
+      return;
+    }
+    if (e.target === closeBtn || e.button !== 0) return;
+    dragged = false;
+    pointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+    box.setPointerCapture?.(e.pointerId);
+  };
+  box.onpointermove = (e) => {
+    if (e.pointerId !== pointer?.id) return;
+    const dy = e.clientY - pointer.y;
+    if (Math.abs(dy) <= 8 && !dragged) return;
+    dragged = true;
+    animation?.cancel();
+    if (motionAllowed()) image.style.transform = `translateY(${Math.max(0, dy)}px) scale(${1 - Math.min(.16, Math.abs(dy) / 1250)})`;
+  };
+  box.onpointerup = box.onpointercancel = (e) => {
+    if (e.pointerId !== pointer?.id) return;
+    const dy = e.clientY - pointer.y;
+    const dx = Math.abs(e.clientX - pointer.x);
+    pointer = null;
+    if (e.type === 'pointerup' && dy > 82 && dy > dx) return dismiss();
+    const from = image.style.transform;
+    image.style.transform = '';
+    if (from && motionAllowed()) animation = playMotion(image, [{ transform: from }, { transform: 'none' }],
+      { duration: 220, easing: springEasing('snappy') });
+  };
 }
 
 // 启动时调用一次：长按菜单 + 渲染后自动检查数字变化

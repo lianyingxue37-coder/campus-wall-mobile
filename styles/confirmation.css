@@ -1,0 +1,37 @@
+.campus-confirm {
+  width: min(354px, 90vw);
+  max-height: 82vh;
+  margin: auto;
+  border: 1px solid var(--hig-separator, #cbd4e3);
+  border-radius: 24px;
+  padding: 22px 20px 18px;
+  color: var(--hig-text-1, #192437);
+  background: var(--hig-card, white);
+  box-shadow: 0 24px 68px rgba(10, 22, 43, .22);
+  text-align: left;
+}
+.campus-confirm::backdrop { background: rgba(5, 13, 31, .46); }
+.campus-confirm h2 { font-weight: 700; font-size: 18px; line-height: 1.45; }
+.campus-confirm p {
+  margin: 10px 0 20px;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--hig-text-2, #42526b);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.campus-confirm form { display: flex; gap: 10px; }
+.campus-confirm button {
+  flex: 1;
+  min-height: 44px;
+  border: none;
+  border-radius: 14px;
+  background: rgba(120, 128, 144, .15);
+  color: inherit;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.campus-confirm button[value=accept] { background: #be3142; color: #fff; }
+.campus-confirm button:focus-visible { outline: 3px solid var(--hig-blue, #1677ff); outline-offset: 2px; }

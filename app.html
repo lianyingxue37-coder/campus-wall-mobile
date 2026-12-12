@@ -13,8 +13,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.6" />
-  <link rel="stylesheet" href="styles/app.css?v=2.12.6" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.7" />
+  <link rel="stylesheet" href="styles/app.css?v=2.12.7" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.12.7" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -141,7 +142,7 @@
             </div>
 
             <div class="feed-toolbar">
-              <span class="feed-count tabular-nums" id="feedCount">加载中...</span>
+              <span class="feed-count tabular-nums" id="feedCount" role="status">加载中...</span>
               <div class="sort-pills" id="sortPills">
                 <button type="button" class="sort-pill active lg-tactile" data-sort="latest">最新</button>
                 <button type="button" class="sort-pill lg-tactile" data-sort="hot">热门</button>
@@ -310,6 +311,10 @@
           <button type="button" class="sheet-text-btn" id="submitPostBtn">发布</button>
         </div>
       </div>
+      <div id="composeProgress" hidden>
+        <span id="composeProgressLabel" role="status"></span>
+        <progress id="composeProgressBar" aria-label="图片上传进度" max="100"></progress>
+      </div>
       <div class="sheet-body" id="composeSheetBody"></div>
     </aside>
 
@@ -347,6 +352,7 @@
         </div>
       </div>
       <div class="sheet-body" id="chatSheetBody"></div>
+      <button type="button" id="chatNewMessages" aria-live="polite" hidden></button>
       <div class="quick-reply-bar" id="quickReplyBar">
         <button type="button" class="quick-reply-chip lg-tactile" data-chat-special="poke">👋 戳一戳</button>
         <button type="button" class="quick-reply-chip lg-tactile" data-chat-special="game">🎮 约一局《断链》</button>
@@ -354,7 +360,7 @@
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="我放学后校门口见！">校门口见</button>
       </div>
       <form class="sheet-composer" id="chatForm">
-        <input type="text" id="chatInput" placeholder="发条校内消息..." autocomplete="off" />
+        <input type="text" id="chatInput" placeholder="发条校内消息..." autocomplete="off" maxlength="600" />
         <button type="submit" class="send-circle-btn lg-tactile" aria-label="发送私信">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
         </button>
@@ -492,8 +498,10 @@
       <div class="ai-status-strip" id="aiStatusStrip"></div>
       <div class="ai-session-bar" id="aiSessionBar"></div>
       <div class="sheet-body ai-chat-canvas" id="aiChatBody"></div>
+      <div id="aiResponseStatus" role="status" aria-live="polite" hidden></div>
       <form class="sheet-composer ai-floating-composer" id="aiChatForm">
         <div class="ai-composer-shell">
+          <button type="button" id="aiStopBtn" aria-label="停止生成" hidden>停止</button>
           <input type="text" id="aiChatInput" placeholder="跟蓝色大肥鱼聊聊心事、文案或课业..." autocomplete="off" maxlength="800" />
           <button type="submit" class="send-circle-btn ai-send-orb lg-tactile" id="aiSendBtn" aria-label="发送给蓝色大肥鱼">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
@@ -541,9 +549,11 @@
     </div>
 
     <!-- 图片灯箱（平滑缩放展开） -->
-    <div class="lightbox" id="lightbox" aria-label="图片预览">
-      <img id="lightboxImg" src="" alt="放大预览" />
-    </div>
+    <dialog class="lightbox" id="lightbox" aria-label="图片预览">
+      <button type="button" aria-label="关闭预览" autofocus>×</button>
+      <img id="lightboxImg" alt="校园墙配图" draggable="false" />
+      <span id="lightboxStatus" role="status"></span>
+    </dialog>
 
     <!-- iOS 风格顶部悬浮新消息弹窗（私信 / 好友申请 / 通知 / 蓝标到账实时直达） -->
     <div class="msg-alert-banner lg-surface lg-surface-strong" id="msgAlertBanner" role="status" aria-live="polite">
@@ -577,32 +587,33 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.12.6"></script>
-  <script src="js/config.js?v=2.12.6"></script>
-  <script src="js/feedback.js?v=2.12.6"></script>
-  <script src="js/moderation.js?v=2.12.6"></script>
-  <script src="js/supabase-client.js?v=2.12.6"></script>
-  <script src="js/data.js?v=2.12.6"></script>
+  <script src="glass/liquid-glass.js?v=2.12.7"></script>
+  <script src="js/config.js?v=2.12.7"></script>
+  <script src="js/feedback.js?v=2.12.7"></script>
+  <script src="js/moderation.js?v=2.12.7"></script>
+  <script src="js/supabase-client.js?v=2.12.7"></script>
+  <script src="js/data.js?v=2.12.7"></script>
+  <script src="js/confirmation.js?v=2.12.7"></script>
   <!-- 主应用：按顺序加载，共享同一个全局作用域（说明见 js/app/core.js 顶部），main.js 必须最后 -->
-  <script src="js/app/core.js?v=2.12.6"></script>
-  <script src="js/app/shell.js?v=2.12.6"></script>
-  <script src="js/app/motion.js?v=2.12.6"></script>
-  <script src="js/app/navigation.js?v=2.12.6"></script>
-  <script src="js/app/live-list.js?v=2.12.6"></script>
-  <script src="js/app/notifications.js?v=2.12.6"></script>
-  <script src="js/app/feed.js?v=2.12.6"></script>
-  <script src="js/app/tabs.js?v=2.12.6"></script>
-  <script src="js/app/compose.js?v=2.12.6"></script>
-  <script src="js/app/posts.js?v=2.12.6"></script>
-  <script src="js/app/social.js?v=2.12.6"></script>
-  <script src="js/app/account.js?v=2.12.6"></script>
-  <script src="js/app/settings.js?v=2.12.6"></script>
-  <script src="js/app/ai-chat.js?v=2.12.6"></script>
-  <script src="js/app/ai-subscription.js?v=2.12.6"></script>
-  <script src="js/app/alerts.js?v=2.12.6"></script>
-  <script src="js/app/sync.js?v=2.12.6"></script>
-  <script src="js/app/game.js?v=2.12.6"></script>
-  <script src="js/app/events.js?v=2.12.6"></script>
-  <script src="js/app/main.js?v=2.12.6"></script>
+  <script src="js/app/core.js?v=2.12.7"></script>
+  <script src="js/app/shell.js?v=2.12.7"></script>
+  <script src="js/app/motion.js?v=2.12.7"></script>
+  <script src="js/app/navigation.js?v=2.12.7"></script>
+  <script src="js/app/live-list.js?v=2.12.7"></script>
+  <script src="js/app/notifications.js?v=2.12.7"></script>
+  <script src="js/app/feed.js?v=2.12.7"></script>
+  <script src="js/app/tabs.js?v=2.12.7"></script>
+  <script src="js/app/compose.js?v=2.12.7"></script>
+  <script src="js/app/posts.js?v=2.12.7"></script>
+  <script src="js/app/social.js?v=2.12.7"></script>
+  <script src="js/app/account.js?v=2.12.7"></script>
+  <script src="js/app/settings.js?v=2.12.7"></script>
+  <script src="js/app/ai-chat.js?v=2.12.7"></script>
+  <script src="js/app/ai-subscription.js?v=2.12.7"></script>
+  <script src="js/app/alerts.js?v=2.12.7"></script>
+  <script src="js/app/sync.js?v=2.12.7"></script>
+  <script src="js/app/game.js?v=2.12.7"></script>
+  <script src="js/app/events.js?v=2.12.7"></script>
+  <script src="js/app/main.js?v=2.12.7"></script>
 </body>
 </html>

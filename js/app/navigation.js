@@ -35,8 +35,8 @@ function lightboxIsOpen() {
 function closeLightbox() {
   const box = $('#lightbox');
   if (!box) return;
-  if (box.open && typeof box.close === 'function') box.close();
-  else box.classList.remove('open');
+  // 统一走预览自己的清理逻辑，旧 WebView 没有 dialog.close()。
+  box.querySelector('button')?.click();
 }
 
 // 浏览器返回消耗掉了这条记录，而页面上还开着面板：补记一条，下一次返回仍然回到这里
@@ -78,6 +78,12 @@ function restorePreviousSheet(prev) {
 
 // 返回一级；关掉或退回了什么就返回 true，已经在最外层返回 false
 function goBackOneLevel(fromPopState = false) {
+  const confirmation = document.querySelector('dialog.campus-confirm[open]');
+  if (confirmation) {
+    confirmation.close('cancel');
+    keepBackHistory(fromPopState);
+    return true;
+  }
   if (typeof postPeek !== 'undefined' && postPeek) {
     closePostPeek();
     keepBackHistory(fromPopState);

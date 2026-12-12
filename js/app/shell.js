@@ -146,7 +146,14 @@ function updateUnreadBadge() {
   const total = chatUnread + notifUnread;
   const badge = $('#msgBadge');
   if (badge) {
-    badge.textContent = total > 99 ? '99+' : String(total);
+    const value = total > 99 ? '99+' : String(total);
+    if (badge.textContent !== value && total && motionAllowed() && badge.animate) {
+      playMotion(badge, [{ transform: 'scale(.82)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], {
+        duration: 300, easing: springEasing('snappy'),
+      });
+    }
+    badge.textContent = value;
+    badge.setAttribute('aria-label', `${total} 条未读消息`);
     badge.classList.toggle('hidden', total === 0);
   }
   const reqBadge = $('#friendReqBadge');
@@ -199,6 +206,7 @@ function openSheet(sheetId) {
 }
 
 function closeAllSheets(clearBackdrop = true, fromPopState = false) {
+  if (ui.activeSheet === 'aiChatSheet') stopAiPrompt();
   const stage = $('#appStage');
   if (stage) {
     stage.style.transform = '';
@@ -244,7 +252,7 @@ function bindL2EdgeSwipeBack() {
   phoneScreen.addEventListener(
     'touchstart',
     (e) => {
-      if (!ui.activeSheet || e.touches.length !== 1) return;
+      if (!ui.activeSheet || e.touches.length !== 1 || e.target.closest('#lightbox')) return;
       const sheet = $(`#${ui.activeSheet}`);
       if (!sheet || !sheet.classList.contains('l2-page') || !sheet.classList.contains('open')) return;
       const rect = phoneScreen.getBoundingClientRect();
@@ -470,8 +478,7 @@ function handleShellClick(e) {
 
   const zoomEl = e.target.closest('[data-zoom-img]');
   if (zoomEl) {
-    $('#lightboxImg').src = zoomEl.dataset.zoomImg;
-    $('#lightbox').classList.add('open');
+    openPhotoPreview(zoomEl);
     return true;
   }
   return false;

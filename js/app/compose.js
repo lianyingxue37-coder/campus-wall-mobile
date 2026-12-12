@@ -5,11 +5,16 @@
  */
 'use strict';
 
-const COMPOSE_DRAFT_KEY = 'campus_wall_compose_draft_v1';
+// 旧版草稿没有记录账号，不能把它自动分给这台设备上下一位登录的同学。
+function composeDraftKey(uid = getActiveUser()?.id) {
+  return uid && !IN_SHOWCASE ? `campus_wall_compose_draft_v2_${uid}` : '';
+}
 
 function loadComposeDraft() {
   try {
-    const raw = JSON.parse(localStorage.getItem(COMPOSE_DRAFT_KEY) || 'null');
+    const key = composeDraftKey();
+    if (!key) return null;
+    const raw = JSON.parse(localStorage.getItem(key) || 'null');
     return raw && (raw.text || raw.tags) ? raw : null;
   } catch {
     return null;
@@ -17,44 +22,55 @@ function loadComposeDraft() {
 }
 
 function saveComposeDraft() {
-  if (IN_SHOWCASE) return;
+  const uid = getActiveUser()?.id;
+  const key = composeDraftKey(uid);
+  if (!key || uid !== ui.compose.ownerId) return;
   try {
-    const text = ($('#composeText') && $('#composeText').value) || ui.compose.draftText || '';
-    const tags = ($('#composeTags') && $('#composeTags').value) || ui.compose.draftTags || '';
+    const text = $('#composeText')?.value ?? ui.compose.draftText;
+    const tags = $('#composeTags')?.value ?? ui.compose.draftTags;
     if (!text.trim() && !tags.trim()) {
-      localStorage.removeItem(COMPOSE_DRAFT_KEY);
+      localStorage.removeItem(key);
       return;
     }
+    const { type, visibility, isAnonymous } = ui.compose;
     localStorage.setItem(
-      COMPOSE_DRAFT_KEY,
-      JSON.stringify({ type: ui.compose.type, visibility: ui.compose.visibility, text, tags, savedAt: Date.now() })
+      key,
+      JSON.stringify({ type, visibility, isAnonymous, text, tags, savedAt: Date.now() })
     );
   } catch {}
 }
 
 function clearComposeDraft() {
   try {
-    localStorage.removeItem(COMPOSE_DRAFT_KEY);
+    const key = composeDraftKey();
+    if (key) localStorage.removeItem(key);
   } catch {}
 }
 
 // ─── SHEET 1：多功能动态表单发帖中心 ───────────────────────
 function openComposeSheet(presetType) {
+  if (publishingPost) return notifyToast('上一条动态正在发布，请稍候', 'blue');
   if (!requireAuth('发布校园动态')) return;
   const me = getActiveUser();
   const savedDraft = !presetType && !IN_SHOWCASE ? loadComposeDraft() : null;
+  ui.compose.ownerId = me?.id || '';
+  ui.compose.pinned = false;
   ui.compose.type = presetType || (savedDraft && savedDraft.type) || 'confess';
   ui.compose.visibility = (savedDraft && savedDraft.visibility) || 'public';
-  ui.compose.isAnonymous = ui.compose.visibility === 'friends' ? false : ui.compose.type === 'secret' ? true : Boolean(me && me.defaultAnon);
+  // 记录公开时的匿名选择，临时切到好友圈时不覆盖它。
+  ui.compose.isAnonymous = savedDraft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon));
   ui.compose.mediaId = '';
   ui.compose.uploadedPhoto = null;
   ui.compose.draftText = (savedDraft && savedDraft.text) || '';
   ui.compose.draftTags = (savedDraft && savedDraft.tags) || '';
-  renderComposeForm();
+  renderComposeForm(false);
   openSheet('composeSheet');
 }
 
-function renderComposeForm() {
+function renderComposeForm(preserveFields = true) {
+  const form = $('#composeSheetBody');
+  const extra = preserveFields ? Array.from(form.querySelectorAll('[id^="f_"]'), (el) => [el.id, el.value]) : [];
+  const oldTop = preserveFields ? form.scrollTop : 0;
   const t = ui.compose.type;
   const types = [
     { id: 'confess', icon: '💘', label: '表白' },
@@ -232,7 +248,8 @@ function renderComposeForm() {
     }
 
       <div class="field-card">
-        <textarea class="field-textarea" id="composeText" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
+        <textarea class="field-textarea" id="composeText" aria-label="动态正文" aria-describedby="composeCount" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
+        <div class="compose-meter"><span class="compose-ring" aria-hidden="true"></span><span class="tabular-nums" id="composeCount"></span></div>
       </div>
 
       ${extraFields}
@@ -303,16 +320,58 @@ function renderComposeForm() {
             <div class="setting-label">开启匿名隐身发布</div>
             <div class="setting-sub">${ui.compose.visibility === 'friends' ? '好友圈动态自动实名展示给好友' : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
           </div>
-          <button type="button" class="ios-switch ${ui.compose.isAnonymous && ui.compose.visibility !== 'friends' ? 'on' : ''}" id="composeAnonSwitch" aria-label="匿名发布"></button>
+          <button type="button" class="ios-switch ${ui.compose.isAnonymous && ui.compose.visibility !== 'friends' ? 'on' : ''}" id="composeAnonSwitch"
+            role="switch" aria-label="匿名发布" aria-checked="${ui.compose.isAnonymous && ui.compose.visibility !== 'friends'}"
+            ${ui.compose.visibility === 'friends' ? 'disabled' : ''}></button>
         </div>
       </div>
     `;
+  for (const [id, value] of extra) {
+    const field = document.getElementById(id);
+    if (field) field.value = value;
+  }
+  form.scrollTop = oldTop;
+  updateComposeMeter();
+  setComposeProgress();
+}
+
+function updateComposeMeter() {
+  const input = $('#composeText');
+  const limit = Mod?.CONTENT_LIMIT || 800;
+  const length = input.value.trim().length;
+  const room = limit - length;
+  const meter = $('.compose-meter');
+  meter.style.setProperty('--filled', `${Math.min(100, length / limit * 100)}%`);
+  meter.classList.toggle('near', room >= 0 && room <= 80);
+  meter.classList.toggle('over', room < 0);
+  input.setAttribute('aria-invalid', String(room < 0));
+  $('#composeCount').textContent = room < 0 ? `已超出 ${-room} 字`
+    : room <= 80 ? `还可输入 ${room} 字` : `${length} / ${limit}`;
+}
+
+function setComposeProgress(label = '', percent = null, failed = false) {
+  const banner = $('#composeProgress');
+  const bar = $('#composeProgressBar');
+  const button = $('#submitPostBtn');
+  banner.hidden = !label;
+  banner.classList.toggle('failed', failed);
+  $('#composeProgressLabel').textContent = label;
+  bar.hidden = failed;
+  if (percent == null) bar.removeAttribute('value');
+  else bar.value = percent;
+  button.disabled = Boolean(label && !failed);
+  button.textContent = failed ? '重试' : label ? '处理中' : '发布';
+}
+
+function showUploadProgress(loaded, total) {
+  const percent = Math.floor(100 * loaded / total);
+  setComposeProgress(percent < 100 ? `正在上传图片 · ${percent}%` : '图片已传输，等待确认', percent);
 }
 
 let publishingPost = false;
 let pendingPostUpload = null;
 async function submitNewPost() {
-  if (publishingPost) return;
+  if (publishingPost || $('#submitPostBtn').disabled) return;
   const content = ($('#composeText') && $('#composeText').value || '').trim();
   const modCheck = Mod ? Mod.checkContent(content) : { ok: Boolean(content), reason: '请先输入要发布的内容' };
   if (!modCheck.ok) {
@@ -384,6 +443,11 @@ async function submitNewPost() {
     notifyToast('请先登录校园账号后再发布', 'blue');
     return;
   }
+  if (ui.compose.ownerId !== me.id) {
+    closeAllSheets();
+    notifyToast('账号已切换，请重新打开发帖页', 'orange');
+    return;
+  }
   const isFriendsOnly = ui.compose.visibility === 'friends';
   if (isFriendsOnly) meta.visibility = 'friends';
   const isAnon = isFriendsOnly ? false : ui.compose.isAnonymous;
@@ -421,37 +485,52 @@ async function submitNewPost() {
   }
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
     publishingPost = true;
+    const form = $('#composeSheetBody');
+    form.setAttribute('aria-busy', 'true');
+    form.inert = true;
+    const fields = Array.from(form.querySelectorAll('input:enabled, textarea:enabled, button:enabled, select:enabled'));
+    fields.forEach((el) => { el.disabled = true; });
     try {
       const privateMedia = isAnon || isFriendsOnly;
       if (!isRetry) {
         pendingPostUpload = { owner: me.id, key: submissionKey, id: Cloud.mutationId(), fileId: Cloud.mutationId() };
       }
       const upload = pendingPostUpload;
+      if (initialMedia[0] && !upload.media) setComposeProgress('正在上传图片');
       if (uploadedPhotoRef && uploadedPhotoRef.blob && !upload.media) {
         upload.media = privateMedia
-          ? await Cloud.uploadPrivatePostImage(uploadedPhotoRef.blob, upload.id, upload.fileId)
-          : await Cloud.uploadImage(uploadedPhotoRef.blob);
+          ? await Cloud.uploadPrivatePostImage(uploadedPhotoRef.blob, upload.id, upload.fileId, showUploadProgress)
+          : await Cloud.uploadImage(uploadedPhotoRef.blob, 'post', showUploadProgress);
       }
       if (privateMedia && !upload.media && initialMedia[0]) {
         const preset = await (await fetch(initialMedia[0])).blob();
         const compressed = await Mod.compressImageFile(preset);
-        upload.media = await Cloud.uploadPrivatePostImage(compressed.blob, upload.id, upload.fileId);
+        if (getActiveUser()?.id !== me.id) return;
+        upload.media = await Cloud.uploadPrivatePostImage(compressed.blob, upload.id, upload.fileId, showUploadProgress);
       }
+      if (getActiveUser()?.id !== me.id || pendingPostUpload !== upload) return;
+      setComposeProgress(upload.media ? '图片已就绪，正在发布动态' : '正在发布动态');
       const saved = await Cloud.createPost({
         ...newPost,
         media: upload.media ? [upload.media] : privateMedia ? [] : initialMedia,
       }, upload.id);
+      if (getActiveUser()?.id !== me.id || pendingPostUpload !== upload) return;
       pendingPostUpload = null;
-      if (getActiveUser()?.id !== me.id) return;
       newPost.id = saved.id;
       if (!privateMedia && upload.media) newPost.media = [upload.media];
     } catch (error) {
+      if (getActiveUser()?.id !== me.id) return;
       saveComposeDraft();
+      setComposeProgress(pendingPostUpload?.media ? '图片已上传，可直接重试发布' : '发布失败，内容已保留，可点击重试', null, true);
       shakeElement($('#submitPostBtn'));
       notifyToast(`发布失败，草稿已保留：${error.message}`, 'orange');
       return;
     } finally {
       publishingPost = false;
+      form.inert = false;
+      form.removeAttribute('aria-busy');
+      fields.forEach((el) => { el.disabled = false; });
+      if (!$('#composeProgress').classList.contains('failed')) setComposeProgress();
     }
   }
   ui.compose.pinned = false;
@@ -461,6 +540,12 @@ async function submitNewPost() {
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
   save();
+  if (ui.activeSheet !== 'composeSheet') {
+    refreshCurrentTab();
+    notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
+    if (!IN_SHOWCASE) syncFromCloud(true);
+    return;
+  }
   // 纸飞机从「发布」键起飞，要在面板收起前取到按钮位置
   flyPaperPlane($('#submitPostBtn'));
   closeAllSheets();
@@ -487,7 +572,8 @@ function handleComposeMediaClick(e) {
     ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
     ui.compose.type = cType.dataset.composeType;
     if (ui.compose.type === 'secret') ui.compose.isAnonymous = true;
-    renderComposeForm();
+    saveComposeDraft();
+    renderComposeForm(false);
     return true;
   }
 
@@ -517,8 +603,11 @@ function handleComposeSwitchClick(e) {
   }
 
   if (e.target.closest('#composeAnonSwitch')) {
+    if (ui.compose.visibility === 'friends') return true;
     ui.compose.isAnonymous = !ui.compose.isAnonymous;
     $('#composeAnonSwitch').classList.toggle('on', ui.compose.isAnonymous);
+    $('#composeAnonSwitch').setAttribute('aria-checked', String(ui.compose.isAnonymous));
+    saveComposeDraft();
     return true;
   }
   return false;
@@ -529,7 +618,7 @@ function handleComposeVisibilityClick(e) {
   const composeVisBtn = e.target.closest('[data-compose-vis]');
   if (composeVisBtn) {
     ui.compose.visibility = composeVisBtn.dataset.composeVis;
-    if (ui.compose.visibility === 'friends') ui.compose.isAnonymous = false;
+    saveComposeDraft();
     ui.compose.draftText = ($('#composeText') && $('#composeText').value) || '';
     ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
     renderComposeForm();

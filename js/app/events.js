@@ -171,6 +171,10 @@ function bindEvents() {
   });
 
   $('#openComposeFab').addEventListener('click', () => openComposeSheet());
+  $('#feedList').addEventListener('click', (event) => {
+    if (!event.target.closest('[data-retry-feed]') || ui.cloudSyncingFirst) return;
+    syncFromCloud(true);
+  });
   $('#hubQuickPostBtn')?.addEventListener('click', () => openComposeSheet(ui.hubTab));
 
   $('#pulseStrip').addEventListener('click', (e) => {
@@ -251,11 +255,11 @@ function bindEvents() {
     e.preventDefault();
     const inp = $('#aiChatInput');
     const val = (inp && inp.value || '').trim();
-    if (!val) return;
-    inp.value = '';
-    sendAiPrompt(val);
+    if (val && sendAiPrompt(val)) inp.value = '';
   });
+  $('#aiStopBtn').addEventListener('click', () => stopAiPrompt());
   $('#aiClearChatBtn')?.addEventListener('click', () => {
+    if (ui.ai.sending) return notifyToast('请先停止当前回复', 'blue');
     ui.ai.messages.length = 0;
     const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
     if (cur) {
@@ -404,6 +408,8 @@ function bindEvents() {
   });
 
   $('#composeSheetBody')?.addEventListener('input', (e) => {
+    if ($('#composeProgress').classList.contains('failed')) setComposeProgress();
+    if (e.target.id === 'composeText') updateComposeMeter();
     if (e.target && (e.target.id === 'composeText' || e.target.id === 'composeTags')) {
       ui.compose.draftText = ($('#composeText') && $('#composeText').value) || '';
       ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
@@ -442,9 +448,18 @@ function bindEvents() {
       return;
     }
     const chip = e.target.closest('[data-quick-reply]');
-    if (chip) sendChatText(chip.dataset.quickReply);
+    if (chip) sendChatText(chip.dataset.quickReply, { generated: true });
   });
   $('#chatForm').addEventListener('submit', submitChatMessage);
+  $('#chatNewMessages').addEventListener('click', () => {
+    reachChatEnd();
+    const body = $('#chatSheetBody');
+    if (motionAllowed()) body.scrollTo({ top: body.scrollHeight, behavior: 'smooth' });
+    else body.scrollTop = body.scrollHeight;
+  });
+  $('#chatSheetBody').addEventListener('scroll', () => {
+    if (ui.activeSheet === 'chatSheet' && !$('#chatNewMessages').hidden && chatAtEnd()) reachChatEnd();
+  }, { passive: true });
 
   // 软键盘 visualViewport 实时抬升引擎：保证任何手机打字时输入框永远位于键盘正上方可见
   function syncMobileKeyboardViewport() {
@@ -581,14 +596,25 @@ function bindEvents() {
 
   $('#composeSheetBody').addEventListener('change', async (e) => {
     if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {
+      const input = e.target;
+      const uid = getActiveUser()?.id;
+      input.disabled = true;
+      setComposeProgress('正在压缩图片');
       try {
-        const compressed = await Mod.compressImageFile(e.target.files[0]);
+        const compressed = await Mod.compressImageFile(input.files[0]);
+        if (!input.isConnected || uid !== getActiveUser()?.id) return;
         ui.compose.uploadedPhoto = compressed;
         ui.compose.mediaId = '';
         renderComposeForm();
-        notifyToast(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
+        if (ui.activeSheet === 'composeSheet') notifyToast(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
       } catch (err) {
-        notifyToast(err.message || '图片读取失败', 'orange');
+        if (input.isConnected && ui.activeSheet === 'composeSheet') notifyToast(err.message || '图片读取失败', 'orange');
+      } finally {
+        if (input.isConnected) {
+          input.disabled = false;
+          input.value = '';
+          setComposeProgress();
+        }
       }
     }
   });
@@ -602,7 +628,6 @@ function bindEvents() {
   document.querySelectorAll('[data-close-sheet]').forEach((b) => {
     b.addEventListener('click', () => goBackOneLevel());
   });
-  $('#lightbox').addEventListener('click', () => $('#lightbox').classList.remove('open'));
 
   // 应用内的点击统一在这里分发：按 PHONE_CLICK_HANDLERS 的顺序逐个尝试，返回 true 即停止。
   phoneScreen.addEventListener('click', (e) => {

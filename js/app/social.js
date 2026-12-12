@@ -33,16 +33,7 @@ function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBa
     if (contextBadge) chat.contextBadge = contextBadge;
   }
   if (starterMsg) {
-    const t = formatClockHHMM();
-    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text: starterMsg, time: t, msgType: 'text' });
-    if (!IN_SHOWCASE && peerUserId && Cloud && Cloud.getSession()) {
-      Cloud.sendMessage({
-        receiverId: peerUserId,
-        content: starterMsg,
-        msgType: 'text',
-        contextBadge: chat.contextBadge,
-      }).catch(() => {});
-    }
+    sendChatText(starterMsg, { chat, generated: true });
   }
   save();
   if (openNow) openChatSheet(chat.id);
@@ -95,12 +86,38 @@ function openChatSheet(chatId) {
   }
 
   $('#chatSheetTitle').textContent = chat.peerName;
-  renderChatMessages(chat);
+  renderChatMessages(chat, true);
   openSheet('chatSheet');
 }
 
-function renderChatMessages(chat) {
+function chatAtEnd() {
   const body = $('#chatSheetBody');
+  return body.scrollHeight - body.scrollTop - body.clientHeight < 48;
+}
+
+function reachChatEnd() {
+  const chip = $('#chatNewMessages');
+  const chat = appState.chats.find((item) => item.id === ui.activeChatId);
+  if (document.hidden) return;
+  chip.hidden = true;
+  chip.textContent = '';
+  if (chat?.unread && ui.activeSheet === 'chatSheet') {
+    chat.unread = 0;
+    updateUnreadBadge();
+    if (!IN_SHOWCASE && chat.peerId) Cloud?.markMessagesRead(chat.peerId);
+  }
+}
+
+function renderChatMessages(chat, jumpToEnd = false) {
+  const body = $('#chatSheetBody');
+  const sameChat = body.dataset.chatId === chat.id;
+  const follow = jumpToEnd || !sameChat || chatAtEnd();
+  const oldTop = body.scrollTop;
+  const oldRows = sameChat ? Array.from(body.querySelectorAll('[data-chat-msg]')) : [];
+  const previousIds = new Set(oldRows.map((el) => el.dataset.chatMsg));
+  const anchor = !follow && oldRows.find((el) => el.offsetTop + el.offsetHeight > oldTop);
+  const inset = anchor ? anchor.offsetTop - oldTop : 0;
+  body.dataset.chatId = chat.id;
   const peerProf = chat.peerId ? social.profileMap[chat.peerId] : null;
   const onlineTxt = peerProf ? ` · ${formatPresenceText(peerProf.last_seen_at)}` : '';
   body.innerHTML = `
@@ -117,9 +134,9 @@ function renderChatMessages(chat) {
                   specialHtml = `<div class="bubble-special-card" data-chat-open-post="${esc(m.postId)}">✈️ <strong>转发的纸飞机动态</strong><br/>点击查看原帖详情 ›</div>`;
                 }
                 return `
-                  <div class="bubble-row ${m.from}">
+                  <div class="bubble-row ${m.from}${previousIds.has(m.id) ? ' existing' : ''}" data-chat-msg="${esc(m.id)}">
                     <div class="bubble">${esc(m.text)}${specialHtml}</div>
-                    <span class="bubble-time tabular-nums">${esc(m.time)}
+                    <span class="bubble-time tabular-nums" aria-live="polite">${esc(m.time)}
                       ${m.delivery === 'pending' ? ' · 发送中' : ''}
                       ${m.delivery === 'failed' ? ` · <button type="button" data-retry-message="${esc(m.id)}">发送失败，重试</button>` : ''}
                     </span>
@@ -131,27 +148,52 @@ function renderChatMessages(chat) {
       }
     </div>
   `;
-  body.scrollTop = body.scrollHeight;
+  if (follow) {
+    reachChatEnd();
+    body.scrollTop = body.scrollHeight;
+    return;
+  }
+  const current = anchor && Array.from(body.querySelectorAll('[data-chat-msg]')).find((el) => el.dataset.chatMsg === anchor.dataset.chatMsg);
+  body.scrollTop = current ? current.offsetTop - inset : oldTop;
+  const added = chat.messages.filter((m) => m.from === 'peer' && !previousIds.has(m.id)).length;
+  if (added) {
+    const chip = $('#chatNewMessages');
+    const count = added + (chip.hidden ? 0 : Number(chip.dataset.count));
+    chip.dataset.count = String(count);
+    chip.textContent = `↓  ${count} 条新消息`;
+    chip.hidden = false;
+  }
 }
 
 function sendChatText(text, extra = {}) {
-  if (!text || !ui.activeChatId) return;
-  const chat = appState.chats.find((c) => c.id === ui.activeChatId);
-  if (!chat) return;
+  const chat = extra.chat || appState.chats.find((c) => c.id === ui.activeChatId);
+  if (!text || !chat) return false;
 
   const msgType = extra.msgType || 'text';
   const postId = extra.postId || '';
   const t = formatClockHHMM();
   const cloudChat = !IN_SHOWCASE && chat.peerId && Cloud && Cloud.getSession();
-  const message = { id: cloudChat ? Cloud.mutationId() : `m_${Date.now()}`, from: 'me', text, time: t, msgType, postId };
+  if (!cloudChat && !IN_SHOWCASE && Cloud?.getConfig().enabled) {
+    notifyToast('当前无法发送，请检查账号和会话', 'orange');
+    return false;
+  }
+  if (chat.messages.some((m) => m.delivery === 'pending' && m.text === text && m.msgType === msgType && m.postId === postId)) {
+    notifyToast('这条消息正在发送', 'blue');
+    return false;
+  }
+  const message = {
+    id: cloudChat ? Cloud.mutationId() : `m_${Date.now()}`, from: 'me', text, time: t, msgType, postId,
+    generated: Boolean(extra.generated), confirmation: extra.confirmation,
+  };
   chat.messages.push(message);
-  save();
-  renderChatMessages(chat);
 
   if (cloudChat) {
-    deliverChatMessage(chat, message);
-    return;
+    deliverChatMessage(chat, message, true);
+    return true;
   }
+  save();
+  if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) renderChatMessages(chat, true);
+  if (message.confirmation) notifyToast(message.confirmation, 'green');
 
   if (IN_SHOWCASE) {
     setTimeout(() => {
@@ -178,70 +220,71 @@ function sendChatText(text, extra = {}) {
       if (ui.activeTab === 'messages') renderMessages();
     }, 850);
   }
+  return true;
 }
 
-async function deliverChatMessage(chat, message) {
+async function deliverChatMessage(chat, message, jumpToEnd = false) {
   const uid = getActiveUser()?.id;
   if (!uid || message.delivery === 'pending') return;
   message.delivery = 'pending';
-  D.rememberPendingMessage(uid, chat.peerId, message);
-  if (ui.activeChatId === chat.id) renderChatMessages(chat);
+  if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
+  if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) renderChatMessages(chat, jumpToEnd);
   try {
     await Cloud.sendMessage({
       id: message.id, receiverId: chat.peerId, content: message.text, msgType: message.msgType,
       contextBadge: chat.contextBadge || '好友私聊', postId: message.postId,
     });
     delete message.delivery;
+    // 保留到一次云端读回，避免先前发出的慢轮询盖掉刚刚发送成功的消息。
+    message.awaitingSync = true;
     D.acknowledgeSentMessages(uid, new Set([message.id]));
   } catch (error) {
-    message.delivery = 'failed';
-    D.rememberPendingMessage(uid, chat.peerId, message);
-    if (getActiveUser()?.id === uid) notifyToast(`消息发送失败：${error.message}`, 'orange');
+    if (getActiveUser()?.id !== uid) return;
+    const echoed = social.messages.some((m) => m.id === message.id && m.sender_id === uid);
+    if (echoed) {
+      delete message.delivery;
+      D.acknowledgeSentMessages(uid, new Set([message.id]));
+    } else {
+      message.delivery = 'failed';
+      if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
+      notifyToast(`消息发送失败：${error.message}`, 'orange');
+    }
   }
   if (getActiveUser()?.id !== uid) return;
   save();
+  if (ui.activeTab === 'messages') renderMessages();
+  if (!message.delivery && message.confirmation) notifyToast(message.confirmation, 'green');
   const current = appState.chats.find((item) => item.id === chat.id);
-  if (current && ui.activeSheet === 'chatSheet' && ui.activeChatId === current.id) renderChatMessages(current);
+  if (current && ui.activeSheet === 'chatSheet' && ui.activeChatId === current.id) {
+    renderChatMessages(current);
+    const button = $('#chatForm .send-circle-btn');
+    if (message.delivery === 'failed') shakeElement(button);
+    else if (message.msgType === 'text' && !message.generated) {
+      fx('send');
+      flyPaperPlane(button);
+    }
+  }
 }
 
-async function sendQuickSocialAction(targetUid, kind, postObj = null) {
+function sendQuickSocialAction(targetUid, kind, postObj = null) {
   if (!requireAuth('好友互动')) return;
   const u = resolveUserProfile(targetUid);
+  const context = { poke: '好友互动', game: '《断链》约战', post_share: '转发纸飞机' }[kind];
+  if (!context || (kind === 'post_share' && !postObj)) return;
+  const chat = openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1),
+    context, '', kind === 'game', targetUid);
   if (kind === 'poke') {
-    const chat = openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1), '好友互动', '', false, targetUid);
-    const t = formatClockHHMM();
-    const text = `👋 戳了戳 ${u.nickname}：在吗，来看看纸飞机～`;
-    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: t, msgType: 'poke' });
-    save();
-    if (!IN_SHOWCASE && Cloud && Cloud.getSession()) {
-      Cloud.sendMessage({ receiverId: targetUid, content: text, msgType: 'poke', contextBadge: '好友戳一戳' }).catch(() => {});
-    }
-    notifyToast(`已戳了戳 ${u.nickname} 👋`, 'blue');
-    return;
-  }
-  if (kind === 'game') {
-    openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1), '《断链》约战', '', true, targetUid);
-    sendChatText(`🎮 邀你来一局《断链 · 1V1 格斗》！点下方卡片直接横屏开打`, { msgType: 'game_invite' });
-    notifyToast(`已向 ${u.nickname} 发出《断链》约战邀请`, 'green');
-    return;
-  }
-  if (kind === 'post_share' && postObj) {
-    const chat = openOrCreateChat(u.nickname, u.college, u.avatar_bg, (u.nickname || '同').slice(0, 1), '转发纸飞机', '', false, targetUid);
+    sendChatText(`👋 戳了戳 ${u.nickname}：在吗，来看看纸飞机～`,
+      { chat, msgType: 'poke', confirmation: `已戳了戳 ${u.nickname} 👋` });
+  } else if (kind === 'game') {
+    sendChatText('🎮 邀你来一局《断链 · 1V1 格斗》！点下方卡片直接横屏开打',
+      { chat, msgType: 'game_invite', confirmation: `已向 ${u.nickname} 发出《断链》约战邀请` });
+  } else {
     const snippet = postObj.content.slice(0, 48) + (postObj.content.length > 48 ? '…' : '');
-    const text = `✈️ 给你转发了一条动态：「${snippet}」`;
-    chat.messages.push({ id: `m_${Date.now()}`, from: 'me', text, time: formatClockHHMM(), msgType: 'post_share', postId: postObj.id });
-    save();
-    if (!IN_SHOWCASE && Cloud && Cloud.getSession()) {
-      Cloud.sendMessage({
-        receiverId: targetUid,
-        content: text,
-        msgType: 'post_share',
-        contextBadge: '转发纸飞机',
-        postId: postObj.id,
-      }).catch(() => {});
-    }
-    closeAllSheets();
-    notifyToast(`已转发给 ${u.nickname}`, 'green');
+    const accepted = sendChatText(`✈️ 给你转发了一条动态：「${snippet}」`, {
+      chat, msgType: 'post_share', postId: postObj.id, confirmation: `已转发给 ${u.nickname}`,
+    });
+    if (accepted) closeAllSheets();
   }
 }
 
@@ -378,10 +421,7 @@ function submitChatMessage(e) {
   const input = $('#chatInput');
   const text = input.value.trim();
   if (!text) return;
-  input.value = '';
-  fx('send');
-  flyPaperPlane($('#chatForm .send-circle-btn'));
-  sendChatText(text);
+  if (sendChatText(text)) input.value = '';
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：打开私信会话。返回 true 表示已处理。
