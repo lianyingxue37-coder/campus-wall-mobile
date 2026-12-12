@@ -4590,3 +4590,142 @@ body.theme-dark .ai-sub-hero {
 body.theme-dark .ai-plan-card {
   background: rgba(18, 26, 44, 0.8);
 }
+
+/* ==========================================================================
+   iOS 式动效（js/app/motion.js）：纸飞机起飞、数字滚动、长按预览菜单
+   ========================================================================== */
+
+/* 1. 纸飞机起飞：从发送键飞出的那一只 */
+.paper-plane-flight {
+  position: absolute;
+  z-index: 90;
+  width: 18px;
+  height: 18px;
+  color: var(--hig-blue);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+}
+.paper-plane-flight svg {
+  display: block;
+  filter: drop-shadow(0 3px 6px rgba(0, 122, 255, 0.28));
+}
+
+/* 2. 数字滚动：只有变了的那几位上下换位，其余数字不动 */
+.roll-cell {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  vertical-align: bottom;
+  line-height: inherit;
+}
+.roll-old {
+  position: absolute;
+  inset: 0;
+  text-align: center;
+}
+.roll-new {
+  display: inline-block;
+}
+
+/* 3. 长按预览：帖子浮起、背景虚化、快捷菜单 */
+@media (pointer: coarse) {
+  /* 长按交给预览菜单，不弹系统的选字和链接菜单；需要复制时用菜单里的「复制文字」 */
+  .post-card {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+.post-card.peek-source {
+  visibility: hidden;
+}
+.post-peek-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 85;
+}
+.post-peek-layer.closing {
+  pointer-events: none;
+}
+.post-peek-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.16);
+  -webkit-backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
+}
+body.theme-dark .post-peek-backdrop {
+  background: rgba(0, 0, 0, 0.42);
+}
+.post-peek-card {
+  position: absolute;
+  transform-origin: top center;
+  pointer-events: none;
+  border-radius: 22px;
+  overflow: hidden;
+  background: var(--hig-card);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.22), 0 2px 8px rgba(0, 0, 0, 0.08);
+  will-change: transform;
+}
+.post-peek-card .post-card {
+  margin: 0;
+}
+.post-peek-menu {
+  position: absolute;
+  width: 250px;
+  max-width: calc(100% - 24px);
+  border-radius: 16px;
+  overflow: hidden;
+  transform-origin: top left;
+  background: var(--lg-bg-sheet);
+  -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  backdrop-filter: blur(24px) saturate(1.6);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.2);
+  border: 0.5px solid var(--hig-border-strong);
+}
+.post-peek-item {
+  width: 100%;
+  min-height: 46px;
+  padding: 0 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  border: none;
+  background: transparent;
+  color: var(--hig-text-1);
+  font: inherit;
+  font-size: 17px;
+  text-align: left;
+  cursor: pointer;
+}
+.post-peek-item + .post-peek-item {
+  border-top: 0.5px solid var(--hig-divider);
+}
+.post-peek-item:active,
+.post-peek-item:focus-visible {
+  background: var(--hig-divider);
+  outline: none;
+}
+.post-peek-item:focus-visible {
+  box-shadow: inset 0 0 0 2px var(--hig-blue);
+}
+.post-peek-item svg {
+  flex-shrink: 0;
+  color: var(--hig-text-2);
+}
+
+/* 系统「降低透明度」：去掉毛玻璃，换成实色 */
+@media (prefers-reduced-transparency: reduce) {
+  .post-peek-backdrop {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: rgba(0, 0, 0, 0.45);
+  }
+  .post-peek-menu {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    background: var(--hig-card);
+  }
+}

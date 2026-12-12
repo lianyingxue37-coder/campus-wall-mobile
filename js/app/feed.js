@@ -155,9 +155,9 @@ function renderStructuredModule(post) {
         return `
             <button type="button" class="poll-opt lg-tactile ${isSelected ? 'selected' : ''}"
               data-action="vote" data-id="${post.id}" data-opt="${opt.id}">
-              <span class="poll-fill" style="width: ${hasVoted ? pct : 0}%"></span>
+              <span class="poll-fill" data-fill="${esc(post.id)}:${esc(opt.id)}" style="width: ${hasVoted ? pct : 0}%"></span>
               <span class="poll-opt-label">${isSelected ? '✓ ' : ''}${esc(opt.label)}</span>
-              <span class="poll-opt-pct tabular-nums">${hasVoted ? `${pct}%` : '投票'}</span>
+              <span class="poll-opt-pct tabular-nums" ${hasVoted ? `data-roll="pct:${esc(post.id)}:${esc(opt.id)}"` : ''}>${hasVoted ? `${pct}%` : '投票'}</span>
             </button>
           `;
       })
@@ -166,7 +166,7 @@ function renderStructuredModule(post) {
         <div class="structured-box">
           <div class="poll-list">${optsHtml}</div>
           <div class="poll-foot tabular-nums">
-            <span>共 ${totalVotes} 人参与投票</span>
+            <span>共 <span data-roll="votes:${esc(post.id)}">${totalVotes}</span> 人参与投票</span>
             <span>${esc(m.endsIn || '进行中')}</span>
           </div>
         </div>
@@ -269,7 +269,7 @@ function renderPostCard(post, options = {}) {
             <div class="post-actions">
               <button type="button" class="action-btn lg-tactile" data-action="detail" data-id="${post.id}" aria-label="评论">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>
-                <span class="tabular-nums">${post.comments.length}</span>
+                <span class="tabular-nums" data-roll="cmt:${esc(post.id)}">${post.comments.length}</span>
               </button>
 
               <button type="button" class="action-btn lg-tactile" data-action="share" data-id="${post.id}" aria-label="转发">
@@ -279,7 +279,7 @@ function renderPostCard(post, options = {}) {
 
               <button type="button" class="action-btn lg-tactile ${post.liked ? 'liked' : ''}" data-action="like" data-id="${post.id}" aria-label="点赞">
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="${post.liked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>
-                <span class="tabular-nums">${post.likes}</span>
+                <span class="tabular-nums" data-roll="like:${esc(post.id)}">${post.likes}</span>
               </button>
 
               ${

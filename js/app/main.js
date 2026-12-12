@@ -54,6 +54,7 @@ function init() {
   renderFeed();
   updateUnreadBadge();
   bindEvents();
+  bindMotion();
   handleReturnFromGame();
   // 首屏动态先画出来，再从底部弹出注册页
   setTimeout(promptSignUpOnLaunch, 350);

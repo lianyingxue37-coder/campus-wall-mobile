@@ -32,7 +32,42 @@
     send: [10, 26, 16],
     notify: [16, 42, 20],
     warn: [20, 38, 20],
+    lift: [12],
   };
+
+  // 原生 App 里装了 @capacitor/haptics 时改用系统触感（iPhone 的 Taptic Engine），按苹果的三类用法对应：
+  // 轻点 / 浮起用 impact，发送成功和提醒用 notification。网页版 iPhone 不支持 navigator.vibrate，没有震动。
+  const NATIVE_HAPTICS = {
+    tap: ['impact', 'LIGHT'],
+    switch: ['impact', 'LIGHT'],
+    back: ['impact', 'LIGHT'],
+    refresh: ['impact', 'MEDIUM'],
+    lift: ['impact', 'MEDIUM'],
+    like: ['impact', 'MEDIUM'],
+    send: ['notification', 'SUCCESS'],
+    notify: ['notification', 'SUCCESS'],
+    warn: ['notification', 'WARNING'],
+  };
+  const IMPACT_STEPS = ['LIGHT', 'MEDIUM', 'HEAVY'];
+
+  function nativeHaptics() {
+    const cap = global.Capacitor;
+    if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
+    return (cap.Plugins && cap.Plugins.Haptics) || null;
+  }
+
+  function playNativeHaptic(plugin, type) {
+    const [kind, value] = NATIVE_HAPTICS[type] || NATIVE_HAPTICS.tap;
+    try {
+      if (kind === 'notification') {
+        Promise.resolve(plugin.notification({ type: value })).catch(() => {});
+        return;
+      }
+      const shift = state.hapticLevel === 'strong' ? 1 : state.hapticLevel === 'light' ? -1 : 0;
+      const idx = Math.min(2, Math.max(0, IMPACT_STEPS.indexOf(value) + shift));
+      Promise.resolve(plugin.impact({ style: IMPACT_STEPS[idx] })).catch(() => {});
+    } catch {}
+  }
 
   function ensureContext() {
     if (!AudioCtx) return null;
@@ -73,6 +108,11 @@
 
   function vibrate(type = 'tap', force = false) {
     if (!force && !state.hapticEnabled) return;
+    const plugin = nativeHaptics();
+    if (plugin) {
+      playNativeHaptic(plugin, type);
+      return;
+    }
     if (!navigator || typeof navigator.vibrate !== 'function') return;
     const base = HAPTIC_PATTERNS[type] || HAPTIC_PATTERNS.tap;
     const scale = HAPTIC_SCALE[state.hapticLevel] || 1;

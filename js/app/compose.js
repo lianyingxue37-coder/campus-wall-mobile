@@ -447,6 +447,7 @@ async function submitNewPost() {
       if (!privateMedia && upload.media) newPost.media = [upload.media];
     } catch (error) {
       saveComposeDraft();
+      shakeElement($('#submitPostBtn'));
       notifyToast(`发布失败，草稿已保留：${error.message}`, 'orange');
       return;
     } finally {
@@ -460,6 +461,8 @@ async function submitNewPost() {
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
   save();
+  // 纸飞机从「发布」键起飞，要在面板收起前取到按钮位置
+  flyPaperPlane($('#submitPostBtn'));
   closeAllSheets();
 
   ui.feedCategory = 'all';

@@ -19,6 +19,7 @@ const ASSETS = [
   './js/data.js?v=2.12.5',
   './js/app/core.js?v=2.12.5',
   './js/app/shell.js?v=2.12.5',
+  './js/app/motion.js?v=2.12.5',
   './js/app/notifications.js?v=2.12.5',
   './js/app/feed.js?v=2.12.5',
   './js/app/tabs.js?v=2.12.5',

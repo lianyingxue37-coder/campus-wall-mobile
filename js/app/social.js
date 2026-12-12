@@ -380,6 +380,7 @@ function submitChatMessage(e) {
   if (!text) return;
   input.value = '';
   fx('send');
+  flyPaperPlane($('#chatForm .send-circle-btn'));
   sendChatText(text);
 }
 

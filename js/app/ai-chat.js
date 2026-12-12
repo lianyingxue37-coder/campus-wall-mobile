@@ -259,6 +259,7 @@ async function sendAiPrompt(rawText) {
   renderAiSessionBar();
   renderAiChatBody();
   fx('send');
+  flyPaperPlane(sendBtn);
 
   const payloadMessages = ui.ai.messages.slice(0, replyIdx).slice(-14);
   try {

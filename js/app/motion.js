@@ -1,0 +1,430 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · iOS 式动效
+ * - 纸飞机起飞：评论、私信、发帖、问蓝色大肥鱼发送成功时，发送键里的纸飞机飞出去，再弹回一只新的；发送失败时按钮左右轻摇。
+ * - 数字滚动：点赞数、评论数、投票百分比变化时，变了的那几位数字上下滚动换位（类似 iOS 的数字内容过渡）；投票条按弹簧长到新比例。
+ * - 长按预览：手指按住帖子约 0.4 秒（电脑上右键），帖子浮起、背景虚化，弹出收藏 / 转发 / 复制文字 / 编辑菜单。
+ * 思路参考 stringers 动效库（MIT，github.com/komako-workshop/stringers）的 send-paper-plane-micro-flight、
+ * motion-blur-rolling-counter 和 contextual-quick-action-popover，用网页技术重写，没有用它的源码。
+ * 系统「减弱动态效果」或「我的 → 精简省电动效」打开时：纸飞机和数字滚动直接跳过，长按菜单只淡入淡出。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+const REDUCE_MOTION_QUERY = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+
+function motionAllowed() {
+  if (REDUCE_MOTION_QUERY && REDUCE_MOTION_QUERY.matches) return false;
+  return appState.preferences.motionTier !== 'lite';
+}
+
+// 读 liquid-glass.css 里的弹簧曲线（smooth / snappy / bouncy），给 Web Animations 用
+const springEasingCache = {};
+function springEasing(name = 'snappy') {
+  if (!springEasingCache[name]) {
+    const prop = name === 'smooth' ? '--lg-spring' : name === 'bouncy' ? '--lg-spring-bounce' : '--lg-spring-snappy';
+    const value = getComputedStyle(document.documentElement).getPropertyValue(prop).trim();
+    springEasingCache[name] = value || 'cubic-bezier(0.25, 1, 0.5, 1)';
+  }
+  return springEasingCache[name];
+}
+
+function playMotion(el, keyframes, options) {
+  try {
+    return el.animate(keyframes, options);
+  } catch {
+    // 个别旧 WebView 不认 linear() 曲线
+    return el.animate(keyframes, { ...options, easing: 'ease-out' });
+  }
+}
+
+// ─── 纸飞机起飞（发送成功） ────────────────────────────────
+const PAPER_PLANE_SVG =
+  '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>';
+
+function flyPaperPlane(sourceEl) {
+  if (IN_SHOWCASE || !sourceEl || !sourceEl.isConnected || !motionAllowed()) return;
+  const icon = sourceEl.querySelector('svg');
+  const anchor = (icon || sourceEl).getBoundingClientRect();
+  if (!anchor.width) return;
+  const host = phoneScreen.getBoundingClientRect();
+  const plane = document.createElement('span');
+  plane.className = 'paper-plane-flight';
+  plane.innerHTML = PAPER_PLANE_SVG;
+  plane.style.left = `${anchor.left - host.left + anchor.width / 2}px`;
+  plane.style.top = `${anchor.top - host.top + anchor.height / 2}px`;
+  phoneScreen.appendChild(plane);
+
+  // 先往后下方蓄一下力，再加速朝右上方飞远、变小、淡出
+  const flight = playMotion(
+    plane,
+    [
+      { transform: 'translate(-50%, -50%) translate(0, 0) rotate(0deg) scale(1)', opacity: 1, easing: 'cubic-bezier(0.3, 0, 0.4, 1)' },
+      { transform: 'translate(-50%, -50%) translate(-5px, 6px) rotate(-8deg) scale(1.12)', opacity: 1, offset: 0.2, easing: 'cubic-bezier(0.55, 0, 0.8, 0.4)' },
+      { transform: 'translate(-50%, -50%) translate(64px, -210px) rotate(14deg) scale(0.42)', opacity: 0 },
+    ],
+    { duration: 640, fill: 'forwards' }
+  );
+  flight.onfinish = () => plane.remove();
+  flight.oncancel = () => plane.remove();
+  // 页面中途被切到后台时动画会暂停，保底按时清掉
+  setTimeout(() => plane.remove(), 1500);
+
+  // 按钮里原来的图标先藏起来，飞机离开后弹回一只新的
+  if (icon) {
+    playMotion(icon, [{ transform: 'scale(0.25)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], {
+      duration: 520,
+      delay: 260,
+      easing: springEasing('bouncy'),
+      fill: 'backwards',
+    });
+  }
+}
+
+// 发送失败：按钮像 iOS 输错密码那样左右轻摇，配一次警示触感
+function shakeElement(el) {
+  if (!el || !el.isConnected) return;
+  fx('warn', { sound: false });
+  if (!motionAllowed()) return;
+  playMotion(
+    el,
+    [
+      { transform: 'translateX(0)' },
+      { transform: 'translateX(-7px)' },
+      { transform: 'translateX(6px)' },
+      { transform: 'translateX(-4px)' },
+      { transform: 'translateX(2px)' },
+      { transform: 'translateX(0)' },
+    ],
+    { duration: 420, easing: 'ease-out' }
+  );
+}
+
+// ─── 数字滚动与投票条 ──────────────────────────────────────
+// 模板里给数字加 data-roll="键"、给投票条加 data-fill="键"。每次重新渲染后比较同一个键上次显示的值，
+// 变了就播放过渡。只有出现在屏幕里的元素才播放，一次最多 12 个，避免首次同步时满屏一起动。
+const lastShownValues = new Map();
+let valueScanQueued = false;
+
+function scheduleValueScan() {
+  if (valueScanQueued) return;
+  valueScanQueued = true;
+  requestAnimationFrame(() => {
+    valueScanQueued = false;
+    scanValueChanges();
+  });
+}
+
+function scanValueChanges() {
+  const fresh = document.querySelectorAll('[data-roll]:not([data-roll-seen]), [data-fill]:not([data-roll-seen])');
+  if (!fresh.length) return;
+  const animate = motionAllowed();
+  const viewHeight = window.innerHeight || 800;
+  const updates = new Map();
+  let budget = 12;
+  fresh.forEach((el) => {
+    el.dataset.rollSeen = '1';
+    const isFill = el.hasAttribute('data-fill');
+    const key = isFill ? `fill:${el.dataset.fill}` : `roll:${el.dataset.roll}`;
+    const value = isFill ? parseFloat(el.style.width) || 0 : el.textContent.trim();
+    const prev = lastShownValues.get(key);
+    updates.set(key, value);
+    if (!animate || prev === undefined || prev === value || budget <= 0) return;
+    const rect = el.getBoundingClientRect();
+    if (!rect.height || rect.bottom < 0 || rect.top > viewHeight) return;
+    budget -= 1;
+    if (isFill) {
+      playMotion(el, [{ width: `${prev}%` }, { width: `${value}%` }], { duration: 760, easing: springEasing('snappy') });
+    } else {
+      rollText(el, String(prev), String(value));
+    }
+  });
+  updates.forEach((value, key) => lastShownValues.set(key, value));
+}
+
+function rollText(el, from, to) {
+  const goingUp = !(Number(to) < Number(from));
+  const width = Math.max(from.length, to.length);
+  const a = from.padStart(width, ' ');
+  const b = to.padStart(width, ' ');
+  const cells = [];
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < width; i++) {
+    if (a[i] === b[i]) {
+      frag.append(b[i] === ' ' ? '' : b[i]);
+      continue;
+    }
+    const cell = document.createElement('span');
+    cell.className = 'roll-cell';
+    const oldCh = document.createElement('span');
+    oldCh.className = 'roll-old';
+    oldCh.setAttribute('aria-hidden', 'true');
+    oldCh.textContent = a[i] === ' ' ? '' : a[i];
+    const newCh = document.createElement('span');
+    newCh.className = 'roll-new';
+    newCh.textContent = b[i] === ' ' ? '' : b[i];
+    cell.append(oldCh, newCh);
+    frag.append(cell);
+    cells.push([oldCh, newCh]);
+  }
+  if (!cells.length) return;
+  el.textContent = '';
+  el.append(frag);
+  const dir = goingUp ? 1 : -1;
+  const runs = [];
+  // 从个位往高位依次滚，间隔 28ms
+  cells.reverse().forEach(([oldCh, newCh], idx) => {
+    const timing = { duration: 460, delay: idx * 28, easing: springEasing('snappy'), fill: 'both' };
+    runs.push(
+      playMotion(oldCh, [
+        { transform: 'translateY(0)', opacity: 1, filter: 'blur(0)' },
+        { transform: `translateY(${-90 * dir}%)`, opacity: 0, filter: 'blur(1.5px)' },
+      ], timing).finished,
+      playMotion(newCh, [
+        { transform: `translateY(${90 * dir}%)`, opacity: 0, filter: 'blur(1.5px)' },
+        { transform: 'translateY(0)', opacity: 1, filter: 'blur(0)' },
+      ], timing).finished
+    );
+  });
+  Promise.all(runs)
+    .catch(() => {})
+    .then(() => {
+      if (el.isConnected) el.textContent = to;
+    });
+}
+
+// ─── 长按预览菜单 ──────────────────────────────────────────
+const PEEK_HOLD_MS = 420;
+const PEEK_ICONS = {
+  bookmark: '<path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/>',
+  share: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  copy: '<rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/>',
+};
+let postPeek = null;
+
+function bindPostPeek() {
+  let hold = null;
+  let suppressClickUntil = 0;
+  const cancelHold = () => {
+    if (hold) clearTimeout(hold.timer);
+    hold = null;
+  };
+
+  phoneScreen.addEventListener(
+    'pointerdown',
+    (e) => {
+      if (e.pointerType !== 'touch' || postPeek || e.isPrimary === false) return;
+      const card = e.target.closest('.post-card[data-post-id]');
+      if (!card || e.target.closest('button, a, input, textarea, select, [data-zoom-img], .poll-opt')) return;
+      cancelHold();
+      hold = {
+        pointerId: e.pointerId,
+        x: e.clientX,
+        y: e.clientY,
+        timer: setTimeout(() => {
+          hold = null;
+          if (!card.isConnected) return;
+          suppressClickUntil = Date.now() + 700;
+          openPostPeek(card);
+        }, PEEK_HOLD_MS),
+      };
+    },
+    { passive: true }
+  );
+  phoneScreen.addEventListener(
+    'pointermove',
+    (e) => {
+      if (hold && e.pointerId === hold.pointerId && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 10) cancelHold();
+    },
+    { passive: true }
+  );
+  // 只认按下的那根手指：别的手指或鼠标移动不打断长按
+  const endHold = (e) => {
+    if (hold && e.pointerId === hold.pointerId) cancelHold();
+  };
+  phoneScreen.addEventListener('pointerup', endHold, { passive: true });
+  phoneScreen.addEventListener('pointercancel', endHold, { passive: true });
+  scrollViewport.addEventListener('scroll', cancelHold, { passive: true });
+
+  // 长按松手后浏览器还会补发一次点击，别让它误开帖子详情
+  phoneScreen.addEventListener(
+    'click',
+    (e) => {
+      if (Date.now() < suppressClickUntil && !e.target.closest('.post-peek-layer')) {
+        e.stopPropagation();
+        e.preventDefault();
+      }
+    },
+    true
+  );
+
+  // 电脑上右键打开同一个菜单；安卓长按也会发 contextmenu，这里只负责拦掉系统菜单
+  phoneScreen.addEventListener('contextmenu', (e) => {
+    const card = e.target.closest('.post-card[data-post-id]');
+    if (!card || e.target.closest('input, textarea, [data-zoom-img]') || card.closest('.post-peek-layer')) return;
+    if (String(window.getSelection ? window.getSelection() : '').trim()) return;
+    e.preventDefault();
+    if (postPeek || hold || Date.now() < suppressClickUntil) return;
+    openPostPeek(card);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && postPeek) closePostPeek();
+  });
+}
+
+function buildPeekItems(post) {
+  const me = getActiveUser();
+  const own = Boolean(me && post.authorId === me.id);
+  const items = [];
+  if (!own) items.push({ attrs: `data-action="bookmark" data-id="${esc(post.id)}"`, label: post.bookmarked ? '取消收藏' : '收藏', icon: 'bookmark' });
+  items.push({ attrs: `data-action="share" data-id="${esc(post.id)}"`, label: '转发给好友', icon: 'share' });
+  items.push({ attrs: 'data-peek-copy="1"', label: '复制文字', icon: 'copy' });
+  if (own && !IN_SHOWCASE) items.push({ attrs: `data-action="edit-post" data-id="${esc(post.id)}"`, label: '编辑', icon: 'edit' });
+  return items
+    .map(
+      (item) => `
+        <button type="button" role="menuitem" class="post-peek-item" ${item.attrs}>
+          <span>${item.label}</span>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${PEEK_ICONS[item.icon]}</svg>
+        </button>`
+    )
+    .join('');
+}
+
+function openPostPeek(card) {
+  const post = appState.posts.find((p) => p.id === card.dataset.postId);
+  if (!post || postPeek) return;
+  const host = phoneScreen.getBoundingClientRect();
+  const rect = card.getBoundingClientRect();
+  const animate = motionAllowed();
+
+  const layer = document.createElement('div');
+  layer.className = 'post-peek-layer';
+  layer.innerHTML = `
+      <div class="post-peek-backdrop"></div>
+      <div class="post-peek-card" aria-hidden="true"></div>
+      <div class="post-peek-menu" role="menu" aria-label="帖子快捷操作">${buildPeekItems(post)}</div>
+    `;
+  const holder = layer.querySelector('.post-peek-card');
+  const clone = card.cloneNode(true);
+  clone.inert = true;
+  holder.appendChild(clone);
+  holder.style.left = `${rect.left - host.left}px`;
+  holder.style.top = `${rect.top - host.top}px`;
+  holder.style.width = `${rect.width}px`;
+  phoneScreen.appendChild(layer);
+
+  const menu = layer.querySelector('.post-peek-menu');
+  const menuH = menu.offsetHeight;
+  const menuW = menu.offsetWidth;
+  // 顶部留出状态栏：和轻提示用同一个安全区高度
+  const toastWrap = $('.app-toast-wrap');
+  const safeTop = Math.max(16, (toastWrap && parseFloat(getComputedStyle(toastWrap).top)) || 16);
+  const safeBottom = 24;
+  const gap = 10;
+  // 帖子太高时按 iOS 的做法缩小，保证帖子和菜单一起放得下
+  const room = host.height - safeTop - safeBottom - gap - menuH;
+  const scale = Math.max(0.5, Math.min(1.02, room / rect.height));
+  const startTop = rect.top - host.top;
+  const targetTop = Math.min(Math.max(safeTop, startTop), host.height - safeBottom - menuH - gap - rect.height * scale);
+  const dy = targetTop - startTop;
+  menu.style.top = `${targetTop + rect.height * scale + gap}px`;
+  menu.style.left = `${Math.min(Math.max(12, rect.left - host.left + 12), host.width - menuW - 12)}px`;
+
+  card.classList.add('peek-source');
+  postPeek = { layer, holder, card, dy, scale };
+  fx('lift', { sound: false });
+
+  const lift = [{ transform: 'translateY(0) scale(1)' }, { transform: `translateY(${dy}px) scale(${scale})` }];
+  if (animate) {
+    playMotion(layer.querySelector('.post-peek-backdrop'), [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out', fill: 'both' });
+    playMotion(holder, lift, { duration: 520, easing: springEasing('snappy'), fill: 'both' });
+    playMotion(menu, [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], {
+      duration: 460,
+      delay: 60,
+      easing: springEasing('bouncy'),
+      fill: 'both',
+    });
+  } else {
+    holder.style.transform = lift[1].transform;
+    playMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+  }
+
+  layer.addEventListener('click', (e) => {
+    if (e.target.closest('.post-peek-backdrop')) {
+      closePostPeek();
+      return;
+    }
+    const item = e.target.closest('.post-peek-item');
+    if (!item) return;
+    if (item.dataset.peekCopy) {
+      e.stopPropagation();
+      copyPostText(post);
+    }
+    // 收藏 / 转发 / 编辑照常交给 PHONE_CLICK_HANDLERS 处理，处理完再收起菜单
+    requestAnimationFrame(() => closePostPeek());
+  });
+  menu.querySelector('.post-peek-item')?.focus({ preventScroll: true });
+}
+
+function closePostPeek() {
+  const peek = postPeek;
+  if (!peek) return;
+  postPeek = null;
+  const { layer, holder, card } = peek;
+  let finished = false;
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    layer.remove();
+    card.classList.remove('peek-source');
+  };
+  if (!motionAllowed()) {
+    finish();
+    return;
+  }
+  // 帖子落回原位（列表刷新过就落回新渲染的同一条），菜单收拢
+  const current = document.querySelector(`.post-card[data-post-id="${CSS.escape(card.dataset.postId)}"]:not(.post-peek-layer *)`);
+  const host = phoneScreen.getBoundingClientRect();
+  const holderTop = parseFloat(holder.style.top) || 0;
+  const backTop = current && current.isConnected ? current.getBoundingClientRect().top - host.top : holderTop;
+  layer.classList.add('closing');
+  playMotion(layer.querySelector('.post-peek-menu'), [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.6)', opacity: 0 }], {
+    duration: 180,
+    easing: 'ease-in',
+    fill: 'forwards',
+  });
+  playMotion(layer.querySelector('.post-peek-backdrop'), [{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' });
+  const land = playMotion(
+    holder,
+    [
+      { transform: `translateY(${peek.dy}px) scale(${peek.scale})` },
+      { transform: `translateY(${backTop - holderTop}px) scale(1)` },
+    ],
+    { duration: 380, easing: springEasing('smooth'), fill: 'forwards' }
+  );
+  land.onfinish = finish;
+  land.oncancel = finish;
+  // 页面中途被切到后台时动画会暂停，保底按时收尾，不让蒙层挡住页面
+  setTimeout(finish, 700);
+}
+
+async function copyPostText(post) {
+  try {
+    await navigator.clipboard.writeText(post.content || '');
+    fx('tap', { sound: false });
+    notifyToast('已复制帖子文字', 'blue');
+  } catch {
+    notifyToast('复制失败：浏览器没有给剪贴板权限，可以按住文字手动复制', 'orange');
+  }
+}
+
+// 启动时调用一次：长按菜单 + 渲染后自动检查数字变化
+function bindMotion() {
+  bindPostPeek();
+  if (typeof MutationObserver === 'function') {
+    new MutationObserver(scheduleValueScan).observe(phoneScreen, { childList: true, subtree: true });
+  }
+  scheduleValueScan();
+}

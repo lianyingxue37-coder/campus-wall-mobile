@@ -127,6 +127,7 @@ async function submitComment(e) {
       if (getActiveUser()?.id !== me.id) return;
     } catch (error) {
       pendingComment.sending = false;
+      shakeElement($('#commentForm .send-circle-btn'));
       notifyToast(`评论发送失败：${error.message}`, 'orange');
       return;
     }
@@ -137,6 +138,7 @@ async function submitComment(e) {
   save();
   refreshCurrentTab();
   fx('send');
+  flyPaperPlane($('#commentForm .send-circle-btn'));
   notifyToast('评论已送达', 'blue');
 }
 
