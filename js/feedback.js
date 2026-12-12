@@ -35,8 +35,9 @@
     lift: [12],
   };
 
-  // 原生 App 里装了 @capacitor/haptics 时改用系统触感（iPhone 的 Taptic Engine），按苹果的三类用法对应：
-  // 轻点 / 浮起用 impact，发送成功和提醒用 notification。网页版 iPhone 不支持 navigator.vibrate，没有震动。
+  // 原生 App（安卓 APK、iOS IPA）用 @capacitor/haptics 的系统触感（iPhone 是 Taptic Engine），按苹果的三类用法对应：
+  // 轻点 / 浮起用 impact，发送成功和提醒用 notification。插件由原生外壳注入到 Capacitor.Plugins，网页包里不用再引脚本；
+  // 网页版和没有这个插件的旧安装包退回 navigator.vibrate（网页版 iPhone 不支持，没有震动）。
   const NATIVE_HAPTICS = {
     tap: ['impact', 'LIGHT'],
     switch: ['impact', 'LIGHT'],
