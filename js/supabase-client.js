@@ -170,6 +170,26 @@
 
   let refreshInFlight = null;
 
+  // 只有登录服务明确说 refresh_token 作废了（改了密码、在别处退出、过期）才算登录失效。
+  // 断网、超时、5xx、加速线路自己返回的 401 拦截页都不算，免得一次网络问题就把人踢下线。
+  async function isDeadRefreshToken(res) {
+    if (res.status !== 400 && res.status !== 401 && res.status !== 403) return false;
+    let body = null;
+    try {
+      body = await res.json();
+    } catch {
+      return false;
+    }
+    if (!body || typeof body !== 'object') return false;
+    const code = String(body.error_code || '');
+    const text = String(body.msg || body.error_description || body.message || '');
+    return (
+      body.error === 'invalid_grant' ||
+      /^(refresh_token_not_found|refresh_token_already_used|session_not_found|session_expired|user_not_found|user_banned)$/.test(code) ||
+      /invalid refresh token/i.test(text)
+    );
+  }
+
   async function refreshSession() {
     if (refreshInFlight) return refreshInFlight;
     const sess = getSession();
@@ -192,7 +212,18 @@
           },
           8000
         );
-        if (!res.ok) return null;
+        if (!res.ok) {
+          if (await isDeadRefreshToken(res)) {
+            // 别的标签页可能刚用同一个 refresh_token 续期成功，本地已经是新的登录信息了
+            const latest = getSession();
+            if (latest && latest.refresh_token && latest.refresh_token !== sess.refresh_token) return latest;
+            setSession(null);
+            if (typeof global.dispatchEvent === 'function' && typeof global.CustomEvent === 'function') {
+              global.dispatchEvent(new global.CustomEvent('campus-auth-expired'));
+            }
+          }
+          return null;
+        }
         const data = await res.json();
         if (data && data.access_token) {
           setSession(data);

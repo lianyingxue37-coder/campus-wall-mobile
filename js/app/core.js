@@ -199,6 +199,7 @@ const ui = {
   cachedAnnouncement: null,
   profileTab: 'mine',
   authMode: 'login',       // 'login' | 'register'
+  authWelcome: false,      // 登录页是不是打开 App 时自动弹出的那一次
   authChannel: 'phone',    // 'phone' | 'email'
   authSchool: '子华中学',   // '子华中学' | '三彩实验' | '其他学校'
   editSchool: '子华中学',

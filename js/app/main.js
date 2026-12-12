@@ -55,6 +55,8 @@ function init() {
   updateUnreadBadge();
   bindEvents();
   handleReturnFromGame();
+  // 首屏动态先画出来，再从底部弹出注册页
+  setTimeout(promptSignUpOnLaunch, 350);
 
   // 绑定顶部悬浮消息横幅点击跳转与关闭
   $('#msgAlertBanner')?.addEventListener('click', (e) => {

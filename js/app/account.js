@@ -6,16 +6,68 @@
 'use strict';
 
 // ─── SHEET 5：校园个人账号登录 / 注册 ──────────────────────
-function openAuthSheet(mode = 'login') {
+// welcome：打开 App 时自动弹出的那一次，标题换成欢迎语，返回键换成「先逛逛」。
+function openAuthSheet(mode = 'login', { welcome = false } = {}) {
   ui.authMode = mode;
+  ui.authWelcome = welcome;
   renderAuthSheet();
+  const title = $('#authSheet .sheet-title');
+  if (title) title.textContent = welcome ? '欢迎来到纸飞机' : '校园账号';
+  const back = $('#authSheet [data-close-sheet]');
+  if (back) back.textContent = welcome ? '先逛逛' : '‹ 返回';
   openSheet('authSheet');
 }
+
+// 打开 App 时还没登录：先弹注册页。每次打开 App 弹一次，点「先逛逛」后这次不再弹，登录后不再出现。
+// 从分享链接打开原帖、从游戏返回时不弹，免得挡住要看的内容。
+const AUTH_WELCOME_KEY = 'campus_auth_welcome_shown';
+function promptSignUpOnLaunch() {
+  if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
+  if (getActiveUser() || ui.activeSheet || location.hash) return;
+  try {
+    if (sessionStorage.getItem(AUTH_WELCOME_KEY)) return;
+    sessionStorage.setItem(AUTH_WELCOME_KEY, '1');
+  } catch {}
+  openAuthSheet('register', { welcome: true });
+}
+
+// 退出登录或登录失效后，清掉上一个账号的私信、好友和拉黑列表，回到游客状态。
+function resetToGuest({ closeSheets = true } = {}) {
+  social.friendships = [];
+  social.messages = [];
+  if (!IN_SHOWCASE) {
+    appState.chats = [];
+    appState.blockedUsers = [];
+    appState.posts = D.publicFeedCache(appState.posts);
+    if (closeSheets) closeAllSheets();
+    syncFromCloud(true);
+  }
+  save();
+  syncHeaderAvatar();
+  updateUnreadBadge();
+  refreshCurrentTab();
+}
+
+// 登录凭证在服务器那边已经失效（改了密码、在别的设备退出、长期没打开），supabase-client.js 清掉本地登录后发这个事件。
+// 不关掉正在用的页面，免得丢掉正在写的内容；没有打开页面时直接弹登录。
+window.addEventListener('campus-auth-expired', () => {
+  setTimeout(() => {
+    if (IN_SHOWCASE || getActiveUser()) return;
+    resetToGuest({ closeSheets: false });
+    notifyToast('登录已失效，请重新登录', 'orange');
+    if (!ui.activeSheet) openAuthSheet('login');
+  }, 0);
+});
 
 function renderAuthSheet() {
   const isReg = ui.authMode === 'register';
   const isPhone = ui.authChannel === 'phone';
   $('#authSheetBody').innerHTML = `
+      ${
+        ui.authWelcome
+          ? `<p class="auth-welcome-lead">注册后就能发帖、评论和私信同学。<br />已有账号就点「登录账号」。</p>`
+          : ''
+      }
       <div class="school-auth-pill-wrap">
         <div class="school-auth-pill">
           <span class="school-emblem-pair">
@@ -88,6 +140,11 @@ function renderAuthSheet() {
       <p style="text-align:center;font-size:12px;color:var(--hig-text-4);margin-top:10px;">
         支持手机号或邮箱双通道注册登录，跨设备自动同步你的发帖与资料
       </p>
+      ${
+        ui.authWelcome
+          ? `<button type="button" class="auth-skip-btn" id="authSkipBtn">先逛逛，以后再注册</button>`
+          : ''
+      }
     `;
   LG.bindTabs($('#authSheetBody'));
   requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
@@ -213,6 +270,10 @@ function handleAccountClick(e) {
     openEditProfileSheet();
     return true;
   }
+  if (e.target.closest('#authSkipBtn')) {
+    closeAllSheets();
+    return true;
+  }
 
   const authTab = e.target.closest('[data-auth-mode]');
   if (authTab) {
@@ -307,19 +368,7 @@ function handleAccountClick(e) {
 
   if (e.target.closest('#signOutRow')) {
     Cloud.signOut();
-    social.friendships = [];
-    social.messages = [];
-    if (!IN_SHOWCASE) {
-      appState.chats = [];
-      appState.blockedUsers = [];
-      appState.posts = D.publicFeedCache(appState.posts);
-      closeAllSheets();
-      syncFromCloud(true);
-    }
-    save();
-    syncHeaderAvatar();
-    updateUnreadBadge();
-    refreshCurrentTab();
+    resetToGuest();
     notifyToast('已退出登录', 'blue');
     return true;
   }

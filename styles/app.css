@@ -2161,6 +2161,27 @@ body.in-showcase .scroll-viewport {
   display: flex;
   justify-content: center;
 }
+/* 打开 App 时自动弹出的注册页：一句说明 + 底部「先逛逛」 */
+.auth-welcome-lead {
+  margin: 2px 4px 12px;
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--hig-text-2);
+  text-align: center;
+}
+.auth-skip-btn {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--hig-text-2);
+  cursor: pointer;
+}
 .school-empty-logos {
   display: flex;
   align-items: center;
