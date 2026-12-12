@@ -2,6 +2,9 @@
  * 纸飞机校园墙（子华 × 三彩）· 主应用 · 返回上一级、点帖子进详情
  * - 返回一级：先收起长按菜单、大图；再关掉当前面板，如果它是从另一个面板打开的（帖子详情 → 作者主页），就退回那个面板。
  *   安卓系统返回（侧边滑动、返回键）、浏览器返回、左边缘右滑、面板上的「返回」和下拉关闭都走这一条路。
+ * - 层级从上到下：确认框 → 长按预览 → 大图 → 小游戏窗口 → 面板（逐个退回打开它的那个面板）→ 不在首页的标签页 → 首页。
+ * - 浏览器历史：打开面板、小游戏窗口，或在网页里离开首页时，各记一条历史，浏览器 / 系统返回时退一层。
+ *   自己调用 history.back() 引起的 popstate 会被忽略，不会多退一层。
  * - 安卓 App 回到最外层时：不在首页先回首页；在首页 2 秒内再返回一次才回到桌面（App 留在后台，不退出）。
  *   没装 @capacitor/app 的旧安装包没有这个处理，系统返回仍会直接退出。
  * - 列表里点帖子卡片的任意空白处都能进详情；按钮、链接、图片、投票保持各自的功能（按下时变深的效果沿用 app.css 的 .post-card:active）。
@@ -27,6 +30,76 @@ function forgetSheetBackStack() {
   sheetBackStack.length = 0;
 }
 
+// ─── 浏览器历史 ────────────────────────────────────────────
+let selfHistoryPops = 0; // 自己调用 history.back() 引起、还没收到的 popstate 个数
+let selfHistoryTimer = 0;
+let lastHistoryPopAt = 0; // 最近一次由浏览器 / 系统引起的后退，左边缘右滑用它避免重复返回
+let tabHistoryPushed = false; // 网页里离开首页时记的那一条
+let gameHistoryPushed = false;
+
+// 收回自己记的一条历史，不触发返回逻辑
+function backHistoryQuietly() {
+  selfHistoryPops++;
+  clearTimeout(selfHistoryTimer);
+  // 万一浏览器没有发出 popstate，也不要一直吞掉以后真正的返回
+  selfHistoryTimer = setTimeout(() => {
+    selfHistoryPops = 0;
+  }, 1500);
+  try {
+    history.back();
+  } catch {
+    selfHistoryPops = Math.max(0, selfHistoryPops - 1);
+  }
+}
+
+// 安装包里由系统返回处理标签页（handleSystemBack），只有网页需要为标签页记历史
+function noteTabHistory(tabName, fromHistory) {
+  if (IS_CAPACITOR || IN_SHOWCASE) return;
+  if (tabName === 'feed') {
+    if (tabHistoryPushed && !fromHistory) backHistoryQuietly();
+    tabHistoryPushed = false;
+    return;
+  }
+  if (tabHistoryPushed) return;
+  try {
+    history.pushState({ tab: tabName }, '', location.href);
+    tabHistoryPushed = true;
+  } catch {}
+}
+
+function noteGameHistory() {
+  if (IN_SHOWCASE || gameHistoryPushed) return;
+  try {
+    history.pushState({ game: 1 }, '', location.href);
+    gameHistoryPushed = true;
+  } catch {}
+}
+
+function forgetGameHistory(fromPopState) {
+  if (!gameHistoryPushed) return;
+  gameHistoryPushed = false;
+  if (!fromPopState) backHistoryQuietly();
+}
+
+// events.js 的 popstate 监听调用
+function handleHistoryPop() {
+  if (selfHistoryPops > 0) {
+    selfHistoryPops--;
+    return;
+  }
+  lastHistoryPopAt = Date.now();
+  if (goBackOneLevel(true)) return;
+  if (ui.activeTab !== 'feed') {
+    tabHistoryPushed = false;
+    switchTab('feed', { fromHistory: true });
+    fx('back');
+  }
+}
+
+function gameWindowIsOpen() {
+  return Boolean($('#gameModal')?.classList.contains('open'));
+}
+
 function lightboxIsOpen() {
   const box = $('#lightbox');
   return Boolean(box && (box.classList.contains('open') || box.open));
@@ -39,12 +112,14 @@ function closeLightbox() {
   box.querySelector('button')?.click();
 }
 
-// 浏览器返回消耗掉了这条记录，而页面上还开着面板：补记一条，下一次返回仍然回到这里
+// 浏览器返回消耗掉了一条记录，关掉的却是没有自己记录的浮层（确认框、预览、大图），
+// 而下面还有记过历史的一层（面板、离开首页的标签页、小游戏）：补记一条，下一次返回仍然回到这里
 function keepBackHistory(fromPopState) {
-  if (!fromPopState || !ui.activeSheet || IN_SHOWCASE) return;
+  if (!fromPopState || IN_SHOWCASE) return;
+  if (!ui.activeSheet && !tabHistoryPushed && !gameHistoryPushed) return;
   try {
-    history.pushState({ l2: ui.activeSheet }, '', location.href);
-    pushedL2History = true;
+    history.pushState({ l2: ui.activeSheet || '' }, '', location.href);
+    if (ui.activeSheet) pushedL2History = true;
   } catch {}
 }
 
@@ -92,6 +167,11 @@ function goBackOneLevel(fromPopState = false) {
   if (lightboxIsOpen()) {
     closeLightbox();
     keepBackHistory(fromPopState);
+    return true;
+  }
+  if (gameWindowIsOpen()) {
+    closeGameWindow(fromPopState);
+    fx('back');
     return true;
   }
   if (!ui.activeSheet) return false;

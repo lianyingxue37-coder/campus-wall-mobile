@@ -935,7 +935,21 @@
     throw lastErr || new Error('到账服务暂时连不上，请稍后再试');
   }
 
-  async function streamAiChat({ messages, deepThink = false, onDelta, onMeta, signal, requestId = mutationId(), retriedAuth = false }) {
+  // 角色扮演权限（月卡专属）：{ allowed, until, reason }。查询失败返回 null，由界面按「不确定」处理。
+  async function fetchAiRoleplayStatus() {
+    try {
+      const res = await requestJson('/rest/v1/rpc/campus_ai_roleplay_status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
+      });
+      return res && typeof res === 'object' ? res : null;
+    } catch {
+      return null;
+    }
+  }
+
+  async function streamAiChat({ messages, deepThink = false, roleplay = null, onDelta, onMeta, signal, requestId = mutationId(), retriedAuth = false }) {
     const cfg = getConfig();
     const sess = getSession();
     if (!sess || !sess.access_token) throw new Error('请先登录纸飞机校园账号');
@@ -959,7 +973,7 @@
       try {
         const r = await fetch(endpoints[i], {
           ...reqInit,
-          body: JSON.stringify({ messages, deepThink: Boolean(deepThink), requestId: lineRequestId }),
+          body: JSON.stringify({ messages, deepThink: Boolean(deepThink), requestId: lineRequestId, ...(roleplay ? { roleplay } : {}) }),
         });
         const rct = (r.headers.get('content-type') || '').toLowerCase();
         const isEdgeGeoBlock = (r.status === 401 || r.status === 403) && rct.includes('text/html');
@@ -981,7 +995,7 @@
     if (res.status === 401 && !retriedAuth) {
       const refreshed = await refreshSession();
       if (refreshed && refreshed.access_token) {
-        return streamAiChat({ messages, deepThink, onDelta, onMeta, signal, requestId: lineRequestId, retriedAuth: true });
+        return streamAiChat({ messages, deepThink, roleplay, onDelta, onMeta, signal, requestId: lineRequestId, retriedAuth: true });
       }
     }
 
@@ -1086,6 +1100,7 @@
     syncAfdianPayments: () => callAfdianEdge('sync'),
     checkAfdianSetup: () => callAfdianEdge('check'),
     streamAiChat,
+    fetchAiRoleplayStatus,
     uploadImage,
     uploadAvatar,
     createPost,

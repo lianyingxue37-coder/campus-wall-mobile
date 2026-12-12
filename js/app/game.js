@@ -105,13 +105,17 @@ function openGameWindow(title, url) {
   iframe.src = url || GAME_DUANLIAN_URL;
   modal.classList.add('open');
   modal.setAttribute('aria-hidden', 'false');
+  // 记一条历史：浏览器 / 系统返回先关掉游戏窗口（navigation.js）
+  noteGameHistory();
   LG.wake();
 }
 
-function closeGameWindow() {
+// fromPopState：由浏览器返回触发时，那条历史已经被用掉了，不要再退一次
+function closeGameWindow(fromPopState = false) {
   const modal = $('#gameModal');
   const iframe = $('#gameIframe');
   if (!modal || !iframe) return;
+  forgetGameHistory(fromPopState === true);
   modal.classList.remove('open');
   modal.setAttribute('aria-hidden', 'true');
   if (document.fullscreenElement === modal && document.exitFullscreen) {

@@ -183,6 +183,18 @@ async function fixture({
                 if (event === 'backButton') window.mockSystemBack = handler;
               },
             },
+            // 分享图、收款码在安装包里走：先写进缓存目录，再弹系统分享
+            Filesystem: {
+              async writeFile({ path, data, directory }) {
+                (window.nativeFiles = window.nativeFiles || []).push({ path, directory, size: data.length });
+                return { uri: 'file:///cache/' + path };
+              },
+            },
+            Share: {
+              async share(options) {
+                (window.nativeShares = window.nativeShares || []).push(options);
+              },
+            },
           },
         };
       Object.defineProperty(navigator, 'clipboard', {
@@ -323,6 +335,30 @@ async function fixture({
         ]);
       if (name === 'campus_pay_plans')
         return respond([{ id: 'ai_15d', name: '半月卡', active: true, price_cny: 8 }]);
+      if (name === 'campus_ai_roleplay_status') {
+        if (state.roleplay === 'fail') return respond({ message: 'function not found' }, 404);
+        return respond(state.roleplay || { allowed: false, reason: 'need_month_card' });
+      }
+      if (name === 'campus_pay_codes') return respond(state.payCodes || []);
+      if (name === 'campus_settings' && method === 'GET' && state.afdian)
+        return respond([{ key: 'afdian_pay', value: state.afdian }]);
+      if (name === 'campus_pay_orders') return respond(state.orders || []);
+      if (name === 'campus_pay_order_create') {
+        (state.payCreates = state.payCreates || []).push(v);
+        await sleep(80);
+        return respond({
+          id: 11, code: '123456', plan_id: v.p_plan_id, plan_name: '半月卡', days: 15,
+          amount: 7.93, base_amount: 8, discount_cents: 7, is_dynamic_amount: true,
+          channel: v.p_channel, status: 'open', claimed_at: null,
+          expires_at: new Date(Date.now() + 600000).toISOString(),
+          qr_image: origin + '/icons/blue-fat-fish.png',
+          ...(v.p_channel === 'afdian' ? { is_dynamic_amount: false, amount: 8, pay_url: 'https://afdian.com/a/test' } : {}),
+        });
+      }
+      if (name === 'campus_pay_order_claim') {
+        (state.claims = state.claims || []).push(v);
+        return respond({ ok: true });
+      }
       if (name === 'campus_ai_status')
         return respond({
           remaining_tokens: 100000,
@@ -946,8 +982,20 @@ async function Share() {
   assert.equal(await get('#shareCardSheet .share-card-stage').getAttribute('aria-busy'), null);
   assert.equal(await get('#shareCardSheet .share-card-img').evaluate(img => img.naturalWidth), 1080);
   assert.ok((await get('#shareCardSheet .share-card-img').getAttribute('alt')).includes('自习室什么时候开门'));
-  await visible('#shareCardSaveBtn');
-  pass('生成分享图：先显示正在生成，再出 1080 宽的图和保存按钮');
+  if (nativePlatform) {
+    // 安装包里系统分享面板自带保存，不再单放「保存图片」
+    assert.equal(await page.locator('#shareCardSaveBtn').count(), 0);
+    await click('#shareCardSendBtn');
+    await page.waitForFunction(() => (window.nativeShares || []).length === 1);
+    const shared = await page.evaluate(() => ({ files: window.nativeFiles, share: window.nativeShares[0] }));
+    assert.equal(shared.files[0].directory, 'CACHE');
+    assert.ok(shared.files[0].size > 1000);
+    assert.equal(shared.share.files[0], 'file:///cache/' + shared.files[0].path);
+    pass('安装包生成分享图：先显示正在生成，再出 1080 宽的图，点发给好友弹系统分享');
+  } else {
+    await visible('#shareCardSaveBtn');
+    pass('生成分享图：先显示正在生成，再出 1080 宽的图和保存按钮');
+  }
   const withPhoto = await page.evaluate(async id => {
     const p = appState.posts.find(x => x.id === id);
     const a = await drawShareCard(p, 'https://example.test/a');
@@ -1017,6 +1065,280 @@ async function AIScenes() {
   pass('大肥鱼场景：发出去带上要求，气泡只显示场景和原文，发完退出场景，重新生成不丢要求');
   await close();
 }
+async function Swipe() {
+  // 网页：从左边缘右滑、浏览器后退，都只退一级，不会退出页面（这段测的是浏览器历史，安装包模式下也按网页跑）
+  {
+    const { page, click, visible, close } = await fixture({ native: '' });
+    await visible('#feedList .post-card');
+    const cdp = await page.context().newCDPSession(page);
+    const edgeSwipe = async (to = 300, y = 420) => {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 6, y }] });
+      for (let x = 30; x <= to; x += 30) {
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y + 2 }] });
+        await sleep(16);
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await sleep(700);
+    };
+    const where = () =>
+      page.evaluate(() => ({ sheet: ui.activeSheet, tab: ui.activeTab, idx: navigation.currentEntry.index }));
+    const openFish = async (from = '#openAiFishTopBtn') => {
+      // 夹具里的新消息横幅会定时滑下来盖住顶部按钮，和侧滑无关，先收起
+      await page.evaluate(() => hideForegroundBanner());
+      await click(from);
+      await visible('#aiChatSheet.open');
+      await sleep(500);
+    };
+    await openFish();
+    await edgeSwipe();
+    assert.ok(page.url().endsWith('/app.html'));
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+    await openFish();
+    await click('#openAiSubBtn');
+    await visible('#aiSubSheet.open');
+    await sleep(500);
+    await edgeSwipe();
+    assert.equal((await where()).sheet, 'aiChatSheet');
+    await edgeSwipe();
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+    pass('网页侧滑：大肥鱼一次退一级，划得再远也不会连浏览器一起退出页面');
+
+    await click('[data-tab=messages]');
+    await sleep(300);
+    await openFish('#openAiFishMsgCard');
+    await edgeSwipe();
+    assert.deepEqual(await where(), { sheet: null, tab: 'messages', idx: 1 });
+    await edgeSwipe();
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+    await click('[data-tab=profile]');
+    await sleep(300);
+    await page.goBack();
+    await sleep(500);
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+    pass('网页：不在首页时，侧滑或浏览器后退先回首页，不直接退出');
+
+    await page.evaluate(() => openGameWindow('测试游戏', 'about:blank#g'));
+    await sleep(300);
+    await page.goBack();
+    await sleep(500);
+    assert.equal(await page.evaluate(() => gameWindowIsOpen()), false);
+    assert.equal((await where()).idx, 0);
+    await page.evaluate(() => openGameWindow('测试游戏', 'about:blank#g'));
+    await sleep(300);
+    await click('#closeGameBtn');
+    await sleep(500);
+    assert.equal((await where()).idx, 0);
+    await click('#feedList .post-card [data-action=share]');
+    await visible('#forwardSheet.open');
+    await page.goBack();
+    await sleep(500);
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+    pass('网页：小游戏窗口、底部转发面板按返回先关掉自己');
+
+    // 从别的标签页打开面板，再由代码一起关面板、回首页（发帖成功后就是这样）：两条历史都收回
+    await click('[data-tab=messages]');
+    await sleep(300);
+    await openFish('#openAiFishMsgCard');
+    await page.evaluate(() => {
+      closeAllSheets();
+      switchTab('feed');
+    });
+    await sleep(700);
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+
+    // 侧滑只认左边缘；面板里的横向滚动条照样能左右滑
+    await openFish();
+    const row = await page.locator('#aiScenarioRow').boundingBox();
+    const y = row.y + row.height / 2;
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 300, y }] });
+    for (let x = 270; x >= 60; x -= 30) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+      await sleep(16);
+    }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await sleep(400);
+    assert.ok((await page.evaluate(() => document.querySelector('#aiScenarioRow').scrollLeft)) > 40);
+    assert.equal((await where()).sheet, 'aiChatSheet');
+    await edgeSwipe(150);
+    assert.deepEqual(await where(), { sheet: null, tab: 'feed', idx: 0 });
+    pass('网页：代码里关面板再回首页不留多余历史；场景按钮一排仍可横向滑动');
+    await close();
+  }
+  // 安卓安装包：系统返回（侧边滑动 / 返回键）
+  {
+    const { page, click, visible, close } = await fixture({ native: 'android' });
+    await visible('#feedList .post-card');
+    const back = async () => {
+      await page.evaluate(() => window.mockSystemBack());
+      await sleep(500);
+      return page.evaluate(() => ({ sheet: ui.activeSheet, tab: ui.activeTab, game: gameWindowIsOpen() }));
+    };
+    await click('#openAiFishTopBtn');
+    await visible('#aiChatSheet.open');
+    await page.locator('#aiChatInput').focus();
+    assert.deepEqual(await back(), { sheet: null, tab: 'feed', game: false });
+    await click('[data-tab=messages]');
+    await click('#openAiFishMsgCard');
+    await visible('#aiChatSheet.open');
+    assert.deepEqual(await back(), { sheet: null, tab: 'messages', game: false });
+    assert.deepEqual(await back(), { sheet: null, tab: 'feed', game: false });
+    await page.evaluate(() => openGameWindow('测试游戏', 'about:blank#g'));
+    await sleep(300);
+    assert.deepEqual(await back(), { sheet: null, tab: 'feed', game: false });
+    pass('安卓返回：大肥鱼回到打开它的那一页，再返回回首页；小游戏窗口能关');
+    await close();
+  }
+}
+
+async function Pay() {
+  const { page, click, visible, has, get, close, capture } = await fixture({
+    payCodes: [
+      { id: 1, channel: 'wechat', amount: 8 },
+      { id: 2, channel: 'alipay', amount: 8 },
+    ],
+    afdian: { enabled: true, links: { ai_15d: 'https://afdian.com/a/test' } },
+  });
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await click('#openAiSubBtn');
+  await visible('#aiSubSheet.open');
+  await page.waitForFunction(() => document.querySelectorAll('.ai-pay-method').length === 3);
+  const methods = await page.locator('.ai-pay-method .ai-pay-title').allTextContents();
+  assert.deepEqual(methods.map(t => t.trim()), ['用微信付 ¥8', '用支付宝付 ¥8', '用爱发电付 ¥8自动开通']);
+  for (const box of await page.locator('.ai-pay-method').all()) assert.ok((await box.boundingBox()).height >= 44);
+  await page.locator('.ai-pay-methods').scrollIntoViewIfNeeded();
+  await capture('pay-methods');
+  pass('套餐页：微信、支付宝直接扫码和爱发电三种付款方式并排，整行可点且不小于 44px');
+
+  await click('.ai-pay-method.wechat');
+  await visible('#aiActiveOrderPanel');
+  await has('#aiActiveOrderPanel', '微信扫码付款');
+  await has('#aiActiveOrderPanel', '¥7.93');
+  assert.match(await get('#aiActiveOrderPanel img.ai-pay-qr').getAttribute('alt'), /微信收款码，付 ¥7\.93/);
+  await page.waitForFunction(() => { const r = document.querySelector('#aiActiveOrderPanel').getBoundingClientRect(); return r.top >= 0 && r.top < innerHeight / 2; });
+  await page.waitForTimeout(400);
+  await capture('pay-wechat-order');
+  const phone = await page.evaluate(() => payOnPhone());
+  assert.equal(await page.locator('[data-save-pay-qr]').count(), phone ? 1 : 0);
+  if (phone && nativePlatform) {
+    await has('#aiActiveOrderPanel', '选「保存图片」或「保存到相册」');
+    await click('[data-save-pay-qr]');
+    await page.waitForFunction(() => (window.nativeShares || []).length === 1);
+    const shared = await page.evaluate(() => ({ file: window.nativeFiles[0], share: window.nativeShares[0] }));
+    assert.equal(shared.file.path, 'pay-qr-123456.png');
+    assert.deepEqual(shared.share.files, ['file:///cache/pay-qr-123456.png']);
+  } else if (phone) {
+    await has('#aiActiveOrderPanel', '保存收款码');
+    // 能分享文件的手机浏览器：弹系统分享
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'canShare', { configurable: true, value: () => true });
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async (d) => { window.sharedPayFile = d.files[0].name; } });
+    });
+    await click('[data-save-pay-qr]');
+    await page.waitForFunction(() => window.sharedPayFile === '微信收款码-123456.png');
+    // 不能分享文件时改为下载
+    await page.evaluate(() => Object.defineProperty(navigator, 'canShare', { configurable: true, value: undefined }));
+    const download = page.waitForEvent('download');
+    await click('[data-save-pay-qr]');
+    assert.equal((await download).suggestedFilename(), '微信收款码-123456.png');
+    await has('#toastText', '已开始下载收款码');
+  } else {
+    await has('#aiActiveOrderPanel', '用手机打开微信「扫一扫」');
+  }
+  await page.fill('#aiPayerNoteInput', '小叶');
+  await click('[data-claim-order]');
+  await page.waitForFunction(() => !document.querySelector('#aiActiveOrderPanel'));
+  pass('选微信后显示收款码、带零头的金额和三步说明；手机上能保存收款码；付完能通知站长核对');
+  await close();
+}
+
+async function Roleplay() {
+  {
+    const { page, click, visible, has, get, close } = await fixture({});
+    await visible('#feedList .post-card');
+    await click('#openAiFishTopBtn');
+    await visible('#aiChatSheet.open');
+    await has('#aiSessionBar', '角色扮演 · 月卡');
+    await click('[data-ai-roleplay-open]');
+    await visible('.ai-rp-editor');
+    await has('.ai-rp-editor', '角色扮演是月卡专属');
+    assert.equal(await page.locator('[data-rp-start]').count(), 0);
+    assert.equal(await get('#aiChatForm').isVisible(), false);
+    await click('[data-rp-unlock]');
+    await visible('#aiSubSheet.open');
+    pass('没有月卡：能看到角色扮演入口和说明，开始按钮换成「开通月卡」');
+    await close();
+  }
+  {
+    const { page, click, visible, has, close, state } = await fixture({ roleplay: 'fail' });
+    await visible('#feedList .post-card');
+    await click('#openAiFishTopBtn');
+    await visible('#aiChatSheet.open');
+    await click('[data-ai-roleplay-open]');
+    await has('.ai-rp-editor', '暂时查不到你的月卡状态');
+    assert.equal(await page.locator('[data-rp-unlock]').count(), 0);
+    state.roleplay = { allowed: true, reason: 'month_card' };
+    await click('[data-rp-recheck]');
+    await visible('[data-rp-start]');
+    assert.equal(await page.locator('.ai-rp-lock').count(), 0);
+    pass('查不到月卡状态时说明原因并能重新查询，不把已开月卡的同学引去付款');
+    await close();
+  }
+  const { page, click, fill, visible, has, get, close, capture } = await fixture({ roleplay: { allowed: true, reason: 'month_card' } });
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await page.waitForFunction(() => document.querySelector('[data-ai-roleplay-open]')?.textContent.trim() === '🎭 角色扮演');
+  await click('[data-ai-roleplay-open]');
+  await visible('.ai-rp-editor');
+  assert.equal(await get('#aiChatForm').isVisible(), false);
+  await click('[data-rp-template=cat]');
+  assert.equal(await get('#aiRpName').inputValue(), '年糕');
+  await fill('#aiRpPersona', '一只猫');
+  await click('[data-rp-start]');
+  await has('#aiRpPersonaHint', '人设至少写 10 个字，现在是 3 个字');
+  assert.equal(await get('#aiRpPersona').getAttribute('aria-invalid'), 'true');
+  await capture('roleplay-editor');
+  const persona = '你是住在学校图书馆的一只橘猫，慵懒又话痨，喜欢推荐书。';
+  await fill('#aiRpPersona', persona);
+  await click('[data-rp-start]');
+  await visible('.ai-rp-strip');
+  await has('.ai-rp-strip', '正在扮演：年糕');
+  await has('#aiSessionBar', '🎭 年糕');
+  assert.equal(await get('#aiScenarioRow').isVisible(), false);
+  assert.equal(await page.locator('[data-ai-roleplay-open]').count(), 0);
+  pass('月卡：选模板、人设太短时在输入框下说明，开始后单独占一个会话，场景按钮收起');
+
+  await fill('#aiChatInput', '你好呀');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  const sent = await page.evaluate(() => mockAI.requests[0]);
+  assert.deepEqual(sent.roleplay, { name: '年糕', persona });
+  assert.equal(sent.messages.at(-1).content, '你好呀');
+  await page.evaluate(() => {
+    mockAI.headers();
+    mockAI.write('喵～你好呀', true);
+  });
+  await has('#aiChatBody', '喵～你好呀');
+  await capture('roleplay-chat');
+  pass('角色扮演会话发消息时带上人设，消息本身不改');
+
+  await click('[data-rp-end]');
+  await visible('.campus-confirm');
+  await has('#campusConfirmDetail', '不能恢复');
+  await click('.campus-confirm [value=cancel]');
+  assert.equal(await page.locator('.ai-rp-strip').count(), 1);
+  await click('[data-rp-end]');
+  await visible('.campus-confirm');
+  await click('.campus-confirm [value=accept]');
+  await page.waitForFunction(() => !document.querySelector('.ai-rp-strip'));
+  assert.equal(await get('#aiScenarioRow').isVisible(), true);
+  await has('#aiSessionBar', '🎭 角色扮演');
+  pass('结束扮演先确认会删记录，可以取消；结束后回到普通会话');
+  await close();
+}
+
 async function Ledger() {
   const { page, click, fill, visible, idle, has, get, capture, close } = await fixture();
   await visible('#feedList .post-card');
@@ -1189,25 +1511,33 @@ async function Admin() {
   pass('爱发电保存前列出套餐、取消无写入、失败保留配置、重试写入一次');
   await close();
 }
+// CAMPUS_ONLY=Swipe,AI 只跑列出的用例
+const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
+const run = async (test) => {
+  if (!only.length || only.includes(test.name)) await test();
+};
 try {
-  await Guest();
-  await Feed();
-  await OldFeed();
-  await Delete();
-  await Photo();
-  await Message();
-  await Race();
-  await Token();
-  await DraftPrivacy();
-  await Compose();
-  await AI();
-  await AIScenes();
-  await Share();
-  await Forms();
-  await Ledger();
-  await Small();
-  await Legacy();
-  if (!nativePlatform) await Admin();
+  await run(Guest);
+  await run(Feed);
+  await run(OldFeed);
+  await run(Delete);
+  await run(Photo);
+  await run(Message);
+  await run(Race);
+  await run(Token);
+  await run(DraftPrivacy);
+  await run(Compose);
+  await run(AI);
+  await run(AIScenes);
+  await run(Pay);
+  await run(Roleplay);
+  await run(Share);
+  await run(Forms);
+  await run(Ledger);
+  await run(Small);
+  await run(Swipe);
+  await run(Legacy);
+  if (!nativePlatform) await run(Admin);
   assert.deepEqual(errors, []);
   console.log('PASS total', passes.length);
 } finally {

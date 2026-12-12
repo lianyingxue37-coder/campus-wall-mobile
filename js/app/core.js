@@ -57,7 +57,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.12.8';
+const APP_VERSION = '2.12.9';
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
@@ -233,6 +233,8 @@ const ui = {
     sending: false,
     deepThink: false,
     scenario: '',
+    roleplay: null, // 角色扮演权限 { allowed, until, reason }，null 表示还没查到
+    rpEditor: null, // 正在写人设：{ sessionId, name, persona, locked }
     status: null,
     plans: [],
     codes: [],

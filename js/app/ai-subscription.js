@@ -5,8 +5,106 @@
  */
 'use strict';
 
-// 爱发电开启时前台只给爱发电一种付款方式（在爱发电里选微信或支付宝），到账按订单号自动开通。
+// 付款方式：微信、支付宝直接扫站长上传的收款码（付完点「我已付款」，站长核对后开通）；
+// 爱发电开启时再多一个「爱发电」（在爱发电里选微信或支付宝，到账按订单号自动开通）。
 const AFDIAN_LINK_RE = /^https:\/\/(www\.)?(afdian\.(com|net)|ifdian\.net)\//i;
+
+// 在手机上：自己的屏幕扫不了自己，要先保存收款码，再到微信 / 支付宝的扫一扫里从相册选
+function payOnPhone() {
+  return IS_CAPACITOR || Boolean(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+}
+
+const PAY_APPS = {
+  wechat: { name: '微信', scheme: 'weixin://' },
+  // saId=10000007 直接打开支付宝的扫一扫
+  alipay: { name: '支付宝', scheme: 'alipays://platformapi/startapp?saId=10000007' },
+};
+
+function payMethodRows(plan, hasWx, hasAli, afdianLink) {
+  const price = formatMoney(plan.price_cny);
+  const rows = [];
+  if (hasWx) rows.push({ ch: 'wechat', mark: '微', title: `用微信付 ¥${price}`, sub: '扫收款码付款，付完点「我已付款」，站长核对后开通' });
+  if (hasAli) rows.push({ ch: 'alipay', mark: '支', title: `用支付宝付 ¥${price}`, sub: '扫收款码付款，付完点「我已付款」，站长核对后开通' });
+  if (afdianLink) rows.push({ ch: 'afdian', mark: '爱', title: `用爱发电付 ¥${price}`, tag: '自动开通', sub: '在爱发电里选微信或支付宝，付完几秒内自动开通' });
+  if (!rows.length) {
+    return `<div class="ai-pay-empty">这个套餐暂时还不能付款：站长还没上传收款码，也没开通爱发电。过一阵再来看看。</div>`;
+  }
+  return `
+    <div class="ai-pay-methods" role="group" aria-label="选择付款方式">
+      ${rows
+        .map(
+          (m) => `
+        <button type="button" class="ai-pay-method ${m.ch} lg-tactile" data-create-order="${esc(plan.id)}" data-channel="${m.ch}">
+          <span class="ai-pay-mark" aria-hidden="true">${m.mark}</span>
+          <span class="ai-pay-text">
+            <span class="ai-pay-title">${m.title}${m.tag ? `<span class="ai-pay-tag">${m.tag}</span>` : ''}</span>
+            <span class="ai-pay-sub">${m.sub}</span>
+          </span>
+          <span class="ai-pay-chev" aria-hidden="true">›</span>
+        </button>`
+        )
+        .join('')}
+    </div>`;
+}
+
+function blobFromImageSrc(src) {
+  return fetch(src).then((r) => {
+    if (!r.ok) throw new Error('收款码图片读取失败');
+    return r.blob();
+  });
+}
+
+// 保存收款码：安装包里弹系统分享（可以选「保存图片」或发到微信再长按识别），网页里能分享文件就分享，不能就下载
+async function savePayQr(button) {
+  const ord = ui.ai.activeOrder;
+  if (!ord || !ord.qr_image) return;
+  const app = PAY_APPS[ord.channel] || PAY_APPS.wechat;
+  const filename = `${app.name}收款码-${ord.code}.png`;
+  button.disabled = true;
+  try {
+    const blob = await blobFromImageSrc(ord.qr_image);
+    const native = nativeSharePlugins();
+    if (native && !native.missing) {
+      const data = await blobToBase64(blob);
+      const saved = await native.Filesystem.writeFile({ path: `pay-qr-${ord.code}.png`, data, directory: 'CACHE' });
+      await native.Share.share({ files: [saved.uri], dialogTitle: '选「保存图片」或「保存到相册」' });
+      return;
+    }
+    const file = new File([blob], filename, { type: blob.type || 'image/png' });
+    if (payOnPhone() && webCanShareFile(file)) {
+      await navigator.share({ files: [file] });
+      return;
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    fx('like');
+    notifyToast(`已开始下载收款码，到${app.name}的扫一扫里点右上角相册选它`, 'green');
+  } catch (err) {
+    const msg = String((err && (err.message || err.name)) || '');
+    if (!/cancel|abort/i.test(msg)) notifyToast('没能保存收款码：长按上面的二维码图片也可以保存', 'orange');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function openPayApp(channel) {
+  const app = PAY_APPS[channel];
+  if (!app) return;
+  fx('tap');
+  // 没装这个 App 时系统没有反应：1.6 秒后页面还在前台，就说明没打开
+  setTimeout(() => {
+    if (document.visibilityState === 'visible') {
+      notifyToast(`没能打开${app.name}。请手动打开${app.name}，点「扫一扫」→ 右上角相册，选刚保存的收款码`, 'orange');
+    }
+  }, 1600);
+  location.href = app.scheme;
+}
 
 function afdianPlanLink(planId) {
   const cfg = ui.ai.afdian;
@@ -129,11 +227,11 @@ function startAiOrderCountdown() {
     if (ord.channel === 'afdian') {
       el.textContent = leftMs > 0
         ? `请在 ${expires.getHours()}:${String(expires.getMinutes()).padStart(2, '0')} 前付款`
-        : '订单已过期。还没付款的话，请关掉后重新点「去爱发电付款」';
+        : '订单已过期。还没付款的话，请取消订单后重新点「用爱发电付」';
       return;
     }
     if (leftMs <= 0) {
-      el.textContent = '二维码已超时，请点击「重新生成收款码」继续付款';
+      el.textContent = '收款码已超时：还没付就点「取消订单」重新下单；已经付了照常点「我已付款」';
       clearAiCountdown();
       return;
     }
@@ -181,7 +279,6 @@ function renderAiSubBody() {
       const selected = ui.ai.selectedPlanId === p.id;
       const hasWx = hasChannelForAmount(p.price_cny, 'wechat');
       const hasAli = hasChannelForAmount(p.price_cny, 'alipay');
-      const noCodes = !hasWx && !hasAli;
       const afdianLink = afdianPlanLink(p.id);
       return `
           <div class="ai-plan-card ${selected ? 'active' : ''}" data-select-ai-plan="${esc(p.id)}">
@@ -195,23 +292,7 @@ function renderAiSubBody() {
               </div>
               <div class="ai-plan-price tabular-nums">¥${formatMoney(p.price_cny)}</div>
             </div>
-            ${
-            selected
-              ? afdianLink
-                ? `<div class="ai-channel-row">
-                       <button type="button" class="friend-mini-btn primary lg-tactile" style="height:44px;grid-column:1 / -1" data-create-order="${esc(p.id)}" data-channel="afdian">去爱发电付款 ¥${formatMoney(p.price_cny)}</button>
-                     </div>
-                     <div style="margin-top:6px;font-size:12px;color:var(--hig-text-3)">在爱发电里用微信或支付宝付款，电脑上可以扫码。</div>`
-                : noCodes
-                ? `<div style="margin-top:10px;padding:9px 11px;border-radius:12px;background:var(--hig-card-subtle);font-size:12px;color:var(--hig-text-3)">
-                       暂未在后台上传 ¥${formatMoney(p.price_cny)} 对应收款码。管理员在桌面「纸飞机管理后台 → 订单与AI」上传微信/支付宝收款码后即可直接扫码开通！
-                     </div>`
-                : `<div class="ai-channel-row">
-                       <button type="button" class="friend-mini-btn ${hasWx ? 'primary' : 'muted'} lg-tactile" style="height:36px;background:${hasWx ? '#07C160' : ''}" data-create-order="${esc(p.id)}" data-channel="wechat" ${hasWx ? '' : 'disabled'}>${hasWx ? '💚 微信扫码开通' : '微信码未上架'}</button>
-                       <button type="button" class="friend-mini-btn ${hasAli ? 'primary' : 'muted'} lg-tactile" style="height:36px;background:${hasAli ? '#1677FF' : ''}" data-create-order="${esc(p.id)}" data-channel="alipay" ${hasAli ? '' : 'disabled'}>${hasAli ? '💙 支付宝扫码开通' : '支付宝码未上架'}</button>
-                     </div>`
-              : ''
-          }
+            ${selected ? payMethodRows(p, hasWx, hasAli, afdianLink) : ''}
           </div>`;
     })
     .join('');
@@ -249,11 +330,26 @@ function renderAiSubBody() {
           <button type="button" class="x-text-btn" style="margin-top:8px;font-size:12.5px;color:var(--hig-blue);min-height:28px" data-claim-order="${ord.id}">没有自动开通？通知站长核对</button>
         </div>`
     : '';
+  const payApp = ord ? PAY_APPS[ord.channel] || PAY_APPS.alipay : null;
+  const onPhone = payOnPhone();
+  const qrSteps = ord && !afdianHtml
+    ? [
+        !onPhone
+          ? `用手机打开${payApp.name}「扫一扫」，扫下面的收款码。`
+          : IS_CAPACITOR
+            ? `点「保存收款码」，在弹出的面板里选「保存图片」或「保存到相册」；再点「打开${payApp.name}」，在扫一扫里点右上角相册，选这张收款码。`
+            : `点「保存收款码」，再点「打开${payApp.name}」，在扫一扫里点右上角相册，选这张收款码。`,
+        ord.is_dynamic_amount
+          ? `付款金额填 <strong class="tabular-nums">¥${exactAmtStr}</strong>，带上零头，站长靠这个金额认出是你。`
+          : `付款时在备注里填订单号 <strong class="tabular-nums">${esc(ord.code)}</strong>。`,
+        '付完点「我已付款」。站长核对到账后开通，进度看下方「我的订阅订单」。',
+      ]
+    : [];
   const qrHtml = afdianHtml || (ord
     ? `
         <div class="ai-qr-panel" id="aiActiveOrderPanel">
           <div style="font-size:14px;font-weight:800;color:var(--hig-text-1)">
-            ${ord.channel === 'wechat' ? '💚 微信' : '💙 支付宝'}扫码支付 · ${esc(ord.plan_name)}
+            ${payApp.name}扫码付款 · ${esc(ord.plan_name)}
           </div>
           ${
           ord.is_dynamic_amount
@@ -282,11 +378,20 @@ function renderAiSubBody() {
               `
         }
           <div class="ai-countdown-pill tabular-nums" id="aiOrderCountdown"></div>
-          ${ord.qr_image ? `<img src="${esc(ord.qr_image)}" alt="收款码" />` : ''}
-          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的微信/支付宝昵称（方便站长核对）" style="margin:8px 0" />
+          ${ord.qr_image ? `<img class="ai-pay-qr" src="${esc(ord.qr_image)}" alt="${payApp.name}收款码，付 ¥${formatMoney(ord.amount)}" />` : ''}
+          ${
+          onPhone && ord.qr_image
+            ? `<div class="ai-pay-actions">
+                 <button type="button" class="friend-mini-btn soft lg-tactile" data-save-pay-qr>保存收款码</button>
+                 <button type="button" class="friend-mini-btn soft lg-tactile" data-open-pay-app="${esc(ord.channel)}">打开${payApp.name}</button>
+               </div>`
+            : ''
+        }
+          <ol class="ai-pay-steps">${qrSteps.map((s) => `<li>${s}</li>`).join('')}</ol>
+          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的${payApp.name}昵称，方便站长核对" style="margin:8px 0" />
           <div style="display:flex;gap:8px">
-            <button type="button" class="friend-mini-btn muted lg-tactile" style="height:38px;flex:1" data-cancel-order="${ord.id}">取消订单</button>
-            <button type="button" class="friend-mini-btn primary lg-tactile" style="height:38px;flex:1.6" data-claim-order="${ord.id}">✓ 我已付款，通知站长核对</button>
+            <button type="button" class="friend-mini-btn muted lg-tactile" style="height:44px;flex:1" data-cancel-order="${ord.id}">取消订单</button>
+            <button type="button" class="friend-mini-btn primary lg-tactile" style="height:44px;flex:1.6" data-claim-order="${ord.id}">我已付款，通知站长核对</button>
           </div>
         </div>`
     : '');
@@ -392,11 +497,17 @@ function handleAiPayClick(e) {
     const planId = createOrdBtn.dataset.createOrder;
     const channel = createOrdBtn.dataset.channel;
     createOrdBtn.disabled = true;
+    createOrdBtn.setAttribute('aria-busy', 'true');
+    const chev = createOrdBtn.querySelector('.ai-pay-chev');
+    if (chev) chev.textContent = '…';
     Cloud.createPayOrder(planId, channel)
       .then((ord) => {
         ui.ai.activeOrder = ord;
         fx('notify');
         renderAiSubBody();
+        // 收款码在套餐卡下面，手机上常在屏幕外：滚过去
+        const reduce = REDUCE_MOTION_QUERY && REDUCE_MOTION_QUERY.matches;
+        $('#aiActiveOrderPanel')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
         Cloud.fetchMyPayOrders().then((list) => {
           ui.ai.orders = list || [];
           renderAiSubBody();
@@ -404,8 +515,10 @@ function handleAiPayClick(e) {
       })
       .catch((err) => {
         createOrdBtn.disabled = false;
+        createOrdBtn.removeAttribute('aria-busy');
+        if (chev) chev.textContent = '›';
         fx('warn');
-        notifyToast(err.message || '下单失败', 'orange');
+        notifyToast(err.message || '没能创建订单，检查网络后再点一次', 'orange');
       });
     return true;
   }
@@ -427,6 +540,16 @@ function handleAiPayClick(e) {
     fx('tap');
     notifyToast(`已复制订单号 ${ord.code}，付款时粘贴到爱发电的留言里`, 'green');
     window.open(url.toString(), '_blank', 'noopener');
+    return true;
+  }
+  const saveQrBtn = e.target.closest('[data-save-pay-qr]');
+  if (saveQrBtn) {
+    savePayQr(saveQrBtn);
+    return true;
+  }
+  const openAppBtn = e.target.closest('[data-open-pay-app]');
+  if (openAppBtn) {
+    openPayApp(openAppBtn.dataset.openPayApp);
     return true;
   }
   const afdianSyncBtn = e.target.closest('[data-afdian-sync]');

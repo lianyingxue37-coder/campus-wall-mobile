@@ -62,6 +62,7 @@ const PHONE_CLICK_HANDLERS = [
   handleComposeSwitchClick,     // compose.js
   handleProfileBadgeClick,      // account.js
   handleAiChatClick,            // ai-chat.js
+  handleRoleplayClick,          // ai-chat.js：角色扮演
   handleAiPayClick,             // ai-subscription.js
   handleSettingsClick,          // settings.js
   handleBlockClick,             // social.js
@@ -145,7 +146,7 @@ function bindEvents() {
     if (e.persisted) unlockAppOrientation();
     handleReturnFromGame();
   });
-  $('#closeGameBtn')?.addEventListener('click', closeGameWindow);
+  $('#closeGameBtn')?.addEventListener('click', () => closeGameWindow());
   $('#reloadGameBtn')?.addEventListener('click', () => {
     const iframe = $('#gameIframe');
     const tip = $('#gameLoadingTip');
@@ -621,9 +622,7 @@ function bindEvents() {
   });
 
   // 浏览器 / 系统返回：逐级返回（navigation.js）
-  window.addEventListener('popstate', () => {
-    goBackOneLevel(true);
-  });
+  window.addEventListener('popstate', handleHistoryPop);
 
   sheetBackdrop.addEventListener('click', () => goBackOneLevel());
   document.querySelectorAll('[data-close-sheet]').forEach((b) => {

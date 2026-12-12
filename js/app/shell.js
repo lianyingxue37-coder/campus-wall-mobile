@@ -109,7 +109,9 @@ function onViewportScroll() {
 }
 
 // ─── 底部 Tab 切换 ─────────────────────────────────────────
-function switchTab(tabName) {
+// fromHistory：由浏览器返回切回首页时为 true，历史记录已经退过了
+function switchTab(tabName, { fromHistory = false } = {}) {
+  noteTabHistory(tabName, fromHistory);
   ui.activeTab = tabName;
   document.querySelectorAll('.tab-view').forEach((v) => {
     v.classList.toggle('active', v.id === `view-${tabName}`);
@@ -196,7 +198,8 @@ function openSheet(sheetId) {
   } else {
     phoneScreen.classList.remove('l2-open');
   }
-  if (!IN_SHOWCASE && !hadSheet && el.classList.contains('l2-page')) {
+  // 从没有面板到打开第一个面板时记一条历史（底部弹出的转发、分享图也算，网页里按返回先关它）
+  if (!IN_SHOWCASE && !hadSheet) {
     try {
       history.pushState({ l2: sheetId }, '', location.href);
       pushedL2History = true;
@@ -229,7 +232,7 @@ function closeAllSheets(clearBackdrop = true, fromPopState = false) {
     }
     if (!fromPopState && pushedL2History) {
       pushedL2History = false;
-      try { history.back(); } catch {}
+      backHistoryQuietly();
     } else if (fromPopState) {
       pushedL2History = false;
     }
@@ -238,9 +241,17 @@ function closeAllSheets(clearBackdrop = true, fromPopState = false) {
   LG.wake();
 }
 
-// iOS 原生左边缘右滑返回手势（1:1 跟手位移 + 主舞台视差联动）
+// 左边缘右滑返回一级（iPhone、三键导航的安卓、手机浏览器里用得上；安卓全面屏手势走系统返回）
+// - 二级面板：1:1 跟手，主舞台视差联动，松手过三分之一或快速一划就退回上一级
+// - 不在首页的标签页：内容轻微跟手，松手回首页
+// - 确认是横向滑动后拦住浏览器自己的边缘后退（Chrome 划得远时会再退一次），避免一次滑动退两级。
+//   拦截用的阻塞式 touchmove 监听只在手指从左边缘按下时临时挂上，平时的上下滚动不受影响
+// - 被系统接管（touchcancel），或滑动期间已经由浏览器 / 系统退过一级时，只复位不再返回
+const EDGE_SWIPE_ZONE = 40;
+
 function bindL2EdgeSwipeBack() {
-  let activeSheetEl = null;
+  let sheetEl = null;
+  let tabEl = null;
   let startX = 0;
   let startY = 0;
   let startTime = 0;
@@ -249,88 +260,126 @@ function bindL2EdgeSwipeBack() {
   let lockedHorizontal = false;
   const stage = $('#appStage');
 
+  const overlayOpen = () =>
+    lightboxIsOpen() ||
+    gameWindowIsOpen() ||
+    (typeof postPeek !== 'undefined' && postPeek) ||
+    Boolean(document.querySelector('dialog.campus-confirm[open]'));
+
+  const stopTracking = () => {
+    tracking = false;
+    phoneScreen.removeEventListener('touchmove', onEdgeMove, { passive: false });
+  };
+
+  const resetStage = () => {
+    if (!stage) return;
+    stage.style.transform = '';
+    stage.style.filter = '';
+  };
+
   phoneScreen.addEventListener(
     'touchstart',
     (e) => {
-      if (!ui.activeSheet || e.touches.length !== 1 || e.target.closest('#lightbox')) return;
-      const sheet = $(`#${ui.activeSheet}`);
-      if (!sheet || !sheet.classList.contains('l2-page') || !sheet.classList.contains('open')) return;
+      stopTracking();
+      if (e.touches.length !== 1 || overlayOpen()) return;
       const rect = phoneScreen.getBoundingClientRect();
-      const relX = e.touches[0].clientX - rect.left;
-      // 仅在屏幕最左侧 38px 边缘触发，绝不干扰正文选择或横向滑动条
-      if (relX > 38) return;
-      activeSheetEl = sheet;
+      if (e.touches[0].clientX - rect.left > EDGE_SWIPE_ZONE) return;
+      sheetEl = null;
+      tabEl = null;
+      if (ui.activeSheet) {
+        const sheet = $(`#${ui.activeSheet}`);
+        // 底部弹出的面板用下拉关闭，不响应侧滑
+        if (!sheet || !sheet.classList.contains('l2-page') || !sheet.classList.contains('open')) return;
+        sheetEl = sheet;
+      } else if (ui.activeTab !== 'feed') {
+        tabEl = scrollViewport;
+      } else {
+        return;
+      }
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
       startTime = Date.now();
       dx = 0;
       tracking = true;
       lockedHorizontal = false;
+      phoneScreen.addEventListener('touchmove', onEdgeMove, { passive: false });
     },
     { passive: true }
   );
 
-  phoneScreen.addEventListener(
-    'touchmove',
-    (e) => {
-      if (!tracking || !activeSheetEl) return;
-      const curX = e.touches[0].clientX - startX;
-      const curY = e.touches[0].clientY - startY;
-      if (!lockedHorizontal) {
-        if (Math.abs(curY) > Math.abs(curX) && Math.abs(curY) > 10) {
-          tracking = false;
-          return;
-        }
-        if (curX > 8) {
-          lockedHorizontal = true;
-          activeSheetEl.classList.add('swiping');
-          phoneScreen.classList.add('l2-swiping');
-        } else {
-          return;
-        }
-      }
-      const width = phoneScreen.clientWidth || 390;
-      dx = Math.max(0, Math.min(width, curX));
-      const progress = dx / width;
-      activeSheetEl.style.transform = `translate3d(${dx}px, 0, 0)`;
-      if (stage) {
-        const shift = -22 * (1 - progress);
-        const scale = 0.985 + 0.015 * progress;
-        const bright = 0.92 + 0.08 * progress;
-        stage.style.transform = `translate3d(${shift}%, 0, 0) scale(${scale.toFixed(4)})`;
-        stage.style.filter = `brightness(${bright.toFixed(3)})`;
-      }
-    },
-    { passive: true }
-  );
-
-  const finishSwipe = () => {
+  function onEdgeMove(e) {
     if (!tracking) return;
-    tracking = false;
-    if (!lockedHorizontal || !activeSheetEl) {
-      activeSheetEl = null;
+    const curX = e.touches[0].clientX - startX;
+    const curY = e.touches[0].clientY - startY;
+    if (!lockedHorizontal) {
+      if (Math.abs(curY) > Math.abs(curX) && Math.abs(curY) > 10) {
+        stopTracking();
+        return;
+      }
+      if (curX <= 8) return;
+      lockedHorizontal = true;
+      if (sheetEl) {
+        sheetEl.classList.add('swiping');
+        phoneScreen.classList.add('l2-swiping');
+      } else {
+        tabEl.style.transition = 'none';
+      }
+    }
+    if (e.cancelable) e.preventDefault();
+    const width = phoneScreen.clientWidth || 390;
+    dx = Math.max(0, Math.min(width, curX));
+    if (tabEl) {
+      // 标签页没有上一层可以露出来，只做带阻力的跟手，最多 56px
+      tabEl.style.transform = `translate3d(${(56 * (1 - Math.exp(-dx / 160))).toFixed(1)}px, 0, 0)`;
       return;
     }
+    const progress = dx / width;
+    sheetEl.style.transform = `translate3d(${dx}px, 0, 0)`;
+    if (stage) {
+      const shift = -22 * (1 - progress);
+      const scale = 0.985 + 0.015 * progress;
+      const bright = 0.92 + 0.08 * progress;
+      stage.style.transform = `translate3d(${shift}%, 0, 0) scale(${scale.toFixed(4)})`;
+      stage.style.filter = `brightness(${bright.toFixed(3)})`;
+    }
+  }
+
+  const finishSwipe = (released) => {
+    if (!tracking) return;
+    stopTracking();
+    const sheet = sheetEl;
+    const tab = tabEl;
+    sheetEl = null;
+    tabEl = null;
+    if (!lockedHorizontal) return;
     const width = phoneScreen.clientWidth || 390;
-    const elapsed = Math.max(1, Date.now() - startTime);
-    const velocity = dx / elapsed; // px/ms
-    activeSheetEl.classList.remove('swiping');
+    const velocity = dx / Math.max(1, Date.now() - startTime); // px/ms
+    const farEnough = tab ? dx > 72 || (dx > 40 && velocity > 0.45) : dx > width * 0.32 || (dx > 48 && velocity > 0.45);
+    // 滑动期间浏览器 / 系统已经退过一级（例如 iPhone Safari 自己的侧滑返回），这里只复位
+    const goBack = released && farEnough && lastHistoryPopAt < startTime;
+    if (tab) {
+      tab.style.transition = '';
+      tab.style.transform = '';
+      if (goBack) {
+        hapticTap(8);
+        switchTab('feed');
+        fx('back');
+      }
+      return;
+    }
+    sheet.classList.remove('swiping');
     phoneScreen.classList.remove('l2-swiping');
-    if (dx > width * 0.32 || (dx > 48 && velocity > 0.45)) {
+    if (goBack && ui.activeSheet === sheet.id) {
       hapticTap(8);
       goBackOneLevel();
     } else {
-      activeSheetEl.style.transform = '';
-      if (stage) {
-        stage.style.transform = '';
-        stage.style.filter = '';
-      }
+      sheet.style.transform = '';
+      resetStage();
     }
-    activeSheetEl = null;
   };
 
-  phoneScreen.addEventListener('touchend', finishSwipe, { passive: true });
-  phoneScreen.addEventListener('touchcancel', finishSwipe, { passive: true });
+  phoneScreen.addEventListener('touchend', () => finishSwipe(true), { passive: true });
+  phoneScreen.addEventListener('touchcancel', () => finishSwipe(false), { passive: true });
 }
 
 function bindSheetDragDismiss() {

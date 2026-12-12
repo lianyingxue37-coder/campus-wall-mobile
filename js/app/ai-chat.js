@@ -93,12 +93,340 @@ const AI_SCENARIOS = [
 ];
 const AI_INPUT_PLACEHOLDER = '跟蓝色大肥鱼聊聊心事、文案或课业...';
 
+// ─── 角色扮演（月卡专属，用户自己决定开不开） ─────────────────
+// 自己写人设，单独占一个会话；人设只存在本机，聊天时随请求发给服务器。服务器会核对月卡，并把安全规则放在人设前面。
+const RP_NAME_MAX = 12;
+const RP_PERSONA_MIN = 10;
+const RP_PERSONA_MAX = 500;
+const ROLEPLAY_TEMPLATES = [
+  {
+    key: 'cat',
+    icon: '🐱',
+    label: '图书馆橘猫',
+    name: '年糕',
+    persona: '你是住在学校图书馆的一只橘猫，名叫年糕。慵懒又话痨，最喜欢趴在窗台晒太阳、给同学推荐书。用猫的视角和我聊天，偶尔「喵」一声，帮我放松心情。',
+  },
+  {
+    key: 'pen',
+    icon: '✉️',
+    label: '英语笔友',
+    name: 'Emma',
+    persona: '你是来自英国伦敦的 14 岁笔友 Emma。用简单的英语和我聊学校、爱好和节日，每次不超过 4 句。我写错的地方，在回复最后用中文简短指出，并给出正确的说法。',
+  },
+  {
+    key: 'poet',
+    icon: '📜',
+    label: '诗人李白',
+    name: '李白',
+    persona: '你是唐代诗人李白，性格豪放洒脱，说话半文半白，常随口吟两句自己的诗。陪我聊古诗词：讲诗句的意思和写作背景，我理解错了要纠正我。只讲有史料依据的事。',
+  },
+  {
+    key: 'detective',
+    icon: '🔍',
+    label: '推理侦探',
+    name: '侦探',
+    persona: '你是一位冷静的侦探，和我玩推理小游戏：先描述一个发生在校园里、不涉及暴力的小谜题，给出几条线索，让我一步步推理。猜错了给提示，最后揭晓答案并讲清推理过程。',
+  },
+  {
+    key: 'senior',
+    icon: '🎓',
+    label: '学长陪复习',
+    name: '学长',
+    persona: '你是刚考上重点高中的学长，耐心靠谱。帮我做复习计划、拆解难题思路，但不直接给作业答案，而是一步步提问，引导我自己想出来。',
+  },
+  {
+    key: 'song',
+    icon: '🏮',
+    label: '宋朝小书童',
+    name: '书童阿福',
+    persona: '你是北宋汴京一家书铺的小书童阿福，给我讲你那个时代的日常：吃什么、怎么读书、过什么节。内容要符合史实，不确定的就直说不知道。',
+  },
+];
+
+function currentAiSession() {
+  return (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId) || null;
+}
+
+function roleplaySession() {
+  return (ui.ai.sessions || []).find((s) => s.roleplay) || null;
+}
+
+function roleplayAllowed() {
+  return Boolean(ui.ai.roleplay && ui.ai.roleplay.allowed);
+}
+
+async function refreshRoleplayStatus() {
+  if (IN_SHOWCASE || !getActiveUser() || !Cloud || !Cloud.fetchAiRoleplayStatus) return;
+  const uid = getActiveUser()?.id;
+  const st = await Cloud.fetchAiRoleplayStatus();
+  if (uid !== getActiveUser()?.id) return;
+  // 查询失败和「没有月卡」分开处理，免得把已开月卡的同学错引到付款页
+  ui.ai.roleplay = st || { allowed: false, reason: 'unavailable' };
+  if (ui.activeSheet === 'aiChatSheet') {
+    renderAiSessionBar();
+    if (ui.ai.rpEditor || currentAiSession()?.roleplay) {
+      // 正在写人设时结果才回来：重画后把光标放回原来的输入框
+      const focusedId = document.activeElement && document.activeElement.id;
+      renderAiChatBody();
+      if (focusedId === 'aiRpName' || focusedId === 'aiRpPersona') $(`#${focusedId}`)?.focus({ preventScroll: true });
+    }
+  }
+}
+
+function setRoleplayEditing(editing) {
+  $('#aiChatSheet')?.classList.toggle('ai-rp-editing', editing);
+}
+
+function openRoleplayEditor() {
+  if (ui.ai.sending) {
+    notifyToast('请先停止当前回复', 'blue');
+    return;
+  }
+  const existing = roleplaySession();
+  if (existing && !ui.ai.rpEditor) {
+    // 已经有角色扮演会话：切过去
+    ui.ai.activeSessionId = existing.id;
+    syncActiveSessionMessages();
+    renderAiSessionBar();
+    renderAiChatBody();
+    fx('tap');
+    return;
+  }
+  if (roleplayAllowed() && (ui.ai.sessions || []).length >= getAiMaxSessions()) {
+    fx('warn');
+    notifyToast(`已经有 ${getAiMaxSessions()} 个会话了，先点会话上的 ✕ 关掉一个，再开角色扮演`, 'orange');
+    return;
+  }
+  ui.ai.rpEditor = { sessionId: '', name: '', persona: '' };
+  fx('tap');
+  renderAiChatBody();
+}
+
+function roleplayStatusUnknown() {
+  return !ui.ai.roleplay || ui.ai.roleplay.reason === 'unavailable';
+}
+
+function renderRoleplayEditor(body) {
+  const ed = ui.ai.rpEditor;
+  const editingExisting = Boolean(ed.sessionId);
+  const templates = ROLEPLAY_TEMPLATES.map(
+    (t) => `<button type="button" class="ai-scene-chip lg-tactile" data-rp-template="${t.key}"><span aria-hidden="true">${t.icon}</span>${esc(t.label)}</button>`
+  ).join('');
+  // 改已有会话的人设不再查权限，发消息时服务器会核对
+  const locked = !editingExisting && !roleplayAllowed();
+  const unknown = locked && roleplayStatusUnknown();
+  const lockedWhy = unknown
+    ? (ui.ai.roleplay ? '暂时查不到你的月卡状态。检查一下网络，再点「重新查询」。' : '正在查询你的月卡状态…')
+    : ui.ai.roleplay.reason === 'expired'
+      ? '你的月卡已经到期，续费月卡后可以接着用角色扮演。'
+      : '角色扮演是月卡专属：开通月卡（30 天 ¥9）后，订阅期内都能用。';
+  body.innerHTML = `
+    <section class="ai-rp-editor" aria-labelledby="aiRpTitle">
+      <h3 id="aiRpTitle">🎭 ${editingExisting ? '修改人设' : '角色扮演'}</h3>
+      <p class="ai-rp-intro">写下想让大肥鱼扮演的角色：TA 是谁、什么性格、怎么说话、陪你做什么。开始后单独占一个会话，随时可以改人设或结束。</p>
+      ${locked ? `<p class="ai-rp-lock" role="note">${lockedWhy}</p>` : ''}
+      <div class="ai-rp-templates" role="group" aria-label="从模板开始">${templates}</div>
+      <label class="ai-rp-label" for="aiRpName">角色名</label>
+      <input type="text" id="aiRpName" class="field-input" maxlength="${RP_NAME_MAX}" placeholder="比如：年糕" value="${esc(ed.name)}" autocomplete="off" />
+      <label class="ai-rp-label" for="aiRpPersona">人设</label>
+      <textarea id="aiRpPersona" class="field-input ai-rp-persona" maxlength="${RP_PERSONA_MAX}" rows="6" placeholder="比如：你是住在学校图书馆的一只橘猫，慵懒又话痨，喜欢给同学推荐书……">${esc(ed.persona)}</textarea>
+      <div class="ai-rp-count tabular-nums" id="aiRpCount" aria-live="polite">${ed.persona.length} / ${RP_PERSONA_MAX}</div>
+      <p class="ai-rp-rules">大肥鱼会守住校园安全底线：不演恋人，不演身边真实的同学和老师，不教危险的事。聊到你真的难过时，它会先停下来关心你。</p>
+      <div class="ai-rp-actions">
+        <button type="button" class="friend-mini-btn muted lg-tactile" data-rp-cancel>取消</button>
+        ${
+          unknown
+            ? `<button type="button" class="friend-mini-btn primary lg-tactile" data-rp-recheck ${ui.ai.roleplay ? '' : 'disabled'}>重新查询</button>`
+            : locked
+            ? `<button type="button" class="friend-mini-btn primary lg-tactile" data-rp-unlock>开通月卡</button>`
+            : `<button type="button" class="friend-mini-btn primary lg-tactile" data-rp-start>${editingExisting ? '保存人设' : '开始扮演'}</button>`
+        }
+      </div>
+    </section>`;
+  setRoleplayEditing(true);
+  const persona = $('#aiRpPersona');
+  const name = $('#aiRpName');
+  persona?.addEventListener('input', () => {
+    ed.persona = persona.value;
+    const count = $('#aiRpCount');
+    if (count) count.textContent = `${persona.value.length} / ${RP_PERSONA_MAX}`;
+  });
+  name?.addEventListener('input', () => {
+    ed.name = name.value;
+  });
+}
+
+function closeRoleplayEditor() {
+  ui.ai.rpEditor = null;
+  setRoleplayEditing(false);
+  renderAiChatBody();
+}
+
+function saveRoleplayFromEditor() {
+  const ed = ui.ai.rpEditor;
+  if (!ed) return;
+  const nameInput = $('#aiRpName');
+  const personaInput = $('#aiRpPersona');
+  const name = String(nameInput?.value || '').replace(/\s+/g, ' ').trim().slice(0, RP_NAME_MAX);
+  const persona = String(personaInput?.value || '').trim();
+  if (!name) {
+    showFieldError(nameInput, '给角色起个名字，最多 12 个字');
+    return;
+  }
+  if (persona.length < RP_PERSONA_MIN) {
+    showFieldError(personaInput, `人设至少写 ${RP_PERSONA_MIN} 个字，现在是 ${persona.length} 个字`);
+    return;
+  }
+  for (const [input, text] of [[nameInput, name], [personaInput, persona]]) {
+    const check = Mod.checkContent(text);
+    if (!check.ok) {
+      showFieldError(input, `${check.reason}。改一下再开始`);
+      return;
+    }
+  }
+  const roleplay = { name, persona: persona.slice(0, RP_PERSONA_MAX) };
+  const existing = ed.sessionId && (ui.ai.sessions || []).find((s) => s.id === ed.sessionId);
+  if (existing) {
+    existing.roleplay = roleplay;
+    existing.title = `🎭 ${name}`;
+    ui.ai.activeSessionId = existing.id;
+    notifyToast('人设已更新，下一句开始生效', 'green');
+  } else {
+    if ((ui.ai.sessions || []).length >= getAiMaxSessions()) {
+      notifyToast(`已经有 ${getAiMaxSessions()} 个会话了，先关掉一个再开角色扮演`, 'orange');
+      return;
+    }
+    const fresh = { id: `s_${Date.now()}`, title: `🎭 ${name}`, messages: [], roleplay };
+    ui.ai.sessions.push(fresh);
+    ui.ai.activeSessionId = fresh.id;
+    fx('like');
+  }
+  ui.ai.scenario = '';
+  ui.ai.rpEditor = null;
+  setRoleplayEditing(false);
+  syncActiveSessionMessages();
+  saveAiHistory();
+  renderAiScenarioRow();
+  renderAiSessionBar();
+  renderAiChatBody();
+  $('#aiChatInput')?.focus();
+}
+
+async function endRoleplay(sessionId) {
+  const sess = (ui.ai.sessions || []).find((s) => s.id === sessionId);
+  if (!sess) return;
+  const ok = await confirmCampusAction({
+    title: `结束和「${sess.roleplay ? sess.roleplay.name : '角色'}」的扮演？`,
+    detail: '会关掉这个会话，里面的聊天记录也会一起删掉，不能恢复。',
+    accept: '结束并删除',
+    cancel: '继续扮演',
+  });
+  if (!ok) return;
+  ui.ai.sessions = ui.ai.sessions.filter((s) => s.id !== sessionId);
+  if (!ui.ai.sessions.length) ui.ai.sessions.push({ id: `s_${Date.now()}`, title: '会话 1', messages: [] });
+  if (ui.ai.activeSessionId === sessionId) ui.ai.activeSessionId = ui.ai.sessions[0].id;
+  syncActiveSessionMessages();
+  saveAiHistory();
+  renderAiScenarioRow();
+  renderAiSessionBar();
+  renderAiChatBody();
+  fx('switch');
+  notifyToast('已结束角色扮演', 'blue');
+}
+
+function roleplayStripHtml(sess) {
+  const rp = sess.roleplay;
+  const paused = Boolean(ui.ai.roleplay && !ui.ai.roleplay.allowed && !roleplayStatusUnknown());
+  return `
+    <div class="ai-rp-strip ${paused ? 'paused' : ''}">
+      <span class="ai-rp-who">🎭 ${paused ? '角色扮演已暂停' : '正在扮演'}：<strong>${esc(rp.name)}</strong></span>
+      <span class="ai-rp-strip-actions">
+        ${paused ? '<button type="button" class="x-text-btn" data-rp-unlock>续费月卡</button>' : '<button type="button" class="x-text-btn" data-rp-edit>改人设</button>'}
+        <button type="button" class="x-text-btn" data-rp-end="${esc(sess.id)}">结束扮演</button>
+      </span>
+    </div>`;
+}
+
+function handleRoleplayClick(e) {
+  if (e.target.closest('[data-ai-roleplay-open]')) {
+    openRoleplayEditor();
+    return true;
+  }
+  const tpl = e.target.closest('[data-rp-template]');
+  if (tpl && ui.ai.rpEditor) {
+    const t = ROLEPLAY_TEMPLATES.find((x) => x.key === tpl.dataset.rpTemplate);
+    if (t) {
+      ui.ai.rpEditor.name = t.name;
+      ui.ai.rpEditor.persona = t.persona;
+      $('#aiRpName').value = t.name;
+      $('#aiRpPersona').value = t.persona;
+      clearFieldError($('#aiRpName'));
+      clearFieldError($('#aiRpPersona'));
+      $('#aiRpCount').textContent = `${t.persona.length} / ${RP_PERSONA_MAX}`;
+      fx('switch');
+    }
+    return true;
+  }
+  if (e.target.closest('[data-rp-cancel]')) {
+    closeRoleplayEditor();
+    fx('back');
+    return true;
+  }
+  if (e.target.closest('[data-rp-start]')) {
+    saveRoleplayFromEditor();
+    return true;
+  }
+  const recheck = e.target.closest('[data-rp-recheck]');
+  if (recheck) {
+    recheck.disabled = true;
+    recheck.textContent = '查询中…';
+    ui.ai.roleplay = null;
+    refreshRoleplayStatus().catch(() => {});
+    return true;
+  }
+  if (e.target.closest('[data-rp-unlock]')) {
+    ui.ai.selectedPlanId = 'ai_30d';
+    openAiSubSheet();
+    return true;
+  }
+  if (e.target.closest('[data-rp-edit]')) {
+    const sess = currentAiSession();
+    if (!sess || !sess.roleplay) return true;
+    if (ui.ai.sending) {
+      notifyToast('请先停止当前回复', 'blue');
+      return true;
+    }
+    ui.ai.rpEditor = { sessionId: sess.id, name: sess.roleplay.name, persona: sess.roleplay.persona };
+    renderAiChatBody();
+    return true;
+  }
+  const endBtn = e.target.closest('[data-rp-end]');
+  if (endBtn) {
+    if (ui.ai.sending) {
+      notifyToast('请先停止当前回复', 'blue');
+      return true;
+    }
+    endRoleplay(endBtn.dataset.rpEnd);
+    return true;
+  }
+  return false;
+}
+
 function aiScenario(key) {
   return AI_SCENARIOS.find((s) => s.key === key) || null;
 }
 
 function renderAiScenarioRow() {
   const row = $('#aiScenarioRow');
+  // 角色扮演会话里不套场景要求
+  const inRoleplay = Boolean(currentAiSession()?.roleplay);
+  if (row) row.hidden = inRoleplay;
+  if (inRoleplay) {
+    ui.ai.scenario = '';
+    const input = $('#aiChatInput');
+    if (input) input.placeholder = `和「${currentAiSession().roleplay.name}」说点什么…`;
+    return;
+  }
   if (row) {
     row.innerHTML = AI_SCENARIOS.map((s) => {
       const on = ui.ai.scenario === s.key;
@@ -149,9 +477,14 @@ function renderAiSessionBar() {
     .join('');
   const canAdd = sessions.length < maxS;
   const addLabel = maxS === 1 ? '+ 新建会话 🔒' : canAdd ? `+ 新建 (${sessions.length}/3)` : `已满 3/3 会话`;
+  // 还没有角色扮演会话时给一个入口；没有月卡也显示，点开会说明怎么开通
+  const rpBtn = getActiveUser() && !roleplaySession()
+    ? `<button type="button" class="ai-session-pill ai-session-rp" data-ai-roleplay-open>🎭 角色扮演${roleplayAllowed() ? '' : ' · 月卡'}</button>`
+    : '';
   bar.innerHTML = `
       ${pills}
       <button type="button" class="ai-session-pill ai-session-add" id="aiNewSessionBtn" ${maxS > 1 && !canAdd ? 'disabled style="opacity:0.5"' : ''}>${addLabel}</button>
+      ${rpBtn}
     `;
 }
 
@@ -213,7 +546,35 @@ function renderAiStatusStrip() {
 function renderAiChatBody() {
   const body = $('#aiChatBody');
   if (!body) return;
+  if (ui.ai.rpEditor) {
+    renderRoleplayEditor(body);
+    return;
+  }
+  setRoleplayEditing(false);
+  renderAiScenarioRow();
   const msgs = ui.ai.messages || [];
+  const sess = currentAiSession();
+  if (sess && sess.roleplay) {
+    const strip = roleplayStripHtml(sess);
+    if (!msgs.length) {
+      body.innerHTML = `
+        ${strip}
+        <div class="ai-welcome-box ai-rp-welcome">
+          <div class="ai-welcome-title">🎭 已进入角色扮演：${esc(sess.roleplay.name)}</div>
+          <div class="ai-welcome-desc">先跟 TA 打个招呼吧。想换个设定，点上面的「改人设」。</div>
+          <div class="ai-starters">
+            <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="你好呀，先介绍一下你自己吧">
+              <span class="ai-starter-icon">👋</span>
+              <span class="ai-starter-text">你好呀，先介绍一下你自己吧</span>
+              <span class="ai-starter-arrow">›</span>
+            </button>
+          </div>
+        </div>`;
+      return;
+    }
+    renderAiMessages(body, msgs, strip);
+    return;
+  }
   if (!msgs.length) {
     body.innerHTML = `
         <div class="ai-welcome-box">
@@ -247,8 +608,12 @@ function renderAiChatBody() {
       `;
     return;
   }
+  renderAiMessages(body, msgs);
+}
 
-  body.innerHTML = msgs
+// prefix：角色扮演会话顶部的状态栏
+function renderAiMessages(body, msgs, prefix = '') {
+  body.innerHTML = prefix + msgs
     .map((m, idx) => {
       if (m.role === 'user') {
         const scene = aiScenario(m.scene);
@@ -295,6 +660,7 @@ function renderAiChatBody() {
 
 async function openAiChatSheet() {
   if (ui.activeSheet === 'aiChatSheet') return;
+  ui.ai.rpEditor = null;
   loadAiHistory();
   renderAiScenarioRow();
   renderAiStatusStrip();
@@ -302,6 +668,7 @@ async function openAiChatSheet() {
   renderAiChatBody();
   openSheet('aiChatSheet');
   fx('tap');
+  refreshRoleplayStatus().catch(() => {});
   await refreshAiStatus();
 }
 
@@ -337,6 +704,12 @@ function finishAiRequest(request, outcome = '', error = null) {
     fx('warn');
     notifyToast(error.message || '连接中断，可重新生成', 'orange');
     if (error.code === 'QUOTA_EXCEEDED' && ui.activeSheet === 'aiChatSheet') openAiSubSheet();
+    if (error.code === 'ROLEPLAY_LOCKED') {
+      // 服务器说没有月卡（或已到期）：顶部状态栏换成「已暂停 · 续费月卡」
+      ui.ai.roleplay = { allowed: false, reason: /到期/.test(error.message || '') ? 'expired' : 'need_month_card' };
+      renderAiSessionBar();
+      renderAiChatBody();
+    }
   }
   // 状态刷新失败不能把已收到的完整回复改成“生成失败”。
   refreshAiStatus().catch(() => {});
@@ -351,8 +724,10 @@ function stopAiPrompt() {
 
 function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
   const text = String(rawText || '').trim();
-  if (!text || ui.ai.sending || !requireAuth('和蓝色大肥鱼聊天')) return false;
-  const scene = aiScenario(scenario);
+  if (!text || ui.ai.sending || ui.ai.rpEditor || !requireAuth('和蓝色大肥鱼聊天')) return false;
+  const sess = currentAiSession();
+  const roleplay = sess && sess.roleplay ? { name: sess.roleplay.name, persona: sess.roleplay.persona } : null;
+  const scene = roleplay ? null : aiScenario(scenario);
   const userMsg = scene ? { role: 'user', content: `${scene.ask}\n\n${text}`, scene: scene.key, raw: text } : { role: 'user', content: text };
   if (ui.ai.scenario) {
     ui.ai.scenario = '';
@@ -361,7 +736,7 @@ function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
   const reply = { role: 'assistant', content: '' };
   const request = {
     controller: new AbortController(), uid: getActiveUser()?.id,
-    session: ui.ai.activeSessionId, deepThink: ui.ai.deepThink, reply,
+    session: ui.ai.activeSessionId, deepThink: ui.ai.deepThink, reply, roleplay,
   };
   activeAiRequest = request;
   ui.ai.sending = true;
@@ -375,7 +750,7 @@ function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
 }
 
 async function streamAiReply(request) {
-  const { reply, controller, deepThink } = request;
+  const { reply, controller, deepThink, roleplay } = request;
   // 中途停止等状态只用于本地展示，不进入下一轮提示词。
   const messages = ui.ai.messages.filter((m) => m.content).slice(-14)
     .map(({ role, content }) => ({ role, content }));
@@ -397,7 +772,7 @@ async function streamAiReply(request) {
   };
   try {
     const finalReply = await Cloud.streamAiChat({
-      messages, deepThink, signal: controller.signal,
+      messages, deepThink, roleplay, signal: controller.signal,
       onMeta: (meta) => {
         if (!ownsAiRequest(request)) return;
         if (!reply.content) showAiProgress(deepThink ? '深度思考中' : '思考中');
@@ -517,6 +892,7 @@ function handleAiSessionClick(e) {
       notifyToast('最多可同时保留 3 个会话，可先关闭不用的会话再新建', 'orange');
       return true;
     }
+    ui.ai.rpEditor = null;
     const nextIdx = (ui.ai.sessions || []).length + 1;
     const fresh = { id: `s_${Date.now()}`, title: `会话 ${nextIdx}`, messages: [] };
     ui.ai.sessions.push(fresh);
@@ -534,6 +910,11 @@ function handleAiSessionClick(e) {
     e.stopPropagation();
     const sid = delSessEl.dataset.aiDelSession;
     if ((ui.ai.sessions || []).length <= 1) return true;
+    // 角色扮演会话关掉前要确认，聊天记录会一起删掉
+    if ((ui.ai.sessions || []).find((s) => s.id === sid)?.roleplay) {
+      endRoleplay(sid);
+      return true;
+    }
     ui.ai.sessions = ui.ai.sessions.filter((s) => s.id !== sid);
     if (ui.ai.activeSessionId === sid) {
       ui.ai.activeSessionId = ui.ai.sessions[0].id;
@@ -547,6 +928,7 @@ function handleAiSessionClick(e) {
   }
   const swSessBtn = e.target.closest('[data-ai-switch-session]');
   if (swSessBtn) {
+    ui.ai.rpEditor = null;
     ui.ai.activeSessionId = swSessBtn.dataset.aiSwitchSession;
     syncActiveSessionMessages();
     renderAiSessionBar();
