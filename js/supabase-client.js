@@ -80,7 +80,24 @@
       localStorage.removeItem(PROFILE_CACHE_KEY);
       return;
     }
-    localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    // 记下本机收到登录信息的时间，按有效时长算过期，不受手机时钟快慢影响
+    const stamped = session.expires_in && !session.obtained_at ? { ...session, obtained_at: Date.now() } : session;
+    localStorage.setItem(SESSION_KEY, JSON.stringify(stamped));
+  }
+  function tokenMsLeft(sess) {
+    if (!sess || !sess.access_token) return Infinity;
+    if (sess.obtained_at && sess.expires_in) return sess.obtained_at + sess.expires_in * 1000 - Date.now();
+    if (sess.expires_at) return sess.expires_at * 1000 - Date.now();
+    return Infinity;
+  }
+  // 登录信息快过期时提前换新：剩 5 分钟内在后台换，已经过期（剩不到 30 秒）才让这次请求等一等。
+  // 以前要等服务器回 401 才续期，过期后的第一次点赞要多走两趟网络。
+  async function keepTokenFresh(endpoint) {
+    if (endpoint.startsWith('/auth/v1/')) return;
+    const left = tokenMsLeft(getSession());
+    if (left > 5 * 60 * 1000) return;
+    const pending = refreshSession();
+    if (left < 30 * 1000) await pending;
   }
 
   function getCachedProfile() {
@@ -295,6 +312,7 @@
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
     const { retrySafe, ...requestOptions } = options;
+    if (!_retriedAuth) await keepTokenFresh(endpoint);
     const init = {
       ...requestOptions,
       headers: authHeaders(options.headers || {}),

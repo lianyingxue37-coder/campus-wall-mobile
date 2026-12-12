@@ -61,8 +61,9 @@ function renderDetailSheet(post, highlightCommentId = '') {
             </div>
             <div class="comment-text">${esc(c.text)}</div>
             <div class="comment-foot">
-              <button type="button" class="comment-mini-btn x-text-btn ${c.liked ? 'liked' : ''}" data-like-comment="${c.id}">
-                ♥ <span class="tabular-nums">${c.likes || 0}</span>
+              <button type="button" class="comment-mini-btn x-text-btn ${c.liked ? 'liked' : ''}" data-like-comment="${esc(c.id)}"
+                aria-pressed="${Boolean(c.liked)}" aria-label="赞这条评论">
+                ♥ <span class="tabular-nums" data-roll="cmt:${esc(c.id)}">${c.likes || 0}</span>
               </button>
               <button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.author)}">回复</button>
               ${isMyCmt ? `<button type="button" class="comment-mini-btn x-text-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
@@ -176,29 +177,96 @@ function tryOpenPendingDeepLink() {
 
 // ─── 帖子业务动作处理 ──────────────────────────────────────
 const postActionsInFlight = new Map();
+// 原地改按钮的状态和内容，不换节点：正在播放的弹跳动画和键盘焦点都不会被打断。
 function repaintReaction(postId, action) {
   const post = appState.posts.find((item) => item.id === postId);
   if (!post) return;
   const template = document.createElement('template');
   template.innerHTML = renderReactionButton(post, action);
+  const next = template.content.firstElementChild;
   document.querySelectorAll(`[data-action="${action}"][data-id="${CSS.escape(postId)}"]`).forEach((btn) => {
-    const next = template.content.firstElementChild.cloneNode(true);
-    const focused = btn === document.activeElement;
-    btn.replaceWith(next);
-    if (focused) next.focus({ preventScroll: true });
+    const popping = btn.classList.contains('like-pop');
+    btn.className = next.className;
+    btn.classList.toggle('like-pop', popping);
+    ['aria-pressed', 'aria-busy'].forEach((name) => {
+      if (next.hasAttribute(name)) btn.setAttribute(name, next.getAttribute(name));
+      else btn.removeAttribute(name);
+    });
+    btn.innerHTML = next.innerHTML;
   });
   scheduleValueScan();
 }
-function animatePostLike(postId, fallbackButton) {
-  if (!motionAllowed()) return;
-  const id = CSS.escape ? CSS.escape(postId) : postId;
-  const selector = `[data-action="like"][data-id="${id}"]`;
+function reactionButton(action, postId, fallbackButton) {
+  const selector = `[data-action="${action}"][data-id="${CSS.escape(postId)}"]`;
   const button = (ui.activeSheet && document.getElementById(ui.activeSheet)?.querySelector(selector))
     || document.querySelector(selector) || fallbackButton;
-  if (!button?.isConnected) return;
-  spawnHeartSparks(button, '#FF2D55');
+  return button?.isConnected ? button : null;
+}
+function animatePostLike(postId, fallbackButton, action = 'like') {
+  if (!motionAllowed()) return;
+  const button = reactionButton(action, postId, fallbackButton);
+  if (!button) return;
+  spawnHeartSparks(button, action === 'hug' ? '#AF52DE' : '#FF2D55');
+  button.classList.remove('like-pop');
+  void button.offsetWidth;
   button.classList.add('like-pop');
   setTimeout(() => button.classList.remove('like-pop'), 440);
+}
+
+// 点赞和抱抱：点下去马上变色、弹跳、震动，请求在后台发。
+// 请求还没回来时再点一次也算数：回来后按最后一次的选择补发；失败就退回服务器上的状态并说明原因。
+function reactionShown(post, action) {
+  const job = postActionsInFlight.get(post.id);
+  if (job?.action === action && job.uid === getActiveUser()?.id) return job.want;
+  return Boolean(action === 'like' ? post.liked : post.meta.hugged);
+}
+function tapReaction(action, postId, targetEl) {
+  const post = appState.posts.find((p) => p.id === postId);
+  const uid = getActiveUser()?.id;
+  const job = postActionsInFlight.get(postId);
+  if (!post || (job && job.action !== action)) return;
+  const want = !reactionShown(post, action);
+  if (job) job.want = want;
+  else postActionsInFlight.set(postId, { uid, action, enabled: want, want });
+  repaintReaction(postId, action);
+  fx(want ? 'like' : 'tap');
+  if (want) animatePostLike(postId, targetEl, action);
+  if (!job) sendReaction(postId, postActionsInFlight.get(postId));
+}
+async function sendReaction(postId, job) {
+  const { uid, action } = job;
+  const stale = () => uid !== getActiveUser()?.id || postActionsInFlight.get(postId) !== job;
+  let failure = null;
+  try {
+    const state = await Cloud.setPostAction(postId, action, job.enabled, '');
+    if (stale()) return;
+    const current = appState.posts.find((item) => item.id === postId);
+    if (current && state) {
+      // 让更早发出的整页同步作废，免得它带着旧计数晚到，把刚确认的结果盖掉
+      ++feedRequest;
+      if (state.meta) Object.assign(current.meta, state.meta);
+      if (action === 'like') {
+        current.likes = state.likes;
+        current.liked = state.liked;
+      }
+      save();
+    }
+  } catch (error) {
+    if (stale()) return;
+    failure = error;
+  }
+  const current = appState.posts.find((item) => item.id === postId);
+  const actual = current ? Boolean(action === 'like' ? current.liked : current.meta.hugged) : job.want;
+  if (!failure && current && job.want !== actual) {
+    job.enabled = job.want;
+    return sendReaction(postId, job);
+  }
+  postActionsInFlight.delete(postId);
+  repaintReaction(postId, action);
+  if (actual === job.want) return;
+  const label = action === 'like' ? (job.want ? '点赞' : '取消点赞') : (job.want ? '抱抱' : '收回抱抱');
+  shakeElement(reactionButton(action, postId));
+  notifyToast(failure ? `${label}没有成功：${failure.message}` : '互动状态已更新，请查看最新结果', 'orange');
 }
 
 async function handleAction(action, postId, targetEl) {
@@ -206,11 +274,11 @@ async function handleAction(action, postId, targetEl) {
   if (!post) return;
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled
     && ['like', 'hug', 'vote', 'carpool', 'toggle-sold', 'toggle-resolved'].includes(action)) {
-    if (!requireAuth('参与互动') || postActionsInFlight.has(postId)) return;
+    if (!requireAuth('参与互动')) return;
+    if (action === 'like' || action === 'hug') return tapReaction(action, postId, targetEl);
+    if (postActionsInFlight.has(postId)) return;
     if (action === 'vote' && post.meta.votedOptionId) return notifyToast('你已经参与过该投票啦', 'blue');
     const enabled = {
-      like: !post.liked,
-      hug: !post.meta.hugged,
       vote: true,
       carpool: !post.meta.joined,
       'toggle-sold': !post.meta.sold,
@@ -218,11 +286,9 @@ async function handleAction(action, postId, targetEl) {
     }[action];
     const uid = getActiveUser()?.id;
     const job = { uid, action, enabled };
-    const reaction = action === 'like' || action === 'hug';
     postActionsInFlight.set(postId, job);
     const choice = targetEl?.dataset.opt || '';
     try {
-      if (reaction) repaintReaction(postId, action);
       const state = await Cloud.setPostAction(postId, action, enabled, choice);
       if (uid !== getActiveUser()?.id || postActionsInFlight.get(postId) !== job) return;
       let chatCreated = false;
@@ -236,37 +302,15 @@ async function handleAction(action, postId, targetEl) {
         const current = appState.posts.find((item) => item.id === postId);
         if (current) {
           if (state.meta) Object.assign(current.meta, state.meta);
-          if (action === 'like') {
-            current.likes = state.likes;
-            current.liked = state.liked;
-          }
           save();
-          if (!reaction) refreshCurrentTab();
+          refreshCurrentTab();
         }
       } else {
         if (!await syncFromCloud(true)) throw new Error('暂时无法核对结果，请刷新后再试');
       }
       if (uid !== getActiveUser()?.id || postActionsInFlight.get(postId) !== job) return;
-      if (reaction) {
-        postActionsInFlight.delete(postId);
-        repaintReaction(postId, action);
-        const actual = appState.posts.find((item) => item.id === postId);
-        if (!actual || Boolean(action === 'like' ? actual.liked : actual.meta.hugged) !== enabled) {
-          notifyToast('互动状态已更新，请查看最新结果', 'blue');
-          return;
-        }
-      }
-      fx(enabled && (action === 'like' || action === 'hug') ? 'like' : 'tap');
+      fx('tap');
       switch (action) {
-        case 'like':
-          if (enabled) {
-            animatePostLike(postId, targetEl);
-            notifyToast('已赞 · 为同学助力', 'pink');
-          }
-          break;
-        case 'hug':
-          if (enabled) notifyToast('已向树洞送出隔空抱抱', 'purple');
-          break;
         case 'vote': {
           const voted = state?.meta?.votedOptionId || choice;
           const option = post.meta.options.find((item) => item.id === voted);
@@ -288,10 +332,7 @@ async function handleAction(action, postId, targetEl) {
     } catch (error) {
       if (uid === getActiveUser()?.id) notifyToast(error.message, 'orange');
     } finally {
-      if (postActionsInFlight.get(postId) === job) {
-        postActionsInFlight.delete(postId);
-        if (reaction && uid === getActiveUser()?.id) repaintReaction(postId, action);
-      }
+      if (postActionsInFlight.get(postId) === job) postActionsInFlight.delete(postId);
     }
     return;
   }
@@ -482,20 +523,54 @@ function handleReportClick(e) {
   return false;
 }
 
+// 评论点赞同样点下去就变。服务器只回成功与否，成功后不用再整页同步；失败退回原样并说明原因。
+const commentLikesInFlight = new Set();
+function setCommentLiked(postId, commentId, liked) {
+  const comment = appState.posts.find((x) => x.id === postId)?.comments?.find((x) => x.id === commentId);
+  if (!comment || Boolean(comment.liked) === liked) return;
+  comment.liked = liked;
+  comment.likes = Math.max(0, (comment.likes || 0) + (liked ? 1 : -1));
+  document.querySelectorAll(`[data-like-comment="${CSS.escape(commentId)}"]`).forEach((btn) => {
+    btn.classList.toggle('liked', liked);
+    btn.setAttribute('aria-pressed', String(liked));
+    const count = btn.querySelector('[data-roll]');
+    if (count) {
+      count.textContent = String(comment.likes);
+      count.removeAttribute('data-roll-seen');
+    }
+    if (liked && motionAllowed()) {
+      btn.classList.remove('like-pop');
+      void btn.offsetWidth;
+      btn.classList.add('like-pop');
+      setTimeout(() => btn.classList.remove('like-pop'), 440);
+    }
+  });
+  scheduleValueScan();
+}
 async function updateCommentReaction(likeCmt) {
   const p = appState.posts.find((x) => x.id === ui.detailPostId);
   const c = p && p.comments.find((x) => x.id === likeCmt.dataset.likeComment);
   if (c) {
     if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
-      if (!requireAuth('点赞评论') || likeCmt.disabled) return;
-      likeCmt.disabled = true;
+      if (!requireAuth('点赞评论') || commentLikesInFlight.has(c.id)) return;
+      const uid = getActiveUser()?.id;
+      const enabled = !c.liked;
+      commentLikesInFlight.add(c.id);
+      setCommentLiked(p.id, c.id, enabled);
+      fx(enabled ? 'like' : 'tap');
       try {
-        await Cloud.updateCommentLikes(c.id, !c.liked);
-        await syncFromCloud(true);
+        await Cloud.updateCommentLikes(c.id, enabled);
+        if (uid !== getActiveUser()?.id) return;
+        // 期间若有整页同步带回了旧状态，按服务器刚确认的结果补回来
+        setCommentLiked(p.id, c.id, enabled);
+        save();
       } catch (error) {
-        notifyToast(error.message, 'orange');
+        if (uid !== getActiveUser()?.id) return;
+        setCommentLiked(p.id, c.id, !enabled);
+        shakeElement(document.querySelector(`[data-like-comment="${CSS.escape(c.id)}"]`));
+        notifyToast(`${enabled ? '评论点赞' : '取消评论点赞'}没有成功：${error.message}`, 'orange');
       } finally {
-        likeCmt.disabled = false;
+        commentLikesInFlight.delete(c.id);
       }
       return;
     }

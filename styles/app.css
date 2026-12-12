@@ -4847,6 +4847,9 @@ body.theme-dark .post-peek-backdrop {
   animation: pendingMark .16s .28s backwards;
 }
 @keyframes pendingMark { from { opacity: 0; } to { opacity: 1; } }
+/* 点赞、抱抱点下去就生效，后台发送时不再挂蓝点，也允许再点一次撤回 */
+[data-action="like"][aria-busy="true"], [data-action="hug"][aria-busy="true"] { cursor: pointer; }
+[data-action="like"][aria-busy="true"]::after, [data-action="hug"][aria-busy="true"]::after { content: none; }
 .feed-retry strong { color: var(--hig-text-1); font-size: 15px; }
 .feed-retry p { margin: 5px 0 14px; }
 .feed-retry button, #chatNewMessages, #aiStopBtn {

@@ -268,6 +268,14 @@ async function fixture({
       if (pathname.includes('/sign/')) return respond([]);
       return route.continue();
     }
+    if (pathname === '/auth/v1/token') {
+      state.refreshes = (state.refreshes || 0) + 1;
+      await sleep(80);
+      return respond({
+        access_token: 'fresh-token', refresh_token: 'fresh-refresh', expires_in: 3600, token_type: 'bearer',
+        user: { id: me, email: 'review@example.test', user_metadata: { nickname: '小叶' } },
+      });
+    }
     if (pathname.startsWith('/rest/v1/')) {
       const v = req.postData() ? req.postDataJSON() : {};
       const name = pathname.split('/').pop();
@@ -276,8 +284,14 @@ async function fixture({
         if (state.feedDelay) await sleep(state.feedDelay);
         return state.failFeed ? respond({ message: '模拟失败' }, 400) : respond(state.posts);
       }
+      if (name === 'campus_set_comment_like') {
+        state.commentLikes = [...(state.commentLikes || []), v];
+        await sleep(state.delay);
+        return state.failCommentLike ? respond({ message: '模拟失败，请重试' }, 400) : respond(null);
+      }
       if (name === 'campus_post_action') {
         state.actions.push(v);
+        state.lastAuth = req.headers().authorization;
         const item = state.posts.find(p => p.id === v.p_post);
         await sleep(state.delay);
         if (state.failReaction) return respond({ message: '模拟失败，请重试' }, 400);
@@ -433,21 +447,35 @@ async function Feed() {
   pass('点赞立即反馈、连点只发一次、失败还原且未污染缓存');
   state.failReaction = false;
   await click(like);
+  // 服务器还没回话，爱心已经在弹跳
+  await visible(like + '[aria-busy=true].like-pop');
+  assert.ok(await page.locator('.heart-spark').count() > 0);
   await idle(like + '[aria-busy=true]');
-  await has('#toastText', '已赞');
   await checkCount(like, 8);
+  assert.equal(await get(like).getAttribute('aria-pressed'), 'true');
   assert.equal(state.feeds, 2);
   assert.equal(await page.evaluate(() => appState.posts[0].likes), 8);
-  pass('点赞成功提示、数字与服务器一致，无整页同步');
+  pass('点赞点下就弹跳，不等服务器；数字与服务器一致，无整页同步');
+  const sentBefore = state.actions.length;
+  await click(like);
+  await get(like).evaluate(el => el.click());
+  assert.equal(await get(like).getAttribute('aria-pressed'), 'true');
+  await idle(like + '[aria-busy=true]');
+  await checkCount(like, 8);
+  assert.deepEqual(state.actions.slice(sentBefore).map(v => v.p_enabled), [false, true]);
+  assert.equal(await page.evaluate(() => appState.posts[0].liked), true);
+  pass('请求在路上时再点一次撤回，回来后按最后一次补发，结果与服务器一致');
   state.failReaction = true;
   await click(hug);
   await has(hug, '已抱抱');
   await idle(hug + '[aria-busy=true]');
   await checkCount(hug, 6);
   await has(hug, '隔空抱抱');
+  await has('#toastText', '抱抱没有成功');
   state.failReaction = false;
   await click(hug);
-  await has('#toastText', '已向树洞');
+  await idle(hug + '[aria-busy=true]');
+  await has(hug, '已抱抱');
   await checkCount(hug, 7);
   pass('抱抱失败还原，重试后仅增加 1');
   await click('[data-action="vote"][data-opt="a"]');
@@ -501,6 +529,22 @@ async function Delete() {
   await visible('#detailSheet.open');
   assert.equal(state.deleted.length, 0);
   pass('系统返回只取消删除确认，保留原帖详情且不写入');
+  const cmtLike = '#detailSheet [data-like-comment]';
+  const feedsBefore = state.feeds;
+  await click(cmtLike);
+  assert.equal(await get(cmtLike).getAttribute('aria-pressed'), 'true');
+  await page.waitForFunction(sel => document.querySelector(sel)?.textContent.trim() === '1', cmtLike + ' [data-roll]');
+  await page.waitForFunction(() => !commentLikesInFlight.size);
+  assert.equal(state.feeds, feedsBefore);
+  state.failCommentLike = true;
+  await click(cmtLike);
+  assert.equal(await get(cmtLike).getAttribute('aria-pressed'), 'false');
+  await has('#toastText', '取消评论点赞没有成功');
+  assert.equal(await get(cmtLike).getAttribute('aria-pressed'), 'true');
+  await page.waitForFunction(sel => document.querySelector(sel)?.textContent.trim() === '1', cmtLike + ' [data-roll]');
+  state.failCommentLike = false;
+  assert.deepEqual(state.commentLikes.map(v => v.p_enabled), [true, false]);
+  pass('评论点赞点下就变，失败退回并说明原因，不再整页同步');
   await click('[data-delete-comment]');
   await click('.campus-confirm [value=cancel]');
   assert.equal(state.deleted.length, 0);
@@ -664,6 +708,30 @@ async function Race() {
   await page.evaluate(() => syncSocialData());
   assert.equal((await get('#chatSheetBody').innerText()).split('周末再见').length, 2);
   pass('同一条私信在途时重复发送被拦住，轮询不会丢失或重复显示');
+  await close();
+}
+async function Token() {
+  const { page, state, click, visible, idle, close } = await fixture({ delay: 120 });
+  await visible('#feedList .post-card');
+  const like = '#feedList [data-action="like"][data-id="' + postId + '"]';
+  const saveSession = patch => page.evaluate(p => {
+    const s = CampusCloud.getSession();
+    localStorage.setItem('campus_wall_auth_session_v2', JSON.stringify({ ...s, ...p, obtained_at: Date.now() - p.age }));
+  }, patch);
+  // 登录信息已经过期：先换新再点赞，不再先吃一次 401
+  await saveSession({ refresh_token: 'old-refresh', expires_in: 3600, age: 3600 * 1000 });
+  await click(like);
+  await idle(like + '[aria-busy=true]');
+  assert.equal(state.refreshes, 1);
+  assert.equal(state.lastAuth, 'Bearer fresh-token');
+  // 还剩 2 分钟：这次照常发，后台顺手换新
+  await saveSession({ access_token: 'still-valid', age: 3480 * 1000 });
+  await click(like);
+  await idle(like + '[aria-busy=true]');
+  assert.equal(state.lastAuth, 'Bearer still-valid');
+  await page.waitForFunction(() => CampusCloud.getSession().access_token === 'fresh-token');
+  assert.equal(state.refreshes, 2);
+  pass('登录信息过期前提前换新，过期后的第一次点赞不再先吃 401');
   await close();
 }
 async function DraftPrivacy() {
@@ -898,7 +966,8 @@ async function Small() {
   await visible('#feedList .post-card');
   const like = '#feedList [data-action=like]';
   await click(like);
-  await has('#toastText', '已赞');
+  await idle(like + '[aria-busy=true]');
+  assert.equal(await get(like).getAttribute('aria-pressed'), 'true');
   await click('#openAiFishTopBtn');
   await visible('#aiChatSheet.open');
   await get('#aiChatInput').fill('精简动画');
@@ -948,7 +1017,8 @@ async function Legacy() {
     appState.preferences.motionTier = 'lite';
   });
   await click('#feedList [data-action=like]');
-  await has('#toastText', '已赞');
+  await idle('#feedList [data-action=like][aria-busy=true]');
+  assert.equal(await get('#feedList [data-action=like]').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.heart-spark').count(), 0);
   await click('#feedList [data-zoom-img]');
   await visible('#lightbox.open img');
@@ -1035,6 +1105,7 @@ try {
   await Photo();
   await Message();
   await Race();
+  await Token();
   await DraftPrivacy();
   await Compose();
   await AI();

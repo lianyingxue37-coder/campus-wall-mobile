@@ -206,16 +206,16 @@ function parseSchoolCollege(raw) {
   return { school: '其他学校', grade: s === '本校同学' ? '' : s };
 }
 
-// 仅对视图预估结果。同步、缓存和其他操作仍使用最后一次服务端确认的数据。
+// 只在界面上显示本人最后一次点按的结果。同步、缓存和其他操作仍用服务器最后确认的数据。
 function renderReactionButton(post, action) {
   const job = postActionsInFlight.get(post.id);
   const pending = job?.action === action && job.uid === getActiveUser()?.id;
   const like = action === 'like';
   const current = Boolean(like ? post.liked : post.meta.hugged);
-  const active = pending ? job.enabled : current;
+  const active = pending ? job.want : current;
   const total = Number((like ? post.likes : post.meta.hugs) || 0);
   const count = Math.max(0, total + Number(active) - Number(current));
-  const attrs = `data-action="${action}" data-id="${esc(post.id)}" aria-pressed="${active}"${pending ? ' aria-busy="true" aria-disabled="true"' : ''}`;
+  const attrs = `data-action="${action}" data-id="${esc(post.id)}" aria-pressed="${active}"${pending ? ' aria-busy="true"' : ''}`;
   const value = `<span class="tabular-nums" data-roll="${action}:${esc(post.id)}">${count}</span>`;
   if (!like) return `<button type="button" class="cta-chip ${active ? 'purple' : 'muted'} lg-tactile" ${attrs}>
     ${active ? '已抱抱' : '隔空抱抱'} ${value}</button>`;
