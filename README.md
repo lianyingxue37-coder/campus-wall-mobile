@@ -70,10 +70,13 @@ powershell -ExecutionPolicy Bypass -File .\scripts\generate-android-keystore.ps1
 
 ## v2.12.5 上架前检查（支付和 AI）
 
-这一版在 v2.12.4 之上换掉 AI 额度记账和收款回调，主要是数据库和边缘函数的改动，前端只改了管理后台的自动核销区。最低版本可以保持 2.12.4，不用强制更新。
+这一版在 v2.12.4 之上换掉 AI 额度记账，并把自动收款从「收款手机读通知」改成爱发电。改动主要在数据库和边缘函数，前端改了订阅页的付款方式和管理后台的收款设置。最低版本可以保持 2.12.4，不用强制更新。
 
-1. 给每个 AI 边缘环境（Cloudflare、EdgeOne）配置同一个高熵 `CAMPUS_AI_LEDGER_SECRET`。在数据库私有配置表 `campus_ai_ledger_config` 写入 `id = 1` 与该密钥的 SHA-256 二进制摘要（在本机算好摘要，SQL 里只出现摘要）。旧版 `chat.js` 不读这个变量，可以提前配好。
-2. 迁移会收回旧函数 `campus_ai_record_tokens` 和 `campus_pay_auto_verify` 的调用权限，所以先在后台关掉自动核销，运行 `payment_ai_integrity_migration.sql`，写入摘要，再立即推送，等两处边缘函数部署完成。
-3. 停用旧式查询串回调并轮换支付密钥。收款端用 POST 和 `x-autopay-secret`，提交 `channel`、`amount`、稳定的真实流水 `event_id`、带时区的到账时间 `occurred_at`、订单备注码 `code`。信息不齐或时间不匹配的到账交给人工核对。后台的连通性测试只校验请求和密钥。重新开启自动核销前，用真手机确认收款端能提供所需字段，并处理升级前的待付款订单（迁移时这些订单的下单时间记为迁移时刻，之前的到账会进人工核对）。
-4. 用测试账号检查字符预算、实际用量结算、无输出退款和中途停止后的估算结算。本地可用 `node --test tests/ai-chat.test.mjs` 回归这些路径。边缘函数在运行时缺少 `AbortSignal.any`、`AbortSignal.timeout` 或 `request.signal` 时会退回手写实现。
-5. 需要回退时，先关掉自动核销，运行 `supabase/rollback/payment_ai_integrity_rollback.sql`，再把 main 回退到 v2.12.4。
+1. 给 Cloudflare 和 EdgeOne 两处边缘环境配置同一个高熵 `CAMPUS_AI_LEDGER_SECRET`，在数据库私有配置表 `campus_ai_ledger_config` 写入 `id = 1` 与该密钥的 SHA-256 二进制摘要（在本机算好摘要，SQL 里只出现摘要）。AI 记账和爱发电到账都用这个密钥。旧版 `chat.js` 不读这个变量，可以提前配好。
+2. 在爱发电开发者后台（afdian.com/dashboard/dev）找到 `user_id` 和 API Token，配成两处边缘环境的 `AFDIAN_USER_ID`、`AFDIAN_TOKEN`。不要写进代码，也不要发到聊天里。在爱发电建和校园墙套餐同价的方案（默认周卡 2 元、半月卡 5 元、月卡 9 元），把每个方案的付款链接填到管理后台「爱发电自动到账」。
+3. 上线顺序：运行 `payment_ai_integrity_migration.sql`，写入摘要，推送 main 并等两处边缘函数部署完成；在后台点「检查连接」；在爱发电开发者后台填 Webhook 地址 `https://campus-wall-mobile.pages.dev/api/pay/afdian`（爱发电保存时发的测试推送会被确认并忽略）；最后在后台打开爱发电开关并保存。迁移会收回旧函数 `campus_ai_record_tokens` 和 `campus_pay_auto_verify` 的调用权限，删掉手机通知记账函数，`/api/pay/auto-callback` 也随这一版下线，收款手机上的 MacroDroid 转发规则可以停掉。
+4. 到账规则：爱发电的推送没有签名，边缘函数只取推送里的订单号，再用带签名的查订单接口取回订单。订单号（留言里的 6 位数字，或爱发电支持时的 `custom_order_id`）和金额都对上一个待付款的爱发电订单才自动开通，订单过期后到账也会开通。没填订单号、金额不对或订单已取消的到账记在后台「最近到账记录」，由站长在订单队列里手动确认。同一个爱发电订单号只处理一次。推送没到时，同学点「我已付款，查询到账」或从爱发电回到页面时，会补查爱发电最近 50 笔订单。
+5. 用真机各付一笔：手机支付宝、手机微信、电脑微信扫码、电脑支付宝扫码。爱发电的说明里提到，手机上从相册扫码付微信会提示「不支持商户」，要把链接复制到微信里打开或用爱发电 App，所以安卓安装包和手机浏览器里能否直接拉起微信要实测。确认留言里填了订单号的能自动开通，再付一笔不填订单号的，确认会进人工核对。链接里带的 `remark`、`custom_order_id` 参数爱发电没有文档说明，页面是否自动带上订单号以实测为准。
+6. 爱发电开关关闭时，前台退回收款码付款，全部由站长人工核对，不再自动核销。
+7. 用测试账号检查 AI 字符预算、实际用量结算、无输出退款和中途停止后的估算结算。本地可用 `node --test tests/ai-chat.test.mjs tests/afdian.test.mjs` 回归 AI 记账和爱发电接口。边缘函数在运行时缺少 `AbortSignal.any`、`AbortSignal.timeout` 或 `request.signal` 时会退回手写实现。
+8. 需要回退时，先在后台关掉爱发电开关，运行 `supabase/rollback/payment_ai_integrity_rollback.sql`，再把 main 回退到 v2.12.4。回退期间爱发电的推送会失败；重新升级后同学点「查询到账」可以补记，或由站长按爱发电订单手动确认。

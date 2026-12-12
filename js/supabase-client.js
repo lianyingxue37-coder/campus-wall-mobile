@@ -809,15 +809,57 @@
     });
   }
 
-  function buildAiEndpoints() {
+  function buildEdgeEndpoints(path) {
     const host = (global.location && global.location.hostname) || '';
     const origin = (global.location && global.location.origin) || '';
-    const cf = 'https://campus-wall-mobile.pages.dev/api/ai/chat';
-    const eo = 'https://campus-wall-mobile.edgeone.dev/api/ai/chat';
+    const cf = `https://campus-wall-mobile.pages.dev${path}`;
+    const eo = `https://campus-wall-mobile.edgeone.dev${path}`;
     // 国内无梯子环境优先走 Cloudflare Pages（EdgeOne 国际免费域会对大陆 IP 返回 401），EdgeOne 作为海外/梯子兜底
-    if (/\.pages\.dev$/i.test(host)) return [`${origin}/api/ai/chat`, eo];
-    if (/\.edgeone\.(dev|app|site|cool)$/i.test(host)) return [`${origin}/api/ai/chat`, cf];
+    if (/\.pages\.dev$/i.test(host)) return [`${origin}${path}`, eo];
+    if (/\.edgeone\.(dev|app|site|cool)$/i.test(host)) return [`${origin}${path}`, cf];
     return [cf, eo];
+  }
+
+  function buildAiEndpoints() {
+    return buildEdgeEndpoints('/api/ai/chat');
+  }
+
+  async function fetchAfdianConfig() {
+    const rows = await requestJson('/rest/v1/campus_settings?key=eq.afdian_pay&limit=1');
+    const value = Array.isArray(rows) && rows[0] ? rows[0].value : null;
+    return value && typeof value === 'object' ? value : null;
+  }
+
+  // 调用 /api/pay/afdian：sync 补查最近的爱发电到账，check 检查后台配置。两条边缘线路互为兜底。
+  async function callAfdianEdge(action, retriedAuth = false) {
+    const cfg = getConfig();
+    const sess = getSession();
+    if (!sess || !sess.access_token) throw new Error('请先登录纸飞机校园账号');
+    let lastErr = null;
+    for (const url of buildEdgeEndpoints(`/api/pay/afdian?action=${action}`)) {
+      try {
+        const res = await fetch(url, {
+          method: 'POST',
+          headers: { apikey: cfg.anonKey, Authorization: `Bearer ${sess.access_token}`, 'Content-Type': 'application/json' },
+          body: '{}',
+        });
+        const isJson = (res.headers.get('content-type') || '').toLowerCase().includes('application/json');
+        // 边缘地区限制返回的是 HTML 页面，502/504 是线路故障，这些都换另一条线路
+        if (!isJson || res.status === 502 || res.status === 504) {
+          lastErr = new Error('到账服务暂时连不上，请稍后再试');
+          continue;
+        }
+        if (res.status === 401 && !retriedAuth) {
+          const refreshed = await refreshSession();
+          if (refreshed && refreshed.access_token) return callAfdianEdge(action, true);
+        }
+        const data = await res.json().catch(() => ({}));
+        return { ...data, httpStatus: res.status };
+      } catch (err) {
+        lastErr = err;
+      }
+    }
+    throw lastErr || new Error('到账服务暂时连不上，请稍后再试');
   }
 
   async function streamAiChat({ messages, deepThink = false, onDelta, onMeta, signal, requestId = mutationId(), retriedAuth = false }) {
@@ -967,6 +1009,9 @@
     createPayOrder,
     claimPayOrder,
     cancelPayOrder,
+    fetchAfdianConfig,
+    syncAfdianPayments: () => callAfdianEdge('sync'),
+    checkAfdianSetup: () => callAfdianEdge('check'),
     streamAiChat,
     uploadImage,
     uploadAvatar,

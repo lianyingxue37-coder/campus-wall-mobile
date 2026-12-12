@@ -293,7 +293,7 @@
             <div class="card-head">
               <div>
                 <h2>🐟 蓝色大肥鱼 · 扫码订单核单队列</h2>
-                <p>同学扫码备注 6 位订单号并点「我已付款」后会出现在此，核对微信/支付宝账单后一键确认即自动发货顺延天数。</p>
+                <p>爱发电到账会自动确认。收款码付款和没对上订单的爱发电到账需要你核对账单后点确认，确认后自动顺延订阅天数。</p>
               </div>
               <div class="lg-tabs" id="orderFilterTabs">
                 <button type="button" class="lg-tab active" data-ofilter="open">待处理</button>
@@ -309,7 +309,7 @@
               <div class="card-head">
                 <div>
                   <h2>微信 / 支付宝收款码管理</h2>
-                  <p>上传<strong>「无固定金额通用码」</strong>（微信/支付宝各 1 张）后，前台将自动切换为<strong>随机立减 1~15 分 + 自动秒核销</strong>模式！原固定金额码保留作兜底。</p>
+                  <p>爱发电关闭时，前台用这里的收款码收款，同学点「我已付款」后由你核对确认。上传<strong>「无固定金额通用码」</strong>后，每单金额随机减 1~15 分，方便按金额对账。</p>
                 </div>
               </div>
               <div class="form-row-2" style="margin-bottom:10px">
@@ -323,7 +323,7 @@
                 <div>
                   <label class="field-label">收款码类型 / 金额 (¥)</label>
                   <select class="field-input" id="qrModeSelect" style="margin-bottom:6px">
-                    <option value="generic">⚡ 无固定金额通用码（自动秒核销推荐）</option>
+                    <option value="generic">无固定金额通用码（按随机金额对账）</option>
                     <option value="fixed">固定金额码（需指定金额）</option>
                   </select>
                   <input class="field-input tabular-nums hidden" id="qrAmountInput" type="number" step="0.01" value="2" placeholder="如：2、5、9" />
@@ -340,33 +340,21 @@
             <div class="card-box">
               <div class="card-head">
                 <div>
-                  <h2>⚡ 安卓手机收款通知自动核销</h2>
-                  <p>收款端须提供真实流水编号、到账时间和订单备注码。信息不齐的到账进入人工核对。</p>
+                  <h2>爱发电自动到账</h2>
+                  <p>开启后，前台的付款方式换成爱发电：同学在爱发电用微信或支付宝付款，并在留言里填订单号，到账后自动开通。没填订单号或金额不对的到账会记在下面，请在左边的订单队列里手动确认。</p>
                 </div>
-                <button type="button" class="ios-switch on" id="autoPayEnabledSwitch" aria-label="自动核销总开关"></button>
+                <button type="button" class="ios-switch" id="afdianEnabledSwitch" aria-label="爱发电付款开关"></button>
               </div>
-              <div style="font-size:12px;color:var(--hig-text-3);margin-bottom:8px" id="autoPayStatusLine">正在读取自动核销密钥...</div>
-              <label class="field-label" for="autoPayMacroUrl">收款回调地址（POST）</label>
-              <input class="field-input tabular-nums" id="autoPayMacroUrl" readonly style="font-size:11.5px;margin-bottom:8px" value="" />
-              <label class="field-label" for="autoPayHeaderSecret">请求头 x-autopay-secret</label>
-              <input class="field-input" id="autoPayHeaderSecret" type="password" readonly autocomplete="off" />
+              <div style="font-size:12px;color:var(--hig-text-3);margin-bottom:8px" id="afdianStatusLine">正在读取爱发电设置...</div>
+              <div id="afdianPlanLinks" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px"></div>
+              <label class="field-label" for="afdianWebhookUrl">Webhook 地址（填到爱发电开发者后台）</label>
+              <input class="field-input tabular-nums" id="afdianWebhookUrl" readonly style="font-size:11.5px;margin-bottom:8px" value="https://campus-wall-mobile.pages.dev/api/pay/afdian" />
               <div class="card-actions" style="margin-bottom:12px">
-                <button type="button" class="btn-primary lg-tactile" id="copyMacroUrlBtn">📋 一键复制 MacroDroid 回调链接</button>
-                <button type="button" class="btn-ghost lg-tactile" id="copyAutoPaySecretBtn">复制请求头密钥</button>
-                <button type="button" class="btn-ghost lg-tactile" id="rotateAutoPaySecretBtn">🔄 重置密钥</button>
+                <button type="button" class="btn-primary lg-tactile" id="saveAfdianBtn">保存爱发电设置</button>
+                <button type="button" class="btn-ghost lg-tactile" id="copyAfdianWebhookBtn">复制 Webhook 地址</button>
+                <button type="button" class="btn-ghost lg-tactile" id="checkAfdianBtn">检查连接</button>
               </div>
-              <div style="padding:10px 12px;border-radius:12px;background:var(--hig-card-subtle);margin-bottom:12px">
-                <div style="font-size:12px;font-weight:700;margin-bottom:6px">回调连通性测试</div>
-                <div style="display:grid;grid-template-columns:0.9fr 1fr auto;gap:8px;align-items:center">
-                  <select class="field-input" id="testCbChannel" style="height:34px">
-                    <option value="wechat">💚 微信收款</option>
-                    <option value="alipay">💙 支付宝收款</option>
-                  </select>
-                  <input class="field-input tabular-nums" id="testCbAmount" type="number" step="0.01" placeholder="测试金额如 4.97" style="height:34px" />
-                  <button type="button" class="btn-ghost lg-tactile" id="runTestCbBtn" style="height:34px;white-space:nowrap">发送测试</button>
-                </div>
-              </div>
-              <div style="font-size:12px;font-weight:700;margin-bottom:6px">最近自动回调日志</div>
+              <div style="font-size:12px;font-weight:700;margin-bottom:6px">最近到账记录</div>
               <div id="adminCallbackLogs" style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto"></div>
             </div>
 

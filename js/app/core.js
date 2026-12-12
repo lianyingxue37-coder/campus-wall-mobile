@@ -238,6 +238,9 @@ const ui = {
     activeOrder: null,
     countdownTimer: 0,
     pollTimer: 0,
+    afdian: null,
+    afdianOpenedAt: 0,
+    afdianSyncedAt: 0,
   },
   compose: {
     type: 'confess',

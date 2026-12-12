@@ -12,6 +12,8 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const AFDIAN_LINK_RE = /^https:\/\/(www\.)?(afdian\.(com|net)|ifdian\.net)\//i;
+  const payChannelLabel = (ch) => (ch === 'wechat' ? '💚 微信' : ch === 'afdian' ? '⚡ 爱发电' : ch === 'alipay' ? '💙 支付宝' : '自动');
 
   const state = {
     authMode: 'login',
@@ -32,7 +34,8 @@
     orderFilter: 'open',
     aiConfig: { enabled: true, freeWeeklyTokens: 100000, subDailyTokens: 1000000, orderLimitSeconds: 600 },
     payNotify: { enabled: false, has_url: false, masked: '' },
-    autoPay: { enabled: true, secret: '', updated_at: null },
+    afdian: { enabled: false, links: {} },
+    afdianLinksDirty: false,
     callbackLogs: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
@@ -172,7 +175,7 @@
   }
 
   async function loadAllData() {
-    const [posts, reports, users, settings, orders, payCodes, payPlans, notifyInfo, autoPayInfo, cbLogs] = await Promise.all([
+    const [posts, reports, users, settings, orders, payCodes, payPlans, notifyInfo, cbLogs] = await Promise.all([
       api('/rest/v1/campus_posts?order=created_at.desc&limit=160&select=*,campus_comments(*)'),
       api('/rest/v1/campus_reports?order=created_at.desc&limit=100'),
       Cloud.rpc('campus_admin_profiles'),
@@ -181,7 +184,6 @@
       api('/rest/v1/campus_pay_codes?order=channel.asc,amount.asc').catch(() => []),
       api('/rest/v1/campus_pay_plans?order=sort_order.asc').catch(() => []),
       api('/rest/v1/rpc/campus_admin_get_notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
-      api('/rest/v1/rpc/campus_admin_get_autopay', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
       api('/rest/v1/campus_pay_callback_logs?order=created_at.desc&limit=20').catch(() => []),
     ]);
     state.posts = Array.isArray(posts) ? await Cloud.resolvePostMedia(posts) : [];
@@ -191,7 +193,6 @@
     state.payCodes = Array.isArray(payCodes) ? payCodes : [];
     state.payPlans = Array.isArray(payPlans) ? payPlans : [];
     if (notifyInfo) state.payNotify = notifyInfo;
-    if (autoPayInfo) state.autoPay = autoPayInfo;
     state.callbackLogs = Array.isArray(cbLogs) ? cbLogs : [];
     const map = {};
     (Array.isArray(settings) ? settings : []).forEach((row) => {
@@ -206,6 +207,12 @@
     }
     if (map.ai_config) {
       state.aiConfig = { ...state.aiConfig, ...map.ai_config };
+    }
+    if (map.afdian_pay && typeof map.afdian_pay === 'object' && !state.afdianLinksDirty) {
+      state.afdian = {
+        enabled: map.afdian_pay.enabled === true,
+        links: map.afdian_pay.links && typeof map.afdian_pay.links === 'object' ? map.afdian_pay.links : {},
+      };
     }
     if (map.app_release && map.app_release.latestVersion) {
       state.release = { ...state.release, ...map.app_release };
@@ -247,7 +254,7 @@
         ordEl.innerHTML = list
           .map((o) => {
             const u = userMap.get(o.uid);
-            const chText = o.channel === 'wechat' ? '💚 微信' : '💙 支付宝';
+            const chText = payChannelLabel(o.channel);
             const badgeCls = o.status === 'paid' ? 'green' : o.status === 'open' ? (o.claimed_at ? 'orange' : 'blue') : 'red';
             const badgeTxt =
               o.status === 'paid' ? '已到账发货' : o.status === 'open' ? (o.claimed_at ? '待确认到账' : '等待付款') : o.status === 'rejected' ? '已驳回' : '已取消';
@@ -256,7 +263,7 @@
                 <div class="item-head">
                   <div class="item-badges">
                     <span class="badge ${badgeCls}">${badgeTxt}</span>
-                    ${o.auto_matched ? '<span class="badge green">⚡ 自动核销</span>' : ''}
+                    ${o.auto_matched ? '<span class="badge green">自动到账</span>' : ''}
                     <span class="badge blue tabular-nums">订单号 ${esc(o.code)}</span>
                     <strong>¥${Number(o.amount).toFixed(2)} · ${esc(o.plan_name || o.plan_id)}</strong>
                     <span style="font-size:12px;color:var(--hig-text-3)">${chText} · ${D.formatRelativeTime(new Date(o.created_at).getTime())}</span>
@@ -283,7 +290,7 @@
     const qrEl = $('#adminQrList');
     if (qrEl) {
       if (!state.payCodes.length) {
-        qrEl.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--hig-text-3);text-align:center;padding:12px;background:var(--hig-card-subtle);border-radius:12px">暂未上传收款码，请优先上传微信/支付宝「无固定金额通用码」开启自动秒核销</div>`;
+        qrEl.innerHTML = `<div style="grid-column:1/-1;font-size:12.5px;color:var(--hig-text-3);text-align:center;padding:12px;background:var(--hig-card-subtle);border-radius:12px">还没有上传收款码。用爱发电收款时可以不传；想在爱发电关闭时也能收款，请上传微信/支付宝的「无固定金额通用码」</div>`;
       } else {
         qrEl.innerHTML = state.payCodes
           .map((c) => {
@@ -299,20 +306,29 @@
       }
     }
 
-    if ($('#autoPayEnabledSwitch')) {
-      const ap = state.autoPay || { enabled: false, secret: '' };
-      $('#autoPayEnabledSwitch').classList.toggle('on', Boolean(ap.enabled));
-      const hasWxGen = state.payCodes.some((c) => c.channel === 'wechat' && Math.abs(Number(c.amount)) < 0.005);
-      const hasAliGen = state.payCodes.some((c) => c.channel === 'alipay' && Math.abs(Number(c.amount)) < 0.005);
-      const genText = `微信通用码：${hasWxGen ? '✅ 已就绪' : '⚠️ 未上传'} · 支付宝通用码：${hasAliGen ? '✅ 已就绪' : '⚠️ 未上传'}`;
-      $('#autoPayStatusLine').textContent = `${ap.enabled ? '🟢 自动核销已启用' : '⏸ 自动核销已暂停'} ｜ ${genText}`;
-      const macroUrl = ap.secret
-        ? 'https://campus-wall-mobile.pages.dev/api/pay/auto-callback'
-        : '自动核销尚未配置';
-      const urlInput = $('#autoPayMacroUrl');
-      if (urlInput) urlInput.value = macroUrl;
-      const secretInput = $('#autoPayHeaderSecret');
-      if (secretInput) secretInput.value = ap.secret || '';
+    if ($('#afdianEnabledSwitch')) {
+      const af = state.afdian;
+      $('#afdianEnabledSwitch').classList.toggle('on', Boolean(af.enabled));
+      $('#afdianEnabledSwitch').setAttribute('aria-pressed', af.enabled ? 'true' : 'false');
+      const activePlans = state.payPlans.filter((p) => p.active !== false);
+      const linked = activePlans.filter((p) => AFDIAN_LINK_RE.test(String(af.links[p.id] || ''))).length;
+      $('#afdianStatusLine').textContent =
+        `${af.enabled ? '已开启：前台用爱发电收款' : '未开启：前台用收款码收款'} · 已填链接的套餐 ${linked}/${activePlans.length}` +
+        (state.afdianLinksDirty ? ' · 有改动还没保存' : '');
+      const linksEl = $('#afdianPlanLinks');
+      if (linksEl && !state.afdianLinksDirty) {
+        linksEl.innerHTML = activePlans.length
+          ? activePlans
+              .map(
+                (p) => `
+            <div>
+              <label class="field-label" for="afdianLink-${esc(p.id)}">${esc(p.name)} · ¥${Number(p.price_cny).toFixed(2)} 的爱发电付款链接</label>
+              <input class="field-input" id="afdianLink-${esc(p.id)}" data-afdian-link="${esc(p.id)}" data-plan-name="${esc(p.name)}" type="url" inputmode="url" autocomplete="off" placeholder="https://afdian.com/…（爱发电里的价格要和 ¥${Number(p.price_cny).toFixed(2)} 一样）" value="${esc(af.links[p.id] || '')}" />
+            </div>`
+              )
+              .join('')
+          : '<div style="font-size:12px;color:var(--hig-text-3)">还没有上架的套餐。</div>';
+      }
     }
 
     const cbEl = $('#adminCallbackLogs');
@@ -332,7 +348,7 @@
         cbEl.innerHTML = state.callbackLogs
           .map((log) => {
             const om = outcomeMap[log.outcome] || { txt: log.outcome || '已记录', cls: 'blue' };
-            const ch = log.channel === 'wechat' ? '💚微信' : log.channel === 'alipay' ? '💙支付宝' : '自动';
+            const ch = payChannelLabel(log.channel);
             return `
               <div style="padding:7px 10px;border-radius:10px;background:var(--hig-card-subtle);font-size:11.5px;display:flex;flex-direction:column;gap:3px">
                 <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
@@ -1297,7 +1313,7 @@
         $('#qrFileInput').value = '';
         toast(
           isGeneric
-            ? `已启用 ${channel === 'wechat' ? '微信' : '支付宝'} 无固定金额通用码（前台已自动开启随机立减秒核销）`
+            ? `已启用 ${channel === 'wechat' ? '微信' : '支付宝'} 无固定金额通用码（前台会用随机立减的金额区分订单）`
             : `已上传 ${channel === 'wechat' ? '微信' : '支付宝'} ¥${amount} 收款码`,
           'green'
         );
@@ -1306,82 +1322,78 @@
         toast(`上传失败：${err.message}`, 'red');
       }
     });
-    $('#autoPayEnabledSwitch')?.addEventListener('click', async () => {
-      const nextEnabled = !Boolean(state.autoPay && state.autoPay.enabled);
-      try {
-        const res = await api('/rest/v1/rpc/campus_admin_save_autopay', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ p_enabled: nextEnabled, p_rotate_secret: false }),
-        });
-        if (res) state.autoPay = res;
-        renderAiPayPanel();
-        toast(nextEnabled ? '已开启手机收款自动核销' : '已暂停自动核销（转为手动审核）', nextEnabled ? 'green' : 'orange');
-      } catch (err) {
-        toast(`切换失败：${err.message}`, 'red');
-      }
+    $('#afdianEnabledSwitch')?.addEventListener('click', () => {
+      state.afdian = { ...state.afdian, enabled: !state.afdian.enabled };
+      state.afdianLinksDirty = true;
+      renderAiPayPanel();
     });
-    $('#copyMacroUrlBtn')?.addEventListener('click', async () => {
-      const val = ($('#autoPayMacroUrl')?.value || '').trim();
-      if (!val || !val.startsWith('https://')) return toast('暂无可复制的回调地址', 'orange');
-      try {
-        await navigator.clipboard.writeText(val);
-        toast('已复制回调地址', 'green');
-      } catch {
-        $('#autoPayMacroUrl')?.select();
-        toast('请手动复制输入框内的链接', 'blue');
-      }
+    $('#afdianPlanLinks')?.addEventListener('input', () => {
+      if (state.afdianLinksDirty) return;
+      state.afdianLinksDirty = true;
+      renderAiPayPanel();
     });
-    $('#copyAutoPaySecretBtn')?.addEventListener('click', async () => {
-      if (!state.autoPay?.secret) return toast('暂无可复制的回调密钥', 'orange');
-      try {
-        await navigator.clipboard.writeText(state.autoPay.secret);
-        toast('已复制回调请求头密钥', 'green');
-      } catch {
-        toast('无法访问剪贴板，请检查浏览器权限', 'orange');
+    $('#saveAfdianBtn')?.addEventListener('click', async () => {
+      const links = {};
+      for (const input of $$('[data-afdian-link]')) {
+        const value = input.value.trim();
+        if (!value) continue;
+        if (!AFDIAN_LINK_RE.test(value)) {
+          input.focus();
+          return toast(`「${input.dataset.planName}」的链接不是爱发电地址，请粘贴以 https://afdian.com/ 开头的付款链接`, 'orange');
+        }
+        links[input.dataset.afdianLink] = value;
       }
-    });
-    $('#rotateAutoPaySecretBtn')?.addEventListener('click', async () => {
-      if (!confirm('重置后需要更新收款端的请求头密钥。确定重置吗？')) return;
-      try {
-        const res = await api('/rest/v1/rpc/campus_admin_save_autopay', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ p_enabled: Boolean(state.autoPay && state.autoPay.enabled), p_rotate_secret: true }),
-        });
-        if (res) state.autoPay = res;
-        renderAiPayPanel();
-        toast('密钥已重置，请更新收款端的请求头', 'green');
-      } catch (err) {
-        toast(`重置失败：${err.message}`, 'red');
+      if (state.afdian.enabled && !Object.keys(links).length) {
+        return toast('开启爱发电前，请至少填一个套餐的爱发电付款链接', 'orange');
       }
-    });
-    $('#runTestCbBtn')?.addEventListener('click', async () => {
-      const secret = (state.autoPay && state.autoPay.secret) || '';
-      const ch = $('#testCbChannel')?.value || 'wechat';
-      const amt = Number($('#testCbAmount')?.value);
-      if (!secret) return toast('未读取到自动核销密钥', 'orange');
-      if (!amt || amt <= 0) return toast('请输入要模拟的收款金额，例如 4.97', 'orange');
-      const btn = $('#runTestCbBtn');
+      const value = { enabled: Boolean(state.afdian.enabled), links };
+      const btn = $('#saveAfdianBtn');
       btn.disabled = true;
       try {
-        const fakeText = ch === 'wechat' ? `微信支付收款${amt.toFixed(2)}元` : `支付宝成功收款${amt.toFixed(2)}元`;
-        const resp = await fetch('https://campus-wall-mobile.pages.dev/api/pay/auto-callback', {
+        await api('/rest/v1/campus_settings?on_conflict=key', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json', 'x-autopay-secret': secret },
-          body: JSON.stringify({
-            test: true,
-            channel: ch,
-            title: ch === 'wechat' ? '微信支付' : '支付宝',
-            text: fakeText,
-          }),
+          headers: { 'Content-Type': 'application/json', Prefer: 'resolution=merge-duplicates' },
+          body: JSON.stringify({ key: 'afdian_pay', value, updated_at: new Date().toISOString() }),
         });
-        const data = await resp.json().catch(() => ({}));
-        if (!resp.ok || data.status !== 'connection_verified') throw new Error(data.error || '回调验证失败');
-        toast('回调连接和密钥验证通过', 'green');
-        await loadAllData();
+        state.afdian = value;
+        state.afdianLinksDirty = false;
+        renderAiPayPanel();
+        toast(value.enabled ? '已保存，前台现在用爱发电收款' : '已保存，前台现在用收款码收款', 'green');
       } catch (err) {
-        toast(`测试失败：${err.message}`, 'red');
+        toast(`保存失败：${err.message}`, 'red');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    $('#copyAfdianWebhookBtn')?.addEventListener('click', async () => {
+      const val = ($('#afdianWebhookUrl')?.value || '').trim();
+      try {
+        await navigator.clipboard.writeText(val);
+        toast('已复制 Webhook 地址，请粘贴到爱发电开发者后台', 'green');
+      } catch {
+        $('#afdianWebhookUrl')?.select();
+        toast('无法访问剪贴板，请手动复制输入框里的地址', 'blue');
+      }
+    });
+    $('#checkAfdianBtn')?.addEventListener('click', async () => {
+      const btn = $('#checkAfdianBtn');
+      btn.disabled = true;
+      try {
+        const res = await Cloud.checkAfdianSetup();
+        if (res.ok) {
+          toast('连接正常：爱发电签名和数据库密钥都对上了', 'green');
+        } else if (res.error === 'not_configured') {
+          toast('边缘函数还没配置 AFDIAN_USER_ID、AFDIAN_TOKEN 和 CAMPUS_AI_LEDGER_SECRET，配置后重新部署再检查', 'orange');
+        } else if (res.httpStatus === 401) {
+          toast('登录已过期，请重新登录后台再检查', 'orange');
+        } else {
+          const problems = [];
+          if (!res.afdian) problems.push('爱发电签名不对（检查 AFDIAN_USER_ID 和 AFDIAN_TOKEN）');
+          if (!res.ledger) problems.push('数据库里的密钥摘要和 CAMPUS_AI_LEDGER_SECRET 对不上');
+          toast(problems.join('；') || '检查失败，请稍后再试', 'red');
+        }
+      } catch (err) {
+        toast(`检查失败：${err.message}`, 'red');
       } finally {
         btn.disabled = false;
       }
