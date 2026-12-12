@@ -1,0 +1,1050 @@
+// 在隔离的 Chromium 会话中运行实际页面。只接受本地测试源，所有写入都落在内存里。
+// npm install --no-save --package-lock=false playwright-core@1.65.1
+// node tests/feedback-browser.mjs  （可用 BROWSER_PATH 指向 Chrome 或 Edge）
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import http from 'node:http';
+import { once } from 'node:events';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+const root = path.resolve(process.argv[2] || fileURLToPath(new URL('../', import.meta.url)));
+// 传入原生工程内 public 目录时复用同一套检查。这里只模拟 Capacitor 平台标识。
+const nativePlatform = process.env.CAMPUS_TEST_PLATFORM || '';
+assert.ok(['', 'ios', 'android'].includes(nativePlatform));
+const browserPath = [
+  process.env.BROWSER_PATH,
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  '/usr/bin/chromium',
+  '/usr/bin/google-chrome',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+].find(p => p && fs.existsSync(p));
+const browser = await chromium.launch({
+  executablePath: browserPath,
+  headless: true,
+  args: ['--disable-background-networking', '--host-resolver-rules=EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'],
+});
+// 图片上传需要浏览器实际传输字节。普通 route.fulfill 模拟不会触发 XHR 上传进度。
+let currentFixture;
+const server = http.createServer(async (req, res) => {
+  const state = currentFixture;
+  if (
+    req.headers.host !== server.address().address + ':' + server.address().port ||
+    !state ||
+    req.method !== 'POST' ||
+    !req.url.startsWith('/storage/v1/object/campus-')
+  ) {
+    res.writeHead(404).end();
+    return;
+  }
+  let length = 0;
+  for await (const chunk of req) {
+    length += chunk.length;
+    if (length > 3_000_000) return res.writeHead(413).end();
+  }
+  if (!length) return res.writeHead(400).end();
+  state.uploads.push(req.url);
+  await sleep(state.delay);
+  res.writeHead(state.failUpload ? 400 : 200, { 'content-type': 'application/json' }).end('{}');
+});
+server.listen(0, '127.0.0.1');
+await once(server, 'listening');
+server.unref();
+const origin = 'http://127.0.0.1:' + server.address().port;
+const me = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+const peer = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
+const postId = 'dddddddd-dddd-4ddd-addd-000000000001';
+const secretId = 'dddddddd-dddd-4ddd-addd-000000000002';
+const ownId = 'dddddddd-dddd-4ddd-addd-000000000003';
+const png = fs.readFileSync(path.join(root, 'icons/blue-fat-fish.png'));
+const errors = [];
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+const passes = [];
+function pass(name) {
+  passes.push(name);
+  console.log('PASS', name);
+}
+const types = {
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.html': 'text/html',
+  '.png': 'image/png',
+  '.svg': 'image/svg+xml',
+  '.webmanifest': 'application/manifest+json',
+};
+const people = [
+  { id: me, nickname: '小叶', college: '模拟班级' },
+  { id: peer, nickname: '小禾', college: '模拟班级' },
+];
+function post(id, type, content, meta = {}, author = peer) {
+  return {
+    id,
+    author_id: author,
+    author_name: author === me ? '小叶' : '小禾',
+    college: '模拟班级',
+    type,
+    created_at: new Date().toISOString(),
+    content,
+    tags: ['模拟数据'],
+    media_urls: [],
+    meta,
+    likes_count: 7,
+    liked: false,
+    status: 'active',
+    campus_comments: [],
+  };
+}
+function seed() {
+  const posts = [
+    post(postId, 'poll', '自习室什么时候开门比较合适？', {
+      options: [
+        { id: 'a', label: '早上八点', votes: 1 },
+        { id: 'b', label: '下午四点', votes: 1 },
+      ],
+    }),
+    post(secretId, 'secret', '树洞测试', { hugs: 6, hugged: false }),
+    post(ownId, 'study', '南门见 <script>此处应为纯文本</script>', {}, me),
+  ];
+  posts[2].media_urls = [origin + '/icons/blue-fat-fish.png'];
+  posts[2].campus_comments = [
+    {
+      id: 'comment-01',
+      author_id: me,
+      author_name: '小叶',
+      content: '今天见',
+      created_at: new Date().toISOString(),
+    },
+  ];
+  const messages = Array.from({ length: 22 }, (_, i) => ({
+    id: 'from-peer-' + i,
+    sender_id: peer,
+    receiver_id: me,
+    content: '自习安排 第 ' + (i + 1) + ' 条，图书馆见。',
+    is_read: true,
+    msg_type: 'text',
+    created_at: new Date(Date.now() - 60000 * (22 - i)).toISOString(),
+  }));
+  return {
+    posts,
+    messages,
+    writes: [],
+    actions: [],
+    deliveries: [],
+    uploads: [],
+    deleted: [],
+    settings: [],
+    reads: 0,
+    feeds: 0,
+    delay: 230,
+  };
+}
+
+async function fixture({
+  admin = false,
+  guest = false,
+  reduced = false,
+  native = nativePlatform,
+  width = 390,
+  height = 844,
+  ...initial
+} = {}) {
+  const state = Object.assign(seed(), initial);
+  currentFixture = state;
+  const ctx = await browser.newContext({
+    serviceWorkers: 'block',
+    viewport: { width, height },
+    hasTouch: true,
+    reducedMotion: reduced ? 'reduce' : 'no-preference',
+    permissions: [],
+    locale: 'zh-CN',
+  });
+  const page = await ctx.newPage();
+  page.setDefaultTimeout(4200);
+  page.on('pageerror', e => {
+    errors.push('JS ' + e.stack);
+    console.error('PAGE', e.message);
+  });
+  const session = {
+    user: { id: me, email: 'review@example.test', user_metadata: { nickname: '小叶' } },
+    access_token: 'local-test-only',
+  };
+  await page.addInitScript(
+    ({ guest, session, native }) => {
+      if (!guest) localStorage.setItem('campus_wall_auth_session_v2', JSON.stringify(session));
+      if (native)
+        window.Capacitor = {
+          isNativePlatform: () => true,
+          getPlatform: () => native,
+          Plugins: {
+            App: {
+              addListener(event, handler) {
+                if (event === 'backButton') window.mockSystemBack = handler;
+              },
+            },
+          },
+        };
+      Object.defineProperty(navigator, 'clipboard', {
+        value: {
+          async writeText(value) {
+            if (window.rejectCopy) throw new Error('模拟权限被拒');
+            window.fakeClipboard = value;
+          },
+        },
+      });
+      // 只替换网络层，真实客户端仍要解析响应头、SSE 和取消信号。
+      const original = window.fetch;
+      window.mockAI = { requests: [], headers: null, write: null, abortCount: 0 };
+      window.fetch = (input, options = {}) => {
+        const url = new URL(String(input), location.href);
+        if (url.pathname !== '/api/ai/chat') return original(input, options);
+        return new Promise((resolve, reject) => {
+          const s = window.mockAI;
+          const ac = options.signal;
+          const row = JSON.parse(options.body);
+          s.requests.push(row);
+          let stream;
+          ac.addEventListener(
+            'abort',
+            () => {
+              s.abortCount++;
+              const error = new DOMException('已停止', 'AbortError');
+              if (!window.holdLate) {
+                if (stream) stream.error(error);
+                else reject(error);
+              }
+            },
+            { once: true },
+          );
+          s.headers = (code = 200) => {
+            if (code === 503)
+              return resolve(
+                new Response('{"code":"LEDGER_UNAVAILABLE","error":"额度服务暂不可用"}', {
+                  status: 503,
+                  headers: { 'content-type': 'application/json' },
+                }),
+              );
+            if (code !== 200)
+              return resolve(
+                new Response('{"error":"模拟失败"}', {
+                  status: code,
+                  headers: { 'content-type': 'application/json' },
+                }),
+              );
+            const body = new ReadableStream({
+              start(ctrl) {
+                stream = ctrl;
+              },
+            });
+            s.write = (content, finish = false) => {
+              const event = { choices: [{ delta: { content } }] };
+              stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
+              if (finish) stream.close();
+            };
+            resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
+          };
+        });
+      };
+    },
+    { guest, session, native },
+  );
+  await ctx.route('**/*', async route => {
+    const req = route.request();
+    const { pathname, origin: site } = new URL(req.url());
+    if (site !== origin) {
+      // 仅连接失败时会尝试备用代理。它也必须被本地拦截。
+      if (!pathname.startsWith('/api/sb/')) errors.push('外部请求被拦截 ' + pathname);
+      return route.abort();
+    }
+    const method = req.method();
+    const respond = (payload, status = 200) => route.fulfill({ status, json: payload });
+    if (pathname === '/js/config.js')
+      return route.fulfill({
+        contentType: 'text/javascript',
+        body: "window.CAMPUS_BACKEND_CONFIG={supabaseUrl:location.origin, supabaseAnonKey:'local-fixture'};",
+      });
+    if (pathname.startsWith('/storage/v1/object/')) {
+      if (pathname.includes('/sign/')) return respond([]);
+      return route.continue();
+    }
+    if (pathname.startsWith('/rest/v1/')) {
+      const v = req.postData() ? req.postDataJSON() : {};
+      const name = pathname.split('/').pop();
+      if (name === 'campus_feed') {
+        state.feeds++;
+        if (state.feedDelay) await sleep(state.feedDelay);
+        return state.failFeed ? respond({ message: '模拟失败' }, 400) : respond(state.posts);
+      }
+      if (name === 'campus_post_action') {
+        state.actions.push(v);
+        const item = state.posts.find(p => p.id === v.p_post);
+        await sleep(state.delay);
+        if (state.failReaction) return respond({ message: '模拟失败，请重试' }, 400);
+        if (v.p_action === 'like' && item.liked !== v.p_enabled) {
+          item.liked = v.p_enabled;
+          item.likes_count += item.liked ? 1 : -1;
+        }
+        if (v.p_action === 'hug' && item.meta.hugged !== v.p_enabled) {
+          item.meta.hugged = v.p_enabled;
+          item.meta.hugs += item.meta.hugged ? 1 : -1;
+        }
+        if (v.p_action === 'vote' && !item.meta.votedOptionId) {
+          item.meta.votedOptionId = v.p_choice;
+          item.meta.options.find(o => o.id === v.p_choice).votes++;
+        }
+        return respond({ liked: item.liked, likes: item.likes_count, meta: item.meta });
+      }
+      if (name === 'campus_admins') return respond([{ email: session.user.email }]);
+      if (name === 'campus_my_profile') return respond([people[0]]);
+      if (name === 'campus_profiles' || name === 'campus_admin_profiles') return respond(people);
+      if (name === 'campus_settings' && method === 'POST') {
+        state.settings.push(v);
+        await sleep(state.delay);
+        return state.failSetting ? respond({ message: '模拟保存失败' }, 400) : respond([]);
+      }
+      if (name === 'campus_settings' && admin)
+        return respond([
+          { key: 'app_release', value: { latestVersion: '2.12.5', minVersion: '2.12.4', forceUpdate: false } },
+        ]);
+      if (name === 'campus_pay_plans')
+        return respond([{ id: 'ai_15d', name: '半月卡', active: true, price_cny: 8 }]);
+      if (name === 'campus_ai_status')
+        return respond({
+          remaining_tokens: 100000,
+          limit_tokens: 100000,
+          used_tokens: 0,
+          is_sub: true,
+          period: 'week',
+        });
+      if (name === 'campus_messages') {
+        if (method === 'POST') {
+          state.deliveries.push(v);
+          await sleep(state.delay);
+          if (state.failChat) return respond({ message: '模拟消息发送失败' }, 400);
+          if (!state.messages.some(m => m.id === v.id))
+            state.messages.push({ ...v, created_at: new Date().toISOString() });
+          return respond([state.messages.find(m => m.id === v.id)]);
+        }
+        if (method === 'PATCH') {
+          state.reads++;
+          for (const m of state.messages) m.is_read = true;
+          return respond([]);
+        }
+        return respond([...state.messages].reverse());
+      }
+      if ((name === 'campus_posts' || name === 'campus_comments') && method === 'DELETE') {
+        state.deleted.push(name);
+        await sleep(state.delay);
+        if (state.failDelete) return respond({ message: '删除未成功' }, 400);
+        if (name === 'campus_posts') state.posts = state.posts.filter(p => p.id !== ownId);
+        else state.posts[2].campus_comments = [];
+        return respond([]);
+      }
+      if (name === 'campus_posts') {
+        if (method === 'POST') {
+          state.writes.push(v);
+          await sleep(state.delay);
+          if (state.failPost) return respond({ message: '发布失败' }, 400);
+          state.posts.unshift({ ...v, created_at: new Date().toISOString(), campus_comments: [] });
+          return respond([v]);
+        }
+        return respond(state.posts);
+      }
+      return respond([]);
+    }
+    if (
+      !/^\/(icons\/|profiles\/|glass\/|styles\/|js\/|app\.html$|admin\.html$|index\.html$|.*\.webmanifest$)/.test(
+        pathname,
+      )
+    )
+      return respond({}, 404);
+    const file = path.resolve(root, '.' + pathname);
+    if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) return respond({}, 404);
+    return route.fulfill({ path: file, contentType: types[path.extname(file)] || 'application/octet-stream' });
+  });
+  const entry = admin
+    ? 'admin.html'
+    : native && !fs.existsSync(path.join(root, 'app.html'))
+      ? 'index.html'
+      : 'app.html';
+  await page.goto(origin + '/' + entry, { waitUntil: 'domcontentloaded' });
+  const get = s => page.locator(s).first();
+  const click = s => get(s).click();
+  const fill = (s, value) => get(s).fill(value);
+  const visible = s => get(s).waitFor({ state: 'visible' });
+  const idle = s => get(s).waitFor({ state: 'hidden' });
+  const has = (s, part) =>
+    page.waitForFunction(([sel, text]) => document.querySelector(sel)?.textContent.includes(text), [s, part]);
+  const capture = async name => {
+    if (!process.env.CAMPUS_SCREENSHOTS) return;
+    const file = path.join(process.env.CAMPUS_SCREENSHOTS, name + '.png');
+    await page.screenshot({ path: file, animations: 'disabled' });
+  };
+  return { page, state, get, click, fill, visible, idle, has, capture, close: () => ctx.close() };
+}
+
+async function Guest() {
+  const { page, state, click, visible, idle, has, close } = await fixture({ guest: true });
+  await visible('#authSheet.open');
+  await has('#authSheet', '注册');
+  await click('#authSheet [data-close-sheet]');
+  await idle('#authSheet.open');
+  await click('#feedList [data-action=like]');
+  await visible('#authSheet.open');
+  assert.equal(state.actions.length, 0);
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  pass('游客浏览、互动前登录拦截');
+  await close();
+}
+async function Feed() {
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({
+    failFeed: true,
+    feedDelay: 860,
+    failReaction: true,
+    delay: 540,
+  });
+  await visible('#feedList .skeleton-card');
+  assert.equal(await get('#feedList').getAttribute('aria-busy'), 'true');
+  await visible('[data-retry-feed]');
+  await capture('feed-retry');
+  state.failFeed = false;
+  state.feedDelay = 170;
+  await click('[data-retry-feed]');
+  await visible('#feedList .post-card');
+  assert.equal(await get('#feedList').getAttribute('aria-busy'), 'false');
+  pass('首屏骨架、失败、重试恢复');
+  const like = '#feedList [data-action="like"][data-id="' + postId + '"]';
+  const hug = '#feedList [data-action="hug"]';
+  const checkCount = async (sel, expected) =>
+    page.waitForFunction(
+      ([s, v]) => document.querySelector(s + ' [data-roll]')?.textContent.trim() === v,
+      [sel, String(expected)],
+    );
+  await click(like);
+  await visible(like + '[aria-busy=true]');
+  assert.equal(await get(like).getAttribute('aria-pressed'), 'true');
+  await get(like).evaluate(el => el.click());
+  assert.equal(await page.evaluate(() => appState.posts[0].liked), false);
+  await idle(like + '[aria-busy=true]');
+  await checkCount(like, 7);
+  assert.equal(state.actions.length, 1);
+  assert.equal(await get(like).getAttribute('aria-pressed'), 'false');
+  pass('点赞立即反馈、连点只发一次、失败还原且未污染缓存');
+  state.failReaction = false;
+  await click(like);
+  await idle(like + '[aria-busy=true]');
+  await has('#toastText', '已赞');
+  await checkCount(like, 8);
+  assert.equal(state.feeds, 2);
+  assert.equal(await page.evaluate(() => appState.posts[0].likes), 8);
+  pass('点赞成功提示、数字与服务器一致，无整页同步');
+  state.failReaction = true;
+  await click(hug);
+  await has(hug, '已抱抱');
+  await idle(hug + '[aria-busy=true]');
+  await checkCount(hug, 6);
+  await has(hug, '隔空抱抱');
+  state.failReaction = false;
+  await click(hug);
+  await has('#toastText', '已向树洞');
+  await checkCount(hug, 7);
+  pass('抱抱失败还原，重试后仅增加 1');
+  await click('[data-action="vote"][data-opt="a"]');
+  await has('#toastText', '投票成功');
+  assert.equal(state.actions.filter(v => v.p_action === 'vote').length, 1);
+  pass('投票保留动作反馈');
+  await close();
+}
+async function OldFeed() {
+  const { page, get, visible, close } = await fixture();
+  await visible('#feedList .post-card');
+  const result = await page.evaluate(async () => {
+    const original = CampusCloud.fetchPosts;
+    let rejectOlder;
+    CampusCloud.fetchPosts = () =>
+      new Promise((resolve, reject) => {
+        rejectOlder = reject;
+      });
+    const older = syncFromCloud(true);
+    CampusCloud.fetchPosts = original;
+    const newer = await syncFromCloud(true);
+    rejectOlder(new Error('早期请求比新请求更晚失败'));
+    await older;
+    return { newer, failed: ui.cloudSyncFailed, loading: ui.cloudSyncingFirst };
+  });
+  assert.deepEqual(result, { newer: true, failed: false, loading: false });
+  assert.equal(await get('#feedList').getAttribute('aria-busy'), 'false');
+  pass('旧同步请求迟到失败不能覆盖已加载的新数据');
+  await close();
+}
+async function Delete() {
+  const { state, get, click, page, idle, visible, has, capture, close } = await fixture({ delay: 360 });
+  const detail = '.post-body[data-id="' + ownId + '"]';
+  await click(detail);
+  await visible('#detailSheet.open');
+  await click('#detailOwnerOrReportBtn');
+  await visible('dialog.campus-confirm');
+  assert.equal(await get('dialog.campus-confirm button:focus').getAttribute('value'), 'cancel');
+  assert.equal(await page.locator('dialog.campus-confirm script').count(), 0);
+  await has('#campusConfirmDetail', '含 1 张配图');
+  await capture('delete-confirm');
+  await page.keyboard.press('Escape');
+  await idle('dialog.campus-confirm');
+  assert.equal(state.deleted.length, 0);
+  pass('删除前展示转义摘要和图片数，默认保留，Escape 无写入');
+  await click('#detailOwnerOrReportBtn');
+  await visible('dialog.campus-confirm');
+  if (nativePlatform) await page.evaluate(() => window.mockSystemBack());
+  else await page.evaluate(() => history.back());
+  await idle('dialog.campus-confirm');
+  await visible('#detailSheet.open');
+  assert.equal(state.deleted.length, 0);
+  pass('系统返回只取消删除确认，保留原帖详情且不写入');
+  await click('[data-delete-comment]');
+  await click('.campus-confirm [value=cancel]');
+  assert.equal(state.deleted.length, 0);
+  await click('[data-delete-comment]');
+  await click('.campus-confirm [value=accept]');
+  await idle('[data-delete-comment]');
+  assert.deepEqual(state.deleted, ['campus_comments']);
+  pass('评论取消和确认');
+  state.failDelete = true;
+  await click('#detailOwnerOrReportBtn');
+  await click('.campus-confirm [value=accept]');
+  await has('#toastText', '删除失败');
+  await visible('#detailSheet.open');
+  state.failDelete = false;
+  await click('#detailOwnerOrReportBtn');
+  await click('.campus-confirm [value=accept]');
+  await get('#detailOwnerOrReportBtn').evaluate(b => b.click());
+  assert.equal(await page.locator('.campus-confirm').count(), 0);
+  await idle(detail);
+  assert.deepEqual(state.deleted, ['campus_comments', 'campus_posts', 'campus_posts']);
+  pass('帖子删除失败后保留，重试成功后才移除，提交中不能重复删除');
+  await close();
+}
+async function Photo() {
+  const { page, click, get, visible, idle, capture, close } = await fixture();
+  const picture = '#feedList [data-zoom-img]';
+  await click(picture);
+  await visible('#lightbox.open img');
+  await sleep(420);
+  const bounds = await get('#lightboxImg').boundingBox();
+  assert.ok(bounds.width <= 390 && bounds.height <= 844 && bounds.width > 80);
+  await capture('photo');
+  await page.mouse.move(160, 360);
+  await page.mouse.down();
+  await page.mouse.move(162, 395, { steps: 3 });
+  await page.mouse.up();
+  assert.ok(await get('#lightbox').isVisible());
+  await page.mouse.move(165, 350);
+  await page.mouse.down();
+  await page.mouse.move(165, 490, { steps: 4 });
+  await page.mouse.up();
+  await idle('#lightbox');
+  await page.waitForFunction(() => !document.querySelector('#lightboxImg').hasAttribute('src'));
+  await click(picture);
+  await visible('#lightbox');
+  await page.keyboard.press('Escape');
+  await idle('#lightbox');
+  await click(picture);
+  await click('#lightbox button');
+  await idle('#lightbox');
+  pass('展开预览、短拖回弹、下滑关闭、键盘和关闭按钮，退出释放图片地址');
+  await close();
+}
+async function Message() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    failChat: true,
+    delay: 640,
+  });
+  const open = async () => {
+    await visible('#feedList .post-card');
+    await click('[data-tab="messages"]');
+    await click('[data-open-chat]');
+    await visible('#chatSheet.open');
+  };
+  await open();
+  await fill('#chatInput', '晚点在门口见');
+  await click('#chatForm button');
+  await has('#chatSheetBody', '发送中');
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  await visible('[data-retry-message]');
+  await capture('message-retry');
+  const check = await page.evaluate(() => JSON.stringify(localStorage));
+  assert.ok(check.includes('晚点在门口见'));
+  assert.ok(!check.includes('自习安排'));
+  assert.equal(await page.locator('.bubble-row.me').count(), 1);
+  await page.reload();
+  await open();
+  await visible('[data-retry-message]');
+  state.failChat = false;
+  await click('[data-retry-message]');
+  await has('#chatSheetBody', '发送中');
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  await visible('.paper-plane-flight');
+  await idle('[data-retry-message]');
+  assert.equal(state.deliveries.length, 2);
+  assert.equal(state.deliveries[0].id, state.deliveries[1].id);
+  assert.equal(await page.locator('.bubble-row.me').count(), 1);
+  assert.equal(
+    await page.evaluate(
+      () => Object.keys(localStorage).filter(k => k.startsWith('campus_wall_message_outbox')).length,
+    ),
+    0,
+  );
+  pass('私信只缓存本人失败内容，刷新可重试，服务器确认后才飞，重试复用消息编号');
+  await idle('.paper-plane-flight');
+  await get('#chatSheetBody').evaluate(el => (el.scrollTop = 20));
+  await sleep(60);
+  const top = await get('#chatSheetBody').evaluate(el => el.scrollTop);
+  state.messages.push({
+    id: 'm-in',
+    sender_id: peer,
+    receiver_id: me,
+    content: '走到门口了',
+    is_read: false,
+    msg_type: 'text',
+    created_at: new Date().toISOString(),
+  });
+  await page.evaluate(() => syncSocialData());
+  await has('#chatNewMessages', '1 条新消息');
+  assert.ok(Math.abs((await get('#chatSheetBody').evaluate(el => el.scrollTop)) - top) < 8);
+  await page.evaluate(() => syncSocialData());
+  await has('#chatNewMessages', '1 条新消息');
+  await capture('message-unread');
+  await click('#chatNewMessages');
+  await idle('#chatNewMessages');
+  await page.waitForFunction(() => chatAtEnd());
+  assert.equal(await page.evaluate(() => appState.chats[0].unread), 0);
+  pass('阅读历史时新消息不抢滚动位置，重复同步不叠加，点提示返回底部');
+  await close();
+}
+async function Race() {
+  const { page, get, state, click, fill, has, visible, idle, close } = await fixture({
+    delay: 720,
+    failReaction: true,
+  });
+  await visible('#feedList .post-card');
+  const like = '#feedList [data-action="like"][data-id="' + postId + '"]';
+  await click(like);
+  await visible(like + '[aria-busy=true]');
+  state.posts[0].likes_count = 12;
+  await page.evaluate(() => syncFromCloud(true));
+  await visible(like + '[aria-busy=true]');
+  await idle(like + '[aria-busy=true]');
+  await page.waitForFunction(sel => document.querySelector(sel + ' [data-roll]').textContent === '12', like);
+  assert.equal(await page.evaluate(() => appState.posts[0].likes), 12);
+  pass('提交期间有更新，失败只回退本人动作，保留其他同学的新计数');
+  await click('[data-tab="messages"]');
+  await click('[data-open-chat]');
+  state.failChat = true;
+  await page.evaluate(() => sendQuickSocialAction(appState.chats[0].peerId, 'poke'));
+  await has('#chatSheetBody', '发送中');
+  assert.ok(!(await get('#toastText').textContent()).includes('已戳'));
+  await visible('[data-retry-message]');
+  assert.equal(state.deliveries.length, 1);
+  assert.equal(await page.evaluate(() => Object.keys(localStorage).filter(k => k.includes('outbox')).length), 0);
+  state.failChat = false;
+  await click('[data-retry-message]');
+  await has('#toastText', '已戳');
+  assert.equal(state.deliveries[0].id, state.deliveries[1].id);
+  pass('快捷消息等待写入再提示，重试沿用编号，不缓存自动生成的内容');
+  await fill('#chatInput', '周末再见');
+  await click('#chatForm button');
+  await fill('#chatInput', '周末再见');
+  await click('#chatForm button');
+  await has('#toastText', '正在发送');
+  await page.evaluate(() => syncSocialData());
+  await has('#chatSheetBody', '发送中');
+  await visible('.paper-plane-flight');
+  assert.equal(state.deliveries.length, 3);
+  assert.equal(await get('#chatInput').inputValue(), '周末再见');
+  await page.evaluate(() => syncSocialData());
+  assert.equal((await get('#chatSheetBody').innerText()).split('周末再见').length, 2);
+  pass('同一条私信在途时重复发送被拦住，轮询不会丢失或重复显示');
+  await close();
+}
+async function DraftPrivacy() {
+  const { page, state, get, click, fill, visible, idle, has, close } = await fixture();
+  const switchAccount = id =>
+    page.evaluate(uid => {
+      const session = CampusCloud.getSession();
+      session.user.id = uid;
+      localStorage.setItem('campus_wall_auth_session_v2', JSON.stringify(session));
+    }, id);
+  await visible('#feedList .post-card');
+  await page.evaluate(() =>
+    localStorage.setItem(
+      'campus_wall_compose_draft_v1',
+      JSON.stringify({
+        text: '旧设备上的未署名草稿',
+      }),
+    ),
+  );
+  await click('#openComposeFab');
+  assert.equal(await get('#composeText').inputValue(), '');
+  await fill('#composeText', '只想给朋友看这句话');
+  if ((await get('#composeAnonSwitch').getAttribute('aria-checked')) === 'false')
+    await click('#composeAnonSwitch');
+  await click('[data-compose-vis=friends]');
+  assert.ok(await get('#composeAnonSwitch').isDisabled());
+  assert.equal(await get('#composeAnonSwitch').getAttribute('aria-checked'), 'false');
+  await page.evaluate(() => closeAllSheets());
+  await idle('#composeSheet.open');
+  await click('#openComposeFab');
+  assert.equal(await get('#composeText').inputValue(), '只想给朋友看这句话');
+  await visible('[data-compose-vis=friends].active');
+  await click('[data-compose-vis=public]');
+  assert.equal(await get('#composeAnonSwitch').getAttribute('aria-checked'), 'true');
+  pass('重开草稿保留可见范围，好友圈禁用匿名，切回广场恢复匿名选择');
+  await switchAccount(peer);
+  await click('#submitPostBtn');
+  await has('#toastText', '账号已切换');
+  assert.equal(state.writes.length, 0);
+  await click('#openComposeFab');
+  assert.equal(await get('#composeText').inputValue(), '');
+  await fill('#composeText', '另一位同学的草稿');
+  await page.evaluate(() => clearComposeDraft());
+  await switchAccount(me);
+  const draft = await page.evaluate(() => loadComposeDraft());
+  assert.equal(draft.text, '只想给朋友看这句话');
+  assert.equal(draft.visibility, 'public');
+  assert.equal(draft.isAnonymous, true);
+  assert.ok(await page.evaluate(() => localStorage.getItem('campus_wall_compose_draft_v1')));
+  pass('两个账号草稿分开，旧草稿保留且不自动归给新账号，切号后不能误发');
+  await close();
+}
+async function Compose() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    delay: 500,
+    failUpload: true,
+    failPost: true,
+  });
+  await visible('#feedList .post-card');
+  await click('#openComposeFab');
+  await click('[data-compose-type=poll]');
+  await fill('#composeText', '字'.repeat(718) + '😀');
+  await has('#composeCount', '还可输入 80 字');
+  await fill('#composeText', '字'.repeat(801));
+  await has('#composeCount', '已超出 1 字');
+  await click('#submitPostBtn');
+  await has('#toastText', '800');
+  assert.equal(state.writes.length, 0);
+  await fill('#composeText', '你想在哪间自习室见面？');
+  await fill('#f_opt1', '图书馆');
+  await fill('#f_opt2', '教学楼');
+  await get('#composeFileInput').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
+  await visible('.uploaded-preview img');
+  assert.equal(await get('#f_opt1').inputValue(), '图书馆');
+  assert.equal(await get('#f_opt2').inputValue(), '教学楼');
+  await click('[data-compose-vis=friends]');
+  assert.equal(await get('#f_opt2').inputValue(), '教学楼');
+  assert.equal(await get('#composeText').inputValue(), '你想在哪间自习室见面？');
+  pass('800 字边界、表单校验、选图和切换可见范围时保留投票选项');
+  await click('#submitPostBtn');
+  await visible('#composeProgress');
+  assert.ok(await get('#submitPostBtn').isDisabled());
+  await has('#composeProgressLabel', '等待确认');
+  await capture('compose');
+  await has('#submitPostBtn', '重试');
+  assert.equal(state.writes.length, 0);
+  assert.equal(state.uploads.length, 1);
+  assert.match(state.uploads[0], /campus-private-media/);
+  state.failUpload = false;
+  await click('#submitPostBtn');
+  await has('#composeProgressLabel', '图片已上传');
+  assert.equal(state.uploads.length, 2);
+  assert.equal(state.uploads[0], state.uploads[1]);
+  assert.equal(state.writes.length, 1);
+  state.failPost = false;
+  await click('#submitPostBtn');
+  await idle('#composeSheet.open');
+  assert.equal(state.uploads.length, 2);
+  assert.equal(state.writes.length, 2);
+  assert.equal(state.writes[0].id, state.writes[1].id);
+  assert.match(state.writes[1].media_urls[0], /^private:/);
+  assert.equal(state.writes[1].meta.visibility, 'friends');
+  assert.equal(state.writes[1].is_anonymous, false);
+  assert.equal(await page.evaluate(() => loadComposeDraft()), null);
+  assert.equal(state.writes[1].meta.options[0].label, '图书馆');
+  pass('真实进度事件、上传失败复用私有路径、发帖失败复用图片和提交编号');
+  await close();
+}
+async function AI() {
+  const { page, click, fill, visible, idle, has, get, capture, close } = await fixture();
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  const send = async (text, n) => {
+    await fill('#aiChatInput', text);
+    await click('#aiSendBtn');
+    await page.waitForFunction(n => mockAI.requests.length === n, n);
+  };
+  await send('请列出两种方案', 1);
+  await has('#aiResponseStatus', '正在连接');
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  await fill('#aiChatInput', '新问题不要丢');
+  await get('#aiChatInput').press('Enter');
+  assert.equal(await get('#aiChatInput').inputValue(), '新问题不要丢');
+  await click('#aiStopBtn');
+  await has('#aiChatBody', '已停止生成');
+  assert.equal(await page.evaluate(() => mockAI.abortCount), 1);
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  pass('AI 首字前停止不飞，等待时回车不吞下一条草稿');
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 2);
+  await page.evaluate(() => {
+    mockAI.headers();
+    window.holdLate = true;
+  });
+  await has('#aiResponseStatus', '思考中');
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  await page.evaluate(() => mockAI.write('建议先整理笔记'));
+  await has('#aiResponseStatus', '正在生成');
+  await visible('.paper-plane-flight');
+  await capture('ai-stream');
+  await click('#aiStopBtn');
+  await has('#aiChatBody', '已停止生成');
+  await has('#aiChatBody', '建议先整理笔记');
+  await page.evaluate(() => {
+    window.lateReply = mockAI.write;
+    window.holdLate = false;
+  });
+  await send('帮我安排一个自习时间', 3);
+  await page.evaluate(() => {
+    window.lateReply('旧的迟到回复', true);
+    mockAI.headers();
+  });
+  await has('#aiResponseStatus', '思考中');
+  await page.evaluate(() => mockAI.write('六点到图书馆', true));
+  await idle('#aiStopBtn');
+  await has('#aiChatBody', '六点到图书馆');
+  assert.ok(!(await get('#aiChatBody').innerText()).includes('旧的迟到回复'));
+  assert.equal(await page.evaluate(() => mockAI.abortCount), 2);
+  assert.ok(await page.evaluate(() => mockAI.requests[2].messages.every(m => m.content && !('outcome' in m))));
+  pass('思考、首字起飞、保留部分回复，旧流晚到不覆盖下一条，状态不进入提示词');
+  await page.evaluate(() => {
+    window.rejectCopy = true;
+  });
+  await click('[data-ai-copy]');
+  await has('#toastText', '无法访问剪贴板');
+  assert.equal(await page.evaluate(() => window.fakeClipboard), undefined);
+  await page.evaluate(() => {
+    window.rejectCopy = false;
+  });
+  await click('[data-ai-copy]');
+  await has('#toastText', '已复制');
+  assert.equal(await page.evaluate(() => window.fakeClipboard), '建议先整理笔记');
+  pass('复制失败不误报成功，剪贴板仅在模拟环境中写入');
+  await send('再聊一条', 4);
+  await page.evaluate(() => mockAI.headers(400));
+  await has('#aiChatBody', '没有收到回复');
+  await has('#toastText', '模拟失败');
+  await visible('[data-ai-regen]');
+  pass('请求失败有重试入口，失败回复不显示生成中');
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 5);
+  await page.evaluate(() => mockAI.headers());
+  await has('#aiResponseStatus', '思考中');
+  await click('#aiChatSheet [data-close-sheet]');
+  await idle('#aiChatSheet.open');
+  assert.equal(await page.evaluate(() => mockAI.abortCount), 3);
+  await click('#openAiFishTopBtn');
+  await has('#aiChatBody', '六点到图书馆');
+  await has('#aiChatBody', '已停止生成');
+  assert.equal(await page.locator('.ai-typing-wave').count(), 0);
+  pass('离开会话会停止，再打开不保留空白加载气泡');
+  await close();
+}
+async function Ledger() {
+  const { page, click, fill, visible, idle, has, get, capture, close } = await fixture();
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await fill('#aiChatInput', 'AI 服务是否已恢复？');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  await page.evaluate(() => mockAI.headers(503));
+  await page.waitForFunction(() => mockAI.requests.length === 2);
+  assert.ok(await page.evaluate(() => mockAI.requests[0].requestId !== mockAI.requests[1].requestId));
+  await page.evaluate(() => mockAI.headers(503));
+  await idle('#aiStopBtn');
+  await has('#aiChatBody', 'AI 额度服务暂不可用');
+  await visible('[data-ai-regen]');
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  const stored = await page.evaluate(() => localStorage.getItem(getAiSessionsKey()));
+  assert.ok(stored.includes('AI 服务是否已恢复？') && !stored.includes('LEDGER_UNAVAILABLE'));
+  assert.equal(await page.locator('.ai-msg-row.user').count(), 1);
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 3);
+  await page.evaluate(() => {
+    mockAI.headers();
+    mockAI.write('收到', true);
+  });
+  await has('#aiChatBody', '收到');
+  assert.equal(await page.locator('.ai-msg-row.user').count(), 1);
+  assert.ok(!(await get('#aiChatBody').innerText()).includes('AI 额度服务暂不可用'));
+  pass('两条 AI 线路额度不可用，换编号重试、保留原问题，不显示虚假成功');
+  await close();
+}
+async function Small() {
+  const { page, get, click, has, visible, idle, capture, close } = await fixture({
+    reduced: true,
+    width: 320,
+    height: 640,
+  });
+  await visible('#feedList .post-card');
+  const like = '#feedList [data-action=like]';
+  await click(like);
+  await has('#toastText', '已赞');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await get('#aiChatInput').fill('精简动画');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  await page.evaluate(() => {
+    mockAI.headers();
+    mockAI.write('你好');
+  });
+  await has('#aiResponseStatus', '正在生成');
+  assert.equal(await page.locator('.paper-plane-flight').count(), 0);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+  const b = await get('#aiStopBtn').boundingBox();
+  assert.ok(b.x >= 0 && b.x + b.width <= 320 && b.y + b.height <= 640);
+  await idle('#appToast.show');
+  await capture('ai-small');
+  assert.ok(
+    await page.evaluate(() =>
+      ['#aiClearChatBtn', '#openAiSubBtn', '.ai-quota-label'].every(s => {
+        const a = document.querySelector(s);
+        return a.scrollWidth <= a.clientWidth + 1 && a.scrollHeight <= a.clientHeight + 2;
+      }),
+    ),
+  );
+  await click('#aiStopBtn');
+  await idle('#aiStopBtn');
+  await click('#aiChatSheet [data-close-sheet]');
+  await idle('#aiChatSheet.open');
+  await click('#openComposeFab');
+  await get('#composeText').fill('文'.repeat(740));
+  await has('#composeCount', '还可输入 60 字');
+  await capture('compose-small');
+  pass('320 像素小屏和系统减弱动态效果下，关键信息可见，停止按钮可用');
+  await close();
+}
+async function Legacy() {
+  const { page, get, state, click, visible, idle, has, capture, close } = await fixture({
+    width: 360,
+    height: 780,
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => {
+    Element.prototype.animate = undefined;
+    HTMLDialogElement.prototype.showModal = undefined;
+    HTMLDialogElement.prototype.close = undefined;
+    document.body.classList.add('theme-dark', 'reduce-fx');
+    appState.preferences.motionTier = 'lite';
+  });
+  await click('#feedList [data-action=like]');
+  await has('#toastText', '已赞');
+  assert.equal(await page.locator('.heart-spark').count(), 0);
+  await click('#feedList [data-zoom-img]');
+  await visible('#lightbox.open img');
+  await page.evaluate(() => goBackOneLevel());
+  await idle('#lightbox');
+  assert.equal(await get('#lightboxImg').getAttribute('src'), null);
+  await click('.post-body[data-id="' + ownId + '"]');
+  await visible('#detailSheet.open');
+  page.once('dialog', dialog => dialog.dismiss());
+  await click('#detailOwnerOrReportBtn');
+  assert.equal(state.deleted.length, 0);
+  assert.ok(await get('#detailSheet').isVisible());
+  pass('缺少 Web Animations 和原生对话框时，降级预览与取消删除仍可用');
+  await close();
+}
+async function Admin() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    admin: true,
+    width: 1320,
+    height: 920,
+    delay: 440,
+  });
+  await click('[data-panel=release]');
+  await fill('#relLatestVer', '2.12.7');
+  await fill('#relMinVer', '2.12.6');
+  await fill('#relNotesInput', '私信与发帖体验升级');
+  await click('#relForceSwitch');
+  assert.equal(await get('#relLatestVer').inputValue(), '2.12.7');
+  assert.equal(await get('#relNotesInput').inputValue(), '私信与发帖体验升级');
+  assert.equal(await get('#relForceSwitch').getAttribute('aria-pressed'), 'true');
+  await click('#saveReleaseBtn');
+  await has('#campusConfirmDetail', '低于 v2.12.6');
+  await has('#campusConfirmDetail', '最新版本为 v2.12.7');
+  await capture('release-confirm');
+  await click('.campus-confirm [value=cancel]');
+  assert.equal(state.settings.length, 0);
+  assert.ok(await get('#saveReleaseBtn').isEnabled());
+  await fill('#relMinVer', '2.12.8');
+  await click('#saveReleaseBtn');
+  assert.equal(await page.locator('dialog.campus-confirm').count(), 0);
+  assert.equal(state.settings.length, 0);
+  await fill('#relMinVer', '2.12.6');
+  await click('#saveReleaseBtn');
+  await click('.campus-confirm [value=accept]');
+  await get('#saveReleaseBtn').evaluate(el => el.click());
+  await page.waitForFunction(() => !document.querySelector('#saveReleaseBtn').disabled);
+  assert.equal(state.settings.length, 1);
+  assert.equal(state.settings[0].key, 'app_release');
+  assert.equal(state.settings[0].value.forceUpdate, true);
+  assert.equal(state.settings[0].value.notes, '私信与发帖体验升级');
+  pass('后台强更保留输入、范围校验、确认内容、取消无写入、防重复保存');
+  await click('[data-panel=aipay]');
+  await visible('#afdianEnabledSwitch');
+  await click('#afdianEnabledSwitch');
+  await fill('[data-afdian-link]', 'https://afdian.com/a/local-test');
+  await click('#saveAfdianBtn');
+  await has('#campusConfirmDetail', '半月卡');
+  await capture('payment-confirm');
+  await click('.campus-confirm [value=cancel]');
+  assert.equal(state.settings.length, 1);
+  state.failSetting = true;
+  await click('#saveAfdianBtn');
+  await click('.campus-confirm [value=accept]');
+  await page.waitForFunction(() => !document.querySelector('#saveAfdianBtn').disabled);
+  assert.equal(await get('[data-afdian-link]').inputValue(), 'https://afdian.com/a/local-test');
+  await has('#afdianStatusLine', '待保存');
+  state.failSetting = false;
+  await click('#saveAfdianBtn');
+  await click('.campus-confirm [value=accept]');
+  await has('#afdianStatusLine', '当前设置');
+  assert.equal(state.settings.length, 3);
+  assert.deepEqual(state.settings[2].value, {
+    enabled: true,
+    links: { ai_15d: 'https://afdian.com/a/local-test' },
+  });
+  pass('爱发电保存前列出套餐、取消无写入、失败保留配置、重试写入一次');
+  await close();
+}
+try {
+  await Guest();
+  await Feed();
+  await OldFeed();
+  await Delete();
+  await Photo();
+  await Message();
+  await Race();
+  await DraftPrivacy();
+  await Compose();
+  await AI();
+  await Ledger();
+  await Small();
+  await Legacy();
+  if (!nativePlatform) await Admin();
+  assert.deepEqual(errors, []);
+  console.log('PASS total', passes.length);
+} finally {
+  server.close();
+  await browser.close();
+}
