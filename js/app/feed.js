@@ -388,6 +388,10 @@ function renderFeed() {
       return b.createdAt - a.createdAt;
     });
   }
+  // 后台同步来的新帖先攒着，顶部显示「N 条新动态」（见 live-list.js）
+  const [shownPosts, heldCount] = splitHeldPosts(list);
+  list = shownPosts;
+  updateFeedPill(heldCount);
 
   const scopePrefix = ui.feedScope === 'friends' ? '好友圈 · ' : '';
   const schoolPrefix = ui.feedSchool === 'zihua' ? '子华中学 · ' : ui.feedSchool === 'sancai' ? '三彩实验 · ' : '';
@@ -428,13 +432,9 @@ function renderFeed() {
   }
   const animateEnter = ui.feedAnimateNext;
   ui.feedAnimateNext = false;
-  feedEl.innerHTML = `${suggestHtml}${list
-    .map((p, idx) => {
-      const html = renderPostCard(p);
-      if (!animateEnter || idx >= 8) return html;
-      return html.replace('<article class="post-card', `<article style="--stagger:${idx}" class="post-card card-enter`);
-    })
-    .join('')}`;
+  // 逐条比较替换，没变的帖子原样保留，不再整列重画（见 live-list.js）
+  const added = patchListHtml(feedEl, `${suggestHtml}${list.map((p) => renderPostCard(p)).join('')}`);
+  animateFeedInsertions(added, animateEnter);
 }
 
 // ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──

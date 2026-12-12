@@ -264,7 +264,9 @@ async function syncFromCloud(silent = false) {
       return old ? { ...cp, bookmarked: Boolean(old.bookmarked) } : cp;
     });
     const changed = nextPosts.length !== appState.posts.length || (nextPosts[0] && appState.posts[0] && nextPosts[0].id !== appState.posts[0].id);
-    if (changed) ui.feedAnimateNext = true;
+    // 打开 App 后第一次同步照常入场；之后后台来的新帖改为从顶部滑入或先攒着（见 live-list.js）
+    if (changed && !feedCloudSyncedOnce) ui.feedAnimateNext = true;
+    noteIncomingPosts(prevMap, nextPosts);
     appState.posts = nextPosts;
     save();
     refreshCurrentTab();

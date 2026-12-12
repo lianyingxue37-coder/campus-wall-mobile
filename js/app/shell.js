@@ -158,12 +158,25 @@ function updateUnreadBadge() {
   if (tabDot) {
     tabDot.classList.toggle('hidden', reqCount === 0);
   }
+  // 消息页里「私信」「通知」两个子标签各自的未读数
+  [
+    ['#chatTabBadge', chatUnread, '条未读私信'],
+    ['#notifTabBadge', notifUnread, '条未读通知'],
+  ].forEach(([sel, count, unit]) => {
+    const el = $(sel);
+    if (!el) return;
+    el.textContent = count > 99 ? '99+' : String(count);
+    el.setAttribute('aria-label', `${count} ${unit}`);
+    el.classList.toggle('hidden', count === 0);
+  });
 }
 
 // ─── 一级/二级页面统一导航栈（原生右滑/系统返回键退出二级页） ─
 let pushedL2History = false;
 function openSheet(sheetId) {
   const hadSheet = Boolean(ui.activeSheet);
+  // 从一个面板打开另一个时记下来，返回时退回上一级（navigation.js）
+  rememberSheetForBack(sheetId);
   closeAllSheets(false);
   const el = $(`#${sheetId}`);
   if (!el) return;
@@ -197,6 +210,7 @@ function closeAllSheets(clearBackdrop = true, fromPopState = false) {
     s.style.transform = '';
   });
   if (clearBackdrop) {
+    forgetSheetBackStack();
     if (ui.activeSheet) fx('back');
     sheetBackdrop.classList.remove('open');
     phoneScreen.classList.remove('sheet-open', 'l2-open');
@@ -296,7 +310,7 @@ function bindL2EdgeSwipeBack() {
     phoneScreen.classList.remove('l2-swiping');
     if (dx > width * 0.32 || (dx > 48 && velocity > 0.45)) {
       hapticTap(8);
-      closeAllSheets();
+      goBackOneLevel();
     } else {
       activeSheetEl.style.transform = '';
       if (stage) {
@@ -336,7 +350,8 @@ function bindSheetDragDismiss() {
       dragging = false;
       sheet.classList.remove('dragging');
       if (deltaY > 96) {
-        closeAllSheets();
+        sheet.style.transform = '';
+        goBackOneLevel();
       } else {
         sheet.style.transform = '';
       }

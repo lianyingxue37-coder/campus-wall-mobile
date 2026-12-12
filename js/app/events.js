@@ -73,6 +73,7 @@ const PHONE_CLICK_HANDLERS = [
   handleComposeVisibilityClick, // compose.js
   handleForwardAndFriendClick,  // social.js
   handleProfileTabClick,        // tabs.js
+  handleCardTap,                // navigation.js：点帖子卡片空白处进详情，必须排在最后
 ];
 
 function bindEvents() {
@@ -450,25 +451,49 @@ function bindEvents() {
     const vv = window.visualViewport;
     if (vv) {
       const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
-      document.documentElement.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
-      document.documentElement.style.setProperty('--vv-top', `${Math.max(0, Math.round(vv.offsetTop))}px`);
-      document.documentElement.style.setProperty('--kb-inset', `${kb}px`);
+      const root = document.documentElement.style;
+      const vvh = `${Math.round(vv.height)}px`;
+      const vvTop = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+      // 值没变就不写，键盘弹出过程中少触发重排
+      if (root.getPropertyValue('--vvh') !== vvh) root.setProperty('--vvh', vvh);
+      if (root.getPropertyValue('--vv-top') !== vvTop) root.setProperty('--vv-top', vvTop);
+      if (root.getPropertyValue('--kb-inset') !== `${kb}px`) root.setProperty('--kb-inset', `${kb}px`);
       const activeTag = document.activeElement && document.activeElement.tagName;
       const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
       document.body.classList.toggle('kb-open', kb > 90 || (isTyping && isMobileDevice()));
-      if (isTyping && document.activeElement) {
-        requestAnimationFrame(() => {
-          try {
-            if (ui.activeSheet === 'chatSheet') {
-              const cb = $('#chatSheetBody');
-              if (cb) cb.scrollTop = cb.scrollHeight;
-            } else if (document.activeElement.id !== 'searchInput') {
-              document.activeElement.scrollIntoView({ block: 'center', behavior: 'smooth' });
-            }
-          } catch {}
-        });
-      }
+      // 键盘弹出时这个事件会连续触发十几次：等它停下来再挪一次输入框，不跟着每一帧来回滚（原来会抖）
+      if (isTyping) scheduleRevealFocusedInput();
     }
+  }
+
+  // 让输入框刚好露在键盘上方。面板高度已经跟着可见区域缩小，底部输入栏本来就贴着键盘，
+  // 所以只在输入框所在的滚动区里挪到「刚好看得见」，不再把整页推到屏幕正中（原来抬得太高）。
+  let revealTimer = 0;
+  function scheduleRevealFocusedInput() {
+    clearTimeout(revealTimer);
+    revealTimer = setTimeout(revealFocusedInput, 140);
+  }
+  function revealFocusedInput() {
+    const el = document.activeElement;
+    if (!el || (el.tagName !== 'INPUT' && el.tagName !== 'TEXTAREA') || el.id === 'searchInput') return;
+    // 外层手机屏幕本身不该滚动，被浏览器推上去了就复位
+    if (phoneScreen.scrollTop) phoneScreen.scrollTop = 0;
+    if (ui.activeSheet === 'chatSheet') {
+      const cb = $('#chatSheetBody');
+      if (cb) cb.scrollTop = cb.scrollHeight;
+      return;
+    }
+    if (el.closest('.sheet-composer')) return;
+    const scroller = el.closest('.sheet-body, .scroll-viewport');
+    if (!scroller) return;
+    const vv = window.visualViewport;
+    const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+    const area = scroller.getBoundingClientRect();
+    const top = area.top + 12;
+    const bottom = Math.min(area.bottom, viewBottom) - 12;
+    const box = el.getBoundingClientRect();
+    if (box.height > bottom - top || box.top < top) scroller.scrollTop -= top - box.top;
+    else if (box.bottom > bottom) scroller.scrollTop += box.bottom - bottom;
   }
 
   if (window.visualViewport) {
@@ -481,16 +506,10 @@ function bindEvents() {
     const t = e.target;
     if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA')) return;
     if (isMobileDevice()) document.body.classList.add('kb-open');
+    // 没有 visualViewport 事件的环境（或键盘已经弹着时换了输入框）也挪一次
     setTimeout(() => {
       syncMobileKeyboardViewport();
-      try {
-        if (ui.activeSheet === 'chatSheet') {
-          const cb = $('#chatSheetBody');
-          if (cb) cb.scrollTop = cb.scrollHeight;
-        } else if (t.id !== 'searchInput') {
-          t.scrollIntoView({ block: 'center', behavior: 'smooth' });
-        }
-      } catch {}
+      scheduleRevealFocusedInput();
     }, 220);
   });
   document.addEventListener('focusout', () => {
@@ -574,15 +593,14 @@ function bindEvents() {
     }
   });
 
+  // 浏览器 / 系统返回：逐级返回（navigation.js）
   window.addEventListener('popstate', () => {
-    if (ui.activeSheet) {
-      closeAllSheets(true, true);
-    }
+    goBackOneLevel(true);
   });
 
-  sheetBackdrop.addEventListener('click', () => closeAllSheets());
+  sheetBackdrop.addEventListener('click', () => goBackOneLevel());
   document.querySelectorAll('[data-close-sheet]').forEach((b) => {
-    b.addEventListener('click', () => closeAllSheets());
+    b.addEventListener('click', () => goBackOneLevel());
   });
   $('#lightbox').addEventListener('click', () => $('#lightbox').classList.remove('open'));
 

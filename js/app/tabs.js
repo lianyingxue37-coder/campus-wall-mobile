@@ -265,7 +265,8 @@ function renderMessages() {
       listEl.innerHTML = `${fishCardHtml}<div class="empty-box">暂无其他同学私信会话，去「好友」加同学或在闲置/失物/拼车中发起私聊后会实时显示在这里。</div>`;
       return;
     }
-    listEl.innerHTML = `${fishCardHtml}${visibleChats
+    // 逐条比较替换：后台每 12 秒同步时列表不再整块闪一下（见 live-list.js）
+    patchListHtml(listEl, `${fishCardHtml}${visibleChats
       .map((c) => {
         const last = c.messages[c.messages.length - 1] || { text: '点击开始对话', time: '' };
         const peerProf = c.peerId ? social.profileMap[c.peerId] : null;
@@ -288,7 +289,7 @@ function renderMessages() {
             </article>
           `;
       })
-      .join('')}`;
+      .join('')}`);
   } else {
     const allNotifs = buildAllNotifications();
     const filtered =
@@ -312,10 +313,11 @@ function renderMessages() {
       return;
     }
 
-    listEl.innerHTML = `${filterBar}${filtered
+    // 逐条比较替换；入场动画只给新出现的通知，序号不写进内容里，避免插入一条新通知就让整列重播
+    const addedNotifs = patchListHtml(listEl, `${filterBar}${filtered
       .map(
-        (n, idx) => `
-        <article class="x-notif-card ${n.unread ? 'unread' : ''}" style="--stagger:${Math.min(idx, 8)}" data-open-notif="${esc(n.id)}">
+        (n) => `
+        <article class="x-notif-card ${n.unread ? 'unread' : ''}" data-open-notif="${esc(n.id)}">
           <div class="x-notif-icon-col">
             <div class="x-notif-type-badge" style="background:${n.badgeBg}">${n.badgeIcon}</div>
           </div>
@@ -344,7 +346,8 @@ function renderMessages() {
           </div>
         </article>`
       )
-      .join('')}`;
+      .join('')}`);
+    addedNotifs.forEach((el, i) => el.style.setProperty('--stagger', String(Math.min(i, 8))));
   }
 }
 

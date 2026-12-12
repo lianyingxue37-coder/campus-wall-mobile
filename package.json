@@ -10,6 +10,7 @@
     "build:www:native": "node scripts/build-webclip.js && node scripts/prepare-www.js --native"
   },
   "dependencies": {
+    "@capacitor/app": "^7.1.2",
     "@capacitor/core": "^7.4.4",
     "@capacitor/haptics": "^7.0.5",
     "@capacitor/local-notifications": "^7.0.7"

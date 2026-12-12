@@ -1276,6 +1276,55 @@ body.in-showcase .scroll-viewport {
   display: none;
 }
 
+/* ─── 列表局部刷新、新动态提示、返回上一级（js/app/live-list.js、navigation.js） ─── */
+/* 原地替换的帖子 / 会话 / 通知不重播入场动画，后台同步时列表不再一闪一闪 */
+[data-live-replaced] {
+  animation: none !important;
+}
+/* 列表里整张帖子卡片都能点进详情 */
+#feedList .post-card[data-post-id] {
+  cursor: pointer;
+}
+/* 「N 条新动态」：吸顶容器高度为 0，出现时不挤动下面的列表 */
+.feed-new-pill-wrap {
+  position: sticky;
+  top: calc(max(10px, calc(env(safe-area-inset-top) + 6px)) + 54px);
+  z-index: 30;
+  height: 0;
+  display: flex;
+  justify-content: center;
+}
+.feed-new-pill {
+  position: absolute;
+  top: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 18px;
+  border: 0;
+  border-radius: 999px;
+  /* #0062CC 上的白字对比度 5.8:1（系统蓝 #007AFF 只有 4.0:1） */
+  background: #0062cc;
+  color: #ffffff;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 8px 24px rgba(0, 98, 204, 0.32);
+  cursor: pointer;
+}
+.feed-new-pill[hidden] {
+  display: none;
+}
+.feed-new-pill:focus-visible {
+  outline: 3px solid var(--hig-text-1);
+  outline-offset: 2px;
+}
+/* 返回上一级：离开的面板压在上一级上面，从右侧滑出 */
+.ios-sheet.sheet-leaving {
+  z-index: 56;
+}
+
 /* ─── iOS 弹簧 Bottom Sheet 弹层体系 ──────────────────────── */
 .sheet-backdrop {
   position: absolute;

@@ -39,6 +39,8 @@ powershell -ExecutionPolicy Bypass -File .\scripts\generate-android-keystore.ps1
 | `core.js` | 运行环境、`appState` 本地状态与默认偏好、称号目录、震动光效、`ui` / `social` 运行时状态、用户资料解析、DOM 引用、`esc` / `save` |
 | `shell.js` | 轻提示、外观偏好、底部 Tab、一级 / 二级页面栈、右滑返回、下拉刷新 |
 | `motion.js` | iOS 式动效：纸飞机起飞、发送失败轻摇、数字滚动、投票条生长、长按预览菜单 |
+| `navigation.js` | 返回上一级：安卓系统返回、浏览器返回、左边缘右滑逐级退回；点帖子卡片空白处进详情 |
+| `live-list.js` | 列表局部刷新：后台同步只替换变了的帖子 / 会话 / 通知；别人的新帖在顶部提示「N 条新动态」 |
 | `notifications.js` | X 风格通知汇总与通知详情 |
 | `feed.js` | 首页信息流、帖子卡片、全校搜索 |
 | `tabs.js` | 集市、消息、我的 三个标签页 |
