@@ -59,6 +59,57 @@ function loadAiHistory() {
   }
 }
 
+// 场景按钮：先选场景，再贴自己的作文、句子或题目。发送时在前面带上这类任务的要求；
+// 气泡里只显示「场景名 + 你写的内容」。发一次就退出场景，接着追问不会再被套上要求。
+const AI_SCENARIOS = [
+  {
+    key: 'essay',
+    icon: '✍️',
+    label: '作文润色',
+    placeholder: '把作文粘贴进来，我帮你润色',
+    ask: '请帮我润色下面这篇作文。要求：保留我的原意和真实经历，不要替我编造情节；先给出润色后的全文，再用 3 到 5 条简短说明改了哪里、为什么这样改，让我学会。',
+  },
+  {
+    key: 'english',
+    icon: '🔤',
+    label: '英语改错',
+    placeholder: '粘贴英语句子或短文，我帮你找错',
+    ask: '请帮我检查下面的英语。要求：逐条列出错误（原句 → 改正），每条用一句中文说明语法点；最后给出改好的完整版本。如果没有错，就直接告诉我写对了，再给一个更地道的说法。',
+  },
+  {
+    key: 'stem',
+    icon: '🧮',
+    label: '数理化思路',
+    placeholder: '把题目打出来，我帮你拆解思路',
+    ask: '下面是一道题。请不要只给答案：先理清已知条件和要求的量，再一步步拆解思路，关键步骤说清用了哪个公式或定理，最后给出答案，并提醒这类题容易错在哪里。',
+  },
+  {
+    key: 'note',
+    icon: '💌',
+    label: '表白 / 道歉文案',
+    placeholder: '说说想对谁说什么，我帮你写得不尴尬',
+    ask: '请按我下面说的情况，帮我写一段表白或道歉的话。要求：真诚自然、不油腻、不尴尬，像初中生自己会说的话；给 2 个不同风格的版本，每个不超过 80 字。如果要发到校园墙，提醒我别写出对方的全名和班级。',
+  },
+];
+const AI_INPUT_PLACEHOLDER = '跟蓝色大肥鱼聊聊心事、文案或课业...';
+
+function aiScenario(key) {
+  return AI_SCENARIOS.find((s) => s.key === key) || null;
+}
+
+function renderAiScenarioRow() {
+  const row = $('#aiScenarioRow');
+  if (row) {
+    row.innerHTML = AI_SCENARIOS.map((s) => {
+      const on = ui.ai.scenario === s.key;
+      return `<button type="button" class="ai-scene-chip lg-tactile ${on ? 'active' : ''}" data-ai-scene="${s.key}" aria-pressed="${on}"><span aria-hidden="true">${s.icon}</span>${esc(s.label)}</button>`;
+    }).join('');
+  }
+  const input = $('#aiChatInput');
+  const cur = aiScenario(ui.ai.scenario);
+  if (input) input.placeholder = cur ? cur.placeholder : AI_INPUT_PLACEHOLDER;
+}
+
 function saveAiHistory() {
   try {
     const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
@@ -66,7 +117,9 @@ function saveAiHistory() {
       cur.messages = (ui.ai.messages || []).filter((m) => m.content || m.outcome).slice(-24);
       const firstUser = cur.messages.find((m) => m.role === 'user');
       if (firstUser && (!cur.title || /^会话\s*\d+$/.test(cur.title))) {
-        cur.title = firstUser.content.trim().slice(0, 8) + (firstUser.content.trim().length > 8 ? '…' : '');
+        const scene = aiScenario(firstUser.scene);
+        const shown = String(scene ? `${scene.label}：${firstUser.raw || ''}` : firstUser.content).trim();
+        cur.title = shown.slice(0, 8) + (shown.length > 8 ? '…' : '');
       }
     }
     localStorage.setItem(getAiSessionsKey(), JSON.stringify((ui.ai.sessions || []).slice(0, 3)));
@@ -198,10 +251,14 @@ function renderAiChatBody() {
   body.innerHTML = msgs
     .map((m, idx) => {
       if (m.role === 'user') {
+        const scene = aiScenario(m.scene);
+        const shown = scene
+          ? `<span class="ai-scene-tag"><span aria-hidden="true">${scene.icon}</span>${esc(scene.label)}</span>${esc(m.raw || '')}`
+          : esc(m.content);
         return `
             <div class="ai-msg-row user">
               <div class="ai-msg-col">
-                <div class="ai-msg-bubble">${esc(m.content)}</div>
+                <div class="ai-msg-bubble">${shown}</div>
               </div>
             </div>`;
       }
@@ -239,6 +296,7 @@ function renderAiChatBody() {
 async function openAiChatSheet() {
   if (ui.activeSheet === 'aiChatSheet') return;
   loadAiHistory();
+  renderAiScenarioRow();
   renderAiStatusStrip();
   renderAiSessionBar();
   renderAiChatBody();
@@ -291,9 +349,15 @@ function stopAiPrompt() {
   finishAiRequest(current, 'stopped');
 }
 
-function sendAiPrompt(rawText) {
+function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
   const text = String(rawText || '').trim();
   if (!text || ui.ai.sending || !requireAuth('和蓝色大肥鱼聊天')) return false;
+  const scene = aiScenario(scenario);
+  const userMsg = scene ? { role: 'user', content: `${scene.ask}\n\n${text}`, scene: scene.key, raw: text } : { role: 'user', content: text };
+  if (ui.ai.scenario) {
+    ui.ai.scenario = '';
+    renderAiScenarioRow();
+  }
   const reply = { role: 'assistant', content: '' };
   const request = {
     controller: new AbortController(), uid: getActiveUser()?.id,
@@ -301,7 +365,7 @@ function sendAiPrompt(rawText) {
   };
   activeAiRequest = request;
   ui.ai.sending = true;
-  ui.ai.messages.push({ role: 'user', content: text }, reply);
+  ui.ai.messages.push(userMsg, reply);
   saveAiHistory();
   renderAiSessionBar();
   renderAiChatBody();
@@ -379,17 +443,27 @@ function handleAiChatClick(e) {
     const msgs = ui.ai.messages || [];
     const lastUserIdx = msgs.map((m) => m.role).lastIndexOf('user');
     if (lastUserIdx >= 0) {
-      const prompt = msgs[lastUserIdx].content;
+      const last = msgs[lastUserIdx];
+      const scene = aiScenario(last.scene);
       ui.ai.messages.splice(lastUserIdx);
       saveAiHistory();
       fx('refresh');
-      sendAiPrompt(prompt);
+      sendAiPrompt(scene ? last.raw : last.content, { scenario: scene ? scene.key : '' });
     }
     return true;
   }
   const starterBtn = e.target.closest('[data-ai-starter]');
   if (starterBtn) {
-    sendAiPrompt(starterBtn.dataset.aiStarter);
+    sendAiPrompt(starterBtn.dataset.aiStarter, { scenario: '' });
+    return true;
+  }
+  const sceneBtn = e.target.closest('[data-ai-scene]');
+  if (sceneBtn) {
+    const key = sceneBtn.dataset.aiScene;
+    ui.ai.scenario = ui.ai.scenario === key ? '' : key;
+    fx('switch');
+    renderAiScenarioRow();
+    $('#aiChatInput')?.focus();
     return true;
   }
   const aiModeBtn = e.target.closest('[data-ai-mode]');

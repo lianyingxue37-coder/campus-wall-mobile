@@ -72,6 +72,7 @@ const PHONE_CLICK_HANDLERS = [
   handleUserClick,              // social.js
   handleComposeVisibilityClick, // compose.js
   handleForwardAndFriendClick,  // social.js
+  handleShareCardClick,         // share-card.js
   handleProfileTabClick,        // tabs.js
   handleCardTap,                // navigation.js：点帖子卡片空白处进详情，必须排在最后
 ];

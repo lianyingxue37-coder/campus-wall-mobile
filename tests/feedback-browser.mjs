@@ -926,6 +926,97 @@ async function AI() {
   pass('离开会话会停止，再打开不保留空白加载气泡');
   await close();
 }
+async function Share() {
+  const { page, state, click, visible, idle, has, get, close } = await fixture();
+  await visible('#feedList .post-card');
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).webkitTapHighlightColor), 'rgba(0, 0, 0, 0)');
+  assert.equal(await get('.x-feed-tab').evaluate(el => getComputedStyle(el).userSelect), 'none');
+  pass('点标签、卡片时不再整片发蓝，标签文字不会被选中');
+  await click('#feedList [data-action="share"][data-id="' + postId + '"]');
+  await visible('#forwardSheet.open');
+  await click('#copyForwardLinkBtn');
+  await page.waitForFunction(() => document.querySelector('#copyForwardLinkBtn')?.classList.contains('done'));
+  // 测试页跑在 127.0.0.1，和安装包里的 localhost 一样不能发给别人，要换成公开网址
+  assert.equal(await page.evaluate(() => window.fakeClipboard), 'https://campus-wall-mobile.edgeone.dev/app.html#' + postId);
+  assert.ok(await page.locator('#forwardSheet.open').count());
+  pass('复制帖子链接用公开网址，按钮翻成已复制，面板不关');
+  await click('#makeShareCardBtn');
+  await visible('#shareCardSheet.open');
+  await visible('#shareCardSheet .share-card-img');
+  assert.equal(await get('#shareCardSheet .share-card-stage').getAttribute('aria-busy'), null);
+  assert.equal(await get('#shareCardSheet .share-card-img').evaluate(img => img.naturalWidth), 1080);
+  assert.ok((await get('#shareCardSheet .share-card-img').getAttribute('alt')).includes('自习室什么时候开门'));
+  await visible('#shareCardSaveBtn');
+  pass('生成分享图：先显示正在生成，再出 1080 宽的图和保存按钮');
+  const withPhoto = await page.evaluate(async id => {
+    const p = appState.posts.find(x => x.id === id);
+    const a = await drawShareCard(p, 'https://example.test/a');
+    const b = await drawShareCard(p, 'https://example.test/a', { withImage: false });
+    return a.height - b.height;
+  }, ownId);
+  assert.ok(withPhoto > 300);
+  await page.evaluate(id => {
+    const p = appState.posts.find(x => x.id === id);
+    p.meta = { ...(p.meta || {}), visibility: 'friends' };
+    openShareCard(id);
+  }, postId);
+  await has('#toastText', '只有作者本人能生成分享图');
+  pass('分享图画进配图；好友可见的帖子别人不能生成');
+  assert.equal(state.writes.length, 0);
+  await close();
+}
+async function Forms() {
+  const { page, state, click, fill, visible, has, get, close } = await fixture({ guest: true });
+  await visible('#authSheet.open');
+  await click('#authSubmitBtn');
+  await has('#authAccountInputHint', '先填上手机号');
+  await fill('#authAccountInput', '1380013');
+  await click('#authSubmitBtn');
+  await has('#authAccountInputHint', '手机号要 11 位，现在是 7 位');
+  assert.equal(await get('#authAccountInput').getAttribute('aria-invalid'), 'true');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'authAccountInput');
+  await fill('#authAccountInput', '13800138000');
+  await page.waitForFunction(() => document.querySelector('#authAccountInput').closest('.field-wrap').classList.contains('ok'));
+  assert.equal(await get('#authAccountInputHint').isHidden(), true);
+  await fill('#authPassInput', 'abc');
+  await click('#authSubmitBtn');
+  await has('#authPassInputHint', '密码至少 6 位，现在只有 3 位');
+  await get('#authPassInput').press('d');
+  assert.equal(await get('#authPassInputHint').isHidden(), true);
+  assert.equal(await get('#authPassInput').getAttribute('aria-invalid'), null);
+  await click('#authSheet .pw-eye');
+  assert.equal(await get('#authPassInput').getAttribute('type'), 'text');
+  assert.equal(await get('#authSheet .pw-eye').getAttribute('aria-pressed'), 'true');
+  assert.equal(await get('#authSheet .pw-eye').getAttribute('aria-label'), '隐藏密码');
+  assert.equal(state.writes.length, 0);
+  pass('注册框：错在哪写在输入框下面、填对出对勾、密码可以显示');
+  await close();
+}
+async function AIScenes() {
+  const { page, click, fill, visible, has, get, close } = await fixture();
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await click('[data-ai-scene="essay"]');
+  assert.equal(await get('[data-ai-scene="essay"]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await get('#aiChatInput').getAttribute('placeholder'), '把作文粘贴进来，我帮你润色');
+  await fill('#aiChatInput', '秋天的校园很美');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  const sent = await page.evaluate(() => mockAI.requests[0].messages.at(-1).content);
+  assert.ok(sent.startsWith('请帮我润色下面这篇作文'));
+  assert.ok(sent.endsWith('秋天的校园很美'));
+  await has('#aiChatBody .ai-msg-row.user', '作文润色');
+  assert.ok(!(await get('#aiChatBody .ai-msg-row.user').innerText()).includes('请帮我润色'));
+  assert.equal(await page.locator('[data-ai-scene][aria-pressed="true"]').count(), 0);
+  assert.equal(await get('#aiChatInput').getAttribute('placeholder'), '跟蓝色大肥鱼聊聊心事、文案或课业...');
+  await click('#aiStopBtn');
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 2);
+  assert.equal(await page.evaluate(() => mockAI.requests[1].messages.at(-1).content), sent);
+  pass('大肥鱼场景：发出去带上要求，气泡只显示场景和原文，发完退出场景，重新生成不丢要求');
+  await close();
+}
 async function Ledger() {
   const { page, click, fill, visible, idle, has, get, capture, close } = await fixture();
   await visible('#feedList .post-card');
@@ -1055,7 +1146,8 @@ async function Admin() {
   await capture('release-confirm');
   await click('.campus-confirm [value=cancel]');
   assert.equal(state.settings.length, 0);
-  assert.ok(await get('#saveReleaseBtn').isEnabled());
+  // 取消后对话框收起、控件恢复是异步的，等它恢复而不是立刻检查
+  await page.waitForFunction(() => !document.querySelector('#saveReleaseBtn').disabled);
   await fill('#relMinVer', '2.12.8');
   await click('#saveReleaseBtn');
   assert.equal(await page.locator('dialog.campus-confirm').count(), 0);
@@ -1109,6 +1201,9 @@ try {
   await DraftPrivacy();
   await Compose();
   await AI();
+  await AIScenes();
+  await Share();
+  await Forms();
   await Ledger();
   await Small();
   await Legacy();

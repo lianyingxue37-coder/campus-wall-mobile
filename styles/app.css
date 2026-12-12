@@ -4968,3 +4968,155 @@ body.reduce-fx .post-media img, body.reduce-fx .copy-flip .cf > span, body.reduc
 @media (prefers-reduced-motion: reduce) {
   .post-media img, .copy-flip .cf > span, .fo-ic path { transition: none; }
 }
+
+/* ─── 按压不再整片发蓝 ────────────────────────────────────────
+   安卓 WebView 默认会给整块可点区域盖一层半透明蓝色（推荐/好友、整张帖子卡片最明显），
+   看起来像选中了文字。这里全局关掉，按压反馈统一交给各组件自己的 :active 样式。 */
+html { -webkit-tap-highlight-color: transparent; }
+button, [role="tab"], [role="button"], .dock-tab, .x-feed-tab {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+/* 按住卡片里的点赞、评论等按钮时，只有那个按钮有反馈，整张卡片不跟着变暗 */
+.post-card:active:has(button:active, a:active, [data-action]:active, [data-zoom-img]:active) {
+  background: var(--hig-card);
+}
+/* 详情里的帖子本身不能点，按住时不变色 */
+#detailSheetBody .post-card:active { background: var(--hig-card); }
+
+/* ─── 表单：密码可见、输入校验（改编自 DawnUI Eye Reveal / Field Check）────────────
+   DawnUI：github.com/csuyincs-creator/dawnui，PolyForm Noncommercial 1.0.0
+   （https://polyformproject.org/licenses/noncommercial/1.0.0），校园墙为非商业项目。
+   Required Notice: Copyright 2026 清晨方白晓 (Fang Baixiao in the morning) */
+.field-wrap { position: relative; }
+.phone-input-row .field-wrap { flex: 1; min-width: 0; }
+.field-wrap.has-eye .field-input { padding-right: 46px; }
+.field-wrap.has-check .field-input { padding-right: 38px; }
+.pw-eye {
+  position: absolute;
+  top: 50%;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  border: none;
+  background: transparent;
+  color: var(--hig-text-3);
+  cursor: pointer;
+}
+.pw-eye svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.pw-eye .slash { stroke-dasharray: 1; stroke-dashoffset: 0; transition: stroke-dashoffset 0.24s ease-out; }
+.pw-eye.on { color: var(--hig-blue); }
+.pw-eye.on .slash { stroke-dashoffset: 1; }
+.pw-eye:focus-visible { outline: 2px solid var(--hig-blue); outline-offset: -6px; border-radius: 12px; }
+.fc-mark {
+  position: absolute;
+  top: 50%;
+  right: 12px;
+  transform: translateY(-50%);
+  fill: none;
+  stroke: #248a3d;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+body.theme-dark .fc-mark { stroke: var(--hig-green); }
+.fc-mark path { stroke-dasharray: 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.12s; }
+.field-wrap.ok .fc-mark path { stroke-dashoffset: 0; transition: stroke-dashoffset 0.35s ease-out; }
+.field-wrap.bad .field-input { border-color: #d70015; box-shadow: 0 0 0 1px #d70015 inset; }
+body.theme-dark .field-wrap.bad .field-input { border-color: #ff6961; box-shadow: 0 0 0 1px #ff6961 inset; }
+.field-hint { margin: -4px 2px 10px; font-size: 13px; line-height: 1.45; color: #d70015; }
+body.theme-dark .field-hint { color: #ff6961; }
+.field-hint[hidden] { display: none; }
+
+/* 在线状态（改编自 DawnUI Presence Dot，许可同上）：在线的小绿点外面一圈慢慢扩散的光环 */
+.x-online-dot { animation: presenceRing 2.4s ease-out infinite; }
+@keyframes presenceRing {
+  0% { box-shadow: 0 0 0 0 rgba(52, 199, 89, 0.55); }
+  70%, 100% { box-shadow: 0 0 0 7px rgba(52, 199, 89, 0); }
+}
+
+/* 转发面板：复制链接和生成分享图并排 */
+.forward-share-row { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
+.forward-share-row .cta-chip { min-height: 44px; justify-content: center; font-size: 14px; }
+.forward-share-row .cta-chip.blue { background: #0071e3; }
+
+body.reduce-fx .x-online-dot, body.reduce-fx .pw-eye .slash, body.reduce-fx .fc-mark path { animation: none; transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .x-online-dot { animation: none; }
+  .pw-eye .slash, .fc-mark path { transition: none; }
+}
+
+/* ─── 帖子分享图（share-card.js）──────────────────────────── */
+.share-card-stage {
+  display: grid;
+  place-items: center;
+  min-height: 240px;
+  max-height: 58vh;
+  overflow: auto;
+  border-radius: 20px;
+  background: var(--hig-input);
+  padding: 12px;
+}
+.share-card-loading { padding: 40px 16px; font-size: 15px; color: var(--hig-text-3); text-align: center; line-height: 1.5; }
+.share-card-stage[aria-busy="true"] .share-card-loading { animation: shareCardBreath 1.4s ease-in-out infinite; }
+@keyframes shareCardBreath { 50% { opacity: 0.45; } }
+.share-card-img {
+  display: block;
+  width: 100%;
+  max-width: 360px;
+  height: auto;
+  border-radius: 14px;
+  box-shadow: 0 10px 30px rgba(20, 60, 120, 0.16);
+  -webkit-touch-callout: default;
+  -webkit-user-select: auto;
+  user-select: auto;
+  animation: shareCardIn 0.42s var(--motion-spring-bouncy, ease-out) both;
+}
+@keyframes shareCardIn { from { opacity: 0; transform: translateY(10px) scale(0.97); } }
+.share-card-tip { margin: 12px 4px 0; font-size: 13px; line-height: 1.5; color: var(--hig-text-3); text-align: center; }
+.share-card-actions { display: grid; gap: 10px; margin-top: 14px; }
+.share-card-actions:empty { display: none; }
+.share-card-actions .cta-chip { min-height: 46px; justify-content: center; font-size: 15px; }
+.share-card-actions .cta-chip.blue { background: #0071e3; }
+body.reduce-fx .share-card-img, body.reduce-fx .share-card-stage[aria-busy="true"] .share-card-loading { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .share-card-img, .share-card-stage[aria-busy="true"] .share-card-loading { animation: none; }
+}
+
+/* ─── 蓝色大肥鱼：场景按钮（ai-chat.js 的 AI_SCENARIOS）────────────── */
+.ai-floating-composer { flex-direction: column; align-items: stretch; gap: 8px; }
+.ai-scene-row {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  margin: 0 -12px;
+  padding: 0 12px;
+}
+.ai-scene-row::-webkit-scrollbar { display: none; }
+.ai-scene-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0.5px solid rgba(14, 165, 233, 0.28);
+  background: rgba(255, 255, 255, 0.92);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  backdrop-filter: blur(16px) saturate(180%);
+  color: var(--hig-text-1);
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+body.theme-dark .ai-scene-chip { background: rgba(18, 27, 46, 0.92); border-color: rgba(56, 189, 248, 0.26); }
+.ai-scene-chip.active { background: #0071e3; border-color: #0071e3; color: #fff; }
+.ai-scene-chip:focus-visible { outline: 2px solid #0071e3; outline-offset: 2px; }
+.ai-scene-tag { display: flex; align-items: center; gap: 4px; margin-bottom: 4px; font-size: 12px; font-weight: 700; opacity: 0.92; }

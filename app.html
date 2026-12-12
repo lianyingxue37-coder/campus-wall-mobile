@@ -13,9 +13,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.7" />
-  <link rel="stylesheet" href="styles/app.css?v=2.12.7" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.12.7" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.8" />
+  <link rel="stylesheet" href="styles/app.css?v=2.12.8" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.12.8" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -434,6 +434,18 @@
       <div class="sheet-body" id="forwardSheetBody"></div>
     </aside>
 
+    <aside class="ios-sheet" id="shareCardSheet" aria-label="帖子分享图">
+      <div class="sheet-header">
+        <div class="sheet-grabber-zone" data-sheet-drag="shareCardSheet"><div class="sheet-grabber"></div></div>
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>关闭</button>
+          <span class="sheet-title">分享图</span>
+          <span style="width:44px"></span>
+        </div>
+      </div>
+      <div class="sheet-body" id="shareCardSheetBody"></div>
+    </aside>
+
     <!-- ========== 二级页 9：完整独立设置中心 ========== -->
     <aside class="ios-sheet l2-page" id="settingsSheet" aria-label="设置中心">
       <div class="sheet-header">
@@ -500,9 +512,10 @@
       <div class="sheet-body ai-chat-canvas" id="aiChatBody"></div>
       <div id="aiResponseStatus" role="status" aria-live="polite" hidden></div>
       <form class="sheet-composer ai-floating-composer" id="aiChatForm">
+        <div class="ai-scene-row" id="aiScenarioRow" role="group" aria-label="选一个场景，再输入内容"></div>
         <div class="ai-composer-shell">
           <button type="button" id="aiStopBtn" aria-label="停止生成" hidden>停止</button>
-          <input type="text" id="aiChatInput" placeholder="跟蓝色大肥鱼聊聊心事、文案或课业..." autocomplete="off" maxlength="800" />
+          <input type="text" id="aiChatInput" placeholder="跟蓝色大肥鱼聊聊心事、文案或课业..." autocomplete="off" maxlength="1300" />
           <button type="submit" class="send-circle-btn ai-send-orb lg-tactile" id="aiSendBtn" aria-label="发送给蓝色大肥鱼">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
           </button>
@@ -587,33 +600,35 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.12.7"></script>
-  <script src="js/config.js?v=2.12.7"></script>
-  <script src="js/feedback.js?v=2.12.7"></script>
-  <script src="js/moderation.js?v=2.12.7"></script>
-  <script src="js/supabase-client.js?v=2.12.7"></script>
-  <script src="js/data.js?v=2.12.7"></script>
-  <script src="js/confirmation.js?v=2.12.7"></script>
+  <script src="glass/liquid-glass.js?v=2.12.8"></script>
+  <script src="js/config.js?v=2.12.8"></script>
+  <script src="js/feedback.js?v=2.12.8"></script>
+  <script src="js/moderation.js?v=2.12.8"></script>
+  <script src="js/supabase-client.js?v=2.12.8"></script>
+  <script src="js/data.js?v=2.12.8"></script>
+  <script src="js/confirmation.js?v=2.12.8"></script>
   <!-- 主应用：按顺序加载，共享同一个全局作用域（说明见 js/app/core.js 顶部），main.js 必须最后 -->
-  <script src="js/app/core.js?v=2.12.7"></script>
-  <script src="js/app/shell.js?v=2.12.7"></script>
-  <script src="js/app/motion.js?v=2.12.7"></script>
-  <script src="js/app/navigation.js?v=2.12.7"></script>
-  <script src="js/app/live-list.js?v=2.12.7"></script>
-  <script src="js/app/notifications.js?v=2.12.7"></script>
-  <script src="js/app/feed.js?v=2.12.7"></script>
-  <script src="js/app/tabs.js?v=2.12.7"></script>
-  <script src="js/app/compose.js?v=2.12.7"></script>
-  <script src="js/app/posts.js?v=2.12.7"></script>
-  <script src="js/app/social.js?v=2.12.7"></script>
-  <script src="js/app/account.js?v=2.12.7"></script>
-  <script src="js/app/settings.js?v=2.12.7"></script>
-  <script src="js/app/ai-chat.js?v=2.12.7"></script>
-  <script src="js/app/ai-subscription.js?v=2.12.7"></script>
-  <script src="js/app/alerts.js?v=2.12.7"></script>
-  <script src="js/app/sync.js?v=2.12.7"></script>
-  <script src="js/app/game.js?v=2.12.7"></script>
-  <script src="js/app/events.js?v=2.12.7"></script>
-  <script src="js/app/main.js?v=2.12.7"></script>
+  <script src="js/app/core.js?v=2.12.8"></script>
+  <script src="js/app/shell.js?v=2.12.8"></script>
+  <script src="js/app/motion.js?v=2.12.8"></script>
+  <script src="js/app/navigation.js?v=2.12.8"></script>
+  <script src="js/app/live-list.js?v=2.12.8"></script>
+  <script src="js/app/notifications.js?v=2.12.8"></script>
+  <script src="js/app/feed.js?v=2.12.8"></script>
+  <script src="js/app/tabs.js?v=2.12.8"></script>
+  <script src="js/app/compose.js?v=2.12.8"></script>
+  <script src="js/app/posts.js?v=2.12.8"></script>
+  <script src="js/app/social.js?v=2.12.8"></script>
+  <script src="js/vendor/qrcode-generator.js?v=2.12.8"></script>
+  <script src="js/app/share-card.js?v=2.12.8"></script>
+  <script src="js/app/account.js?v=2.12.8"></script>
+  <script src="js/app/settings.js?v=2.12.8"></script>
+  <script src="js/app/ai-chat.js?v=2.12.8"></script>
+  <script src="js/app/ai-subscription.js?v=2.12.8"></script>
+  <script src="js/app/alerts.js?v=2.12.8"></script>
+  <script src="js/app/sync.js?v=2.12.8"></script>
+  <script src="js/app/game.js?v=2.12.8"></script>
+  <script src="js/app/events.js?v=2.12.8"></script>
+  <script src="js/app/main.js?v=2.12.8"></script>
 </body>
 </html>

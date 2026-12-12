@@ -83,6 +83,9 @@ window.addEventListener('campus-auth-expired', () => {
   }, 0);
 });
 
+const isValidPhoneAccount = (value) => /^1[3-9]\d{9}$/.test(String(value).replace(/\D/g, ''));
+const isValidEmailAccount = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value));
+
 function renderAuthSheet() {
   const isReg = ui.authMode === 'register';
   const isPhone = ui.authChannel === 'phone';
@@ -171,6 +174,8 @@ function renderAuthSheet() {
       }
     `;
   LG.bindTabs($('#authSheetBody'));
+  addFieldCheck($('#authAccountInput'), isPhone ? isValidPhoneAccount : isValidEmailAccount);
+  addPasswordReveal($('#authPassInput'));
   requestAnimationFrame(() => LG.syncTabGroup($('#authModeTabs')));
 }
 
@@ -333,16 +338,20 @@ function handleAccountClick(e) {
     const channel = ui.authChannel;
 
     if (channel === 'phone') {
-      if (!/^1[3-9]\d{9}$/.test(account.replace(/\D/g, ''))) {
-        notifyToast('请输入正确的 11 位中国大陆手机号', 'orange');
+      if (!isValidPhoneAccount(account)) {
+        const digits = account.replace(/\D/g, '').length;
+        showFieldError(
+          $('#authAccountInput'),
+          !digits ? '先填上手机号' : digits !== 11 ? `手机号要 11 位，现在是 ${digits} 位` : '手机号要以 1 开头，第二位是 3 到 9'
+        );
         return true;
       }
-    } else if (!account || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(account)) {
-      notifyToast('请输入有效的邮箱地址', 'orange');
+    } else if (!isValidEmailAccount(account)) {
+      showFieldError($('#authAccountInput'), account ? '邮箱格式不对，要像 you@school.edu.cn 这样' : '先填上邮箱地址');
       return true;
     }
     if (password.length < 6) {
-      notifyToast('密码长度至少需要 6 位', 'orange');
+      showFieldError($('#authPassInput'), password ? `密码至少 6 位，现在只有 ${password.length} 位` : '先填上登录密码');
       return true;
     }
 

@@ -248,7 +248,7 @@ function renderPostCard(post, options = {}) {
   // 官方内容免校区分区校徽，直接展示专属「官方内容」认证标签
   const schoolBadge = post.isAnonymous || officialPost ? '' : renderSchoolBadge(post.college);
   const officialPill = officialPost ? '<span class="official-content-pill">官方内容</span>' : '';
-  const onlineDot = peerProf && isUserOnline(peerProf.last_seen_at) ? '<span class="x-online-dot" title="在线"></span>' : '';
+  const onlineDot = peerProf && isUserOnline(peerProf.last_seen_at) ? '<span class="x-online-dot" role="img" aria-label="在线"></span>' : '';
   const postAvatarUrl = !post.isAnonymous ? (peerProf && peerProf.avatar_url) || (post.meta && post.meta.avatarUrl) || '' : '';
   const postTitleBadge = !post.isAnonymous
     ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''), 'sm', peerProf)

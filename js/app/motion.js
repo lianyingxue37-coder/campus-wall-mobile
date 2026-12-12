@@ -674,6 +674,116 @@ function morphFriendButton(btn, sent) {
   playMotion(btn, [{ transform: 'scale(.93)' }, { transform: 'none' }], { duration: 320, easing: 'ease-out' });
 }
 
+// 下面两处也改编自 DawnUI，许可同上。
+// 密码可见（Eye Reveal）：眼睛眨一下、斜线收回，密码改成明文；再点一次眨眼、斜线画回去。
+const EYE_SVG =
+  '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/><circle cx="12" cy="12" r="3"/><path class="slash" d="M4 4l16 16" pathLength="1"/></svg>';
+const FIELD_CHECK_SVG =
+  '<svg class="fc-mark" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 12.5L9.5 17L19 7.5" pathLength="1"/></svg>';
+
+// 给输入框套一层定位用的外壳，原来写在输入框上的下边距挪到外壳上，排版不变
+function wrapField(input) {
+  const parent = input.parentElement;
+  if (parent && parent.classList.contains('field-wrap')) return parent;
+  const wrap = document.createElement('div');
+  wrap.className = 'field-wrap';
+  if (input.style.marginBottom) {
+    wrap.style.marginBottom = input.style.marginBottom;
+    input.style.marginBottom = '0';
+  }
+  input.replaceWith(wrap);
+  wrap.appendChild(input);
+  return wrap;
+}
+
+function addPasswordReveal(input) {
+  if (!input || input.dataset.pwReveal) return;
+  input.dataset.pwReveal = '1';
+  const wrap = wrapField(input);
+  wrap.classList.add('has-eye');
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'pw-eye';
+  btn.setAttribute('aria-label', '显示密码');
+  btn.setAttribute('aria-pressed', 'false');
+  btn.innerHTML = EYE_SVG;
+  // 按下时不抢走输入框的焦点：键盘开着就继续开着，光标也不跳
+  btn.addEventListener('pointerdown', (e) => e.preventDefault());
+  btn.addEventListener('click', () => {
+    const show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.classList.toggle('on', show);
+    btn.setAttribute('aria-pressed', String(show));
+    btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+    if (motionAllowed()) {
+      playMotion(btn.firstElementChild, [{ transform: 'scaleY(1)' }, { transform: 'scaleY(0.1)' }, { transform: 'scaleY(1)' }], {
+        duration: 240,
+        easing: 'ease-in-out',
+      });
+    }
+  });
+  wrap.appendChild(btn);
+}
+
+// 输入校验（Field Check）：内容合格时输入框右侧画出对勾；提交时不合格就轻摇一下，并在输入框下面写清哪里不对。
+function addFieldCheck(input, isValid) {
+  if (!input || input.dataset.fieldCheck) return;
+  input.dataset.fieldCheck = '1';
+  const wrap = wrapField(input);
+  wrap.classList.add('has-check');
+  wrap.insertAdjacentHTML('beforeend', FIELD_CHECK_SVG);
+  const update = () => wrap.classList.toggle('ok', isValid(input.value.trim()));
+  input.addEventListener('input', () => {
+    update();
+    clearFieldError(input);
+  });
+  update();
+}
+
+function fieldHint(input) {
+  const id = `${input.id}Hint`;
+  let hint = document.getElementById(id);
+  if (!hint) {
+    hint = document.createElement('p');
+    hint.id = id;
+    hint.className = 'field-hint';
+    hint.setAttribute('role', 'alert');
+    const wrap = input.closest('.field-wrap') || input;
+    // 手机号输入框和 +86 在同一行，提示放到整行下面
+    const row = wrap.parentElement && wrap.parentElement.classList.contains('phone-input-row') ? wrap.parentElement : wrap;
+    row.insertAdjacentElement('afterend', hint);
+  }
+  return hint;
+}
+
+function showFieldError(input, message) {
+  if (!input) {
+    notifyToast(message, 'orange');
+    return;
+  }
+  const wrap = input.closest('.field-wrap') || input;
+  wrap.classList.add('bad');
+  const hint = fieldHint(input);
+  hint.textContent = message;
+  hint.hidden = false;
+  input.setAttribute('aria-invalid', 'true');
+  input.setAttribute('aria-describedby', hint.id);
+  // 一开始改就把红框和提示收起来
+  input.addEventListener('input', () => clearFieldError(input), { once: true });
+  shakeElement(wrap);
+  input.focus({ preventScroll: true });
+}
+
+function clearFieldError(input) {
+  if (!input || input.getAttribute('aria-invalid') !== 'true') return;
+  const wrap = input.closest('.field-wrap') || input;
+  wrap.classList.remove('bad');
+  input.removeAttribute('aria-invalid');
+  input.removeAttribute('aria-describedby');
+  const hint = document.getElementById(`${input.id}Hint`);
+  if (hint) hint.hidden = true;
+}
+
 // 启动时调用一次：长按菜单 + 渲染后自动检查数字变化
 function bindMotion() {
   bindPostPeek();

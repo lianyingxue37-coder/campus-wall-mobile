@@ -134,7 +134,7 @@ function renderFriendCardRow(u, mode = 'friend', extra = {}) {
       <article class="friend-row">
         <div class="x-avatar-col">
           <button type="button" class="avatar x-avatar-btn" data-open-user="${esc(u.id)}" style="background:${esc(u.avatar_bg || '#007AFF')};width:42px;height:42px;font-size:16px">${renderAvatarInner(u.avatar_url, (u.nickname || '同').slice(0, 1))}</button>
-          ${online ? '<span class="x-online-dot" title="在线"></span>' : ''}
+          ${online ? '<span class="x-online-dot" role="img" aria-label="在线"></span>' : ''}
         </div>
         <div class="friend-row-info" data-open-user="${esc(u.id)}">
           <div class="friend-row-name">
@@ -275,7 +275,7 @@ function renderMessages() {
             <article class="chat-row lg-tactile" data-open-chat="${c.id}">
               <div class="x-avatar-col">
                 <div class="avatar" style="background: ${esc((peerProf && peerProf.avatar_bg) || c.avatarBg)}">${renderAvatarInner(peerProf && peerProf.avatar_url, c.avatarText)}</div>
-                ${online ? '<span class="x-online-dot" title="在线"></span>' : ''}
+                ${online ? '<span class="x-online-dot" role="img" aria-label="在线"></span>' : ''}
               </div>
               <div class="chat-row-body">
                 <div class="chat-row-top">

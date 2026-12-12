@@ -1,0 +1,507 @@
+/**
+ * 纸飞机校园墙（子华 × 三彩）· 主应用 · 帖子分享图
+ * 转发面板里点「生成分享图」：把帖子画成一张竖版卡片（双校徽、作者、正文、首图、二维码），
+ * 可以直接发到 QQ / 微信，或者保存下来发 QQ 空间、朋友圈、班级群。二维码指向 publicPostUrl()，扫一扫直接打开这条帖子。
+ * - 匿名帖只画匿名昵称，不画校徽；好友可见的帖子只有作者本人能生成，免得被做成图发到公开的群里。
+ * - 配图在别的域名上，要能跨域取到才画进去；取不到就写一行「帖子里有 N 张图」。
+ * - 二维码编码用 js/vendor/qrcode-generator.js（Kazuhiko Arase，MIT）。
+ * - 安装包里用原生分享（@capacitor/share + @capacitor/filesystem）；网页里能分享文件就弹系统分享，不能就下载图片。
+ * 加载顺序与文件之间如何共享变量见 core.js 顶部说明。
+ */
+'use strict';
+
+const SHARE_W = 1080;
+const SHARE_PAD = 64;
+const SHARE_FONT = '-apple-system, "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif';
+const SHARE_INK = '#1c1c1e';
+const SHARE_MUTED = '#6c6c70'; // 白底 5.1:1
+const SHARE_BLUE = '#0071e3'; // 白底 4.7:1
+let shareCardJob = 0;
+let shareCardResult = null; // { blob, url, filename, link }
+
+function shareFont(weight, size) {
+  return `${weight} ${size}px ${SHARE_FONT}`;
+}
+
+function loadShareImage(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+// 帖子配图：先用 fetch 带跨域取下来变成本地地址，画布才能导出。取不到返回 null。
+async function loadPostImageForCanvas(url) {
+  if (!url) return null;
+  try {
+    const res = await fetch(url, { mode: 'cors', credentials: 'omit' });
+    if (!res.ok) return null;
+    const local = URL.createObjectURL(await res.blob());
+    const img = await loadShareImage(local);
+    return img ? { img, release: () => URL.revokeObjectURL(local) } : (URL.revokeObjectURL(local), null);
+  } catch {
+    return null;
+  }
+}
+
+function shareRoundRect(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// 按宽度折行：中文逐字断，英文单词和链接尽量整个放；超出行数时最后一行补省略号
+function wrapShareText(ctx, text, maxWidth, maxLines) {
+  const lines = [];
+  const paragraphs = String(text || '').replace(/\r/g, '').split('\n');
+  paragraphs.forEach((para) => {
+    if (!para.trim()) {
+      if (lines.length && lines[lines.length - 1] !== '') lines.push('');
+      return;
+    }
+    let line = '';
+    const tokens = para.match(/[A-Za-z0-9_\-.:/@#%&=?+]+|\s+|[\s\S]/gu) || [];
+    tokens.forEach((token) => {
+      const next = line + token;
+      if (ctx.measureText(next).width <= maxWidth) {
+        line = next;
+        return;
+      }
+      if (line.trim()) lines.push(line.trimEnd());
+      line = token.trimStart();
+      // 单个长单词或长链接比一行还宽：逐字再拆
+      while (ctx.measureText(line).width > maxWidth) {
+        const chars = Array.from(line);
+        let cut = chars.length - 1;
+        while (cut > 1 && ctx.measureText(chars.slice(0, cut).join('')).width > maxWidth) cut -= 1;
+        lines.push(chars.slice(0, cut).join(''));
+        line = chars.slice(cut).join('');
+      }
+    });
+    if (line.trim()) lines.push(line.trimEnd());
+  });
+  while (lines.length && lines[lines.length - 1] === '') lines.pop();
+  if (lines.length <= maxLines) return { lines, truncated: false };
+  const kept = lines.slice(0, maxLines);
+  let last = kept[maxLines - 1];
+  while (last && ctx.measureText(`${last}…`).width > maxWidth) last = Array.from(last).slice(0, -1).join('');
+  kept[maxLines - 1] = `${last}…`;
+  return { lines: kept, truncated: true };
+}
+
+function shareSchoolIcon(college) {
+  const text = String(college || '');
+  if (text.includes('子华')) return 'zihua';
+  if (text.includes('三彩')) return 'sancai';
+  return '';
+}
+
+function canMakeShareCard(post) {
+  if (!post) return false;
+  const friendsOnly = post.meta && post.meta.visibility === 'friends';
+  if (!friendsOnly) return true;
+  const me = getActiveUser();
+  return Boolean(me && post.authorId === me.id);
+}
+
+async function drawShareCard(post, link, { withImage = true } = {}) {
+  const official = isOfficialPost(post, null);
+  const typeLabel = official ? '官方发布' : TYPE_LABELS[post.type] || '动态';
+  const author = post.author || (post.isAnonymous ? '匿名同学' : '校园同学');
+  const subline = post.isAnonymous ? '匿名发布' : official ? '纸飞机官方 · 全双校同步' : post.college || '';
+  const school = post.isAnonymous ? '' : shareSchoolIcon(post.college);
+  const mediaCount = Array.isArray(post.media) ? post.media.length : 0;
+
+  const [icon, zihua, sancai, photo] = await Promise.all([
+    loadShareImage('icons/icon-192.png'),
+    loadShareImage('icons/school-zihua.png'),
+    loadShareImage('icons/school-sancai.png'),
+    withImage && mediaCount ? loadPostImageForCanvas(post.media[0]) : Promise.resolve(null),
+  ]);
+
+  // 先量好每一块的高度，再定画布大小
+  const measure = document.createElement('canvas').getContext('2d');
+  const cardX = SHARE_PAD;
+  const cardW = SHARE_W - SHARE_PAD * 2;
+  const inner = 52;
+  const textW = cardW - inner * 2;
+  measure.font = shareFont(400, 38);
+  const body = wrapShareText(measure, post.content, textW, photo ? 8 : 12);
+  const lineH = 62;
+  const photoH = photo ? Math.round(Math.min(640, Math.max(360, (textW * photo.img.naturalHeight) / photo.img.naturalWidth))) : 0;
+  const tags = (post.tags || []).slice(0, 4).map((t) => `#${t}`).join('  ');
+
+  let cardH = inner + 48 + 32 + 84 + 32 + body.lines.length * lineH;
+  if (photo) cardH += 28 + photoH;
+  else if (mediaCount) cardH += 20 + 44;
+  if (tags) cardH += 30 + 40;
+  cardH += 36 + 44 + inner;
+  const headerY = 72;
+  const cardY = headerY + 104 + 44;
+  const qrY = cardY + cardH + 36;
+  const qrBox = 216;
+  const qrH = qrBox + 72;
+  const height = qrY + qrH + 64;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = SHARE_W;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  ctx.textBaseline = 'alphabetic';
+
+  // 背景：浅色底 + 三团很淡的蓝、粉、绿光，和宣传海报一个调子
+  ctx.fillStyle = '#f4f7fb';
+  ctx.fillRect(0, 0, SHARE_W, height);
+  [
+    [SHARE_W * 0.92, 80, 720, 'rgba(0, 113, 227, 0.16)'],
+    [0, height * 0.55, 680, 'rgba(255, 105, 140, 0.11)'],
+    [SHARE_W, height * 0.95, 640, 'rgba(52, 199, 89, 0.12)'],
+  ].forEach(([x, y, r, color]) => {
+    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, color);
+    g.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, SHARE_W, height);
+  });
+
+  // 顶部：应用图标 + 名字 + 一句话，右边「子华 × 三彩」双校徽胶囊
+  if (icon) {
+    ctx.save();
+    shareRoundRect(ctx, SHARE_PAD, headerY, 104, 104, 24);
+    ctx.clip();
+    ctx.drawImage(icon, SHARE_PAD, headerY, 104, 104);
+    ctx.restore();
+  }
+  const titleX = SHARE_PAD + 104 + 24;
+  ctx.fillStyle = SHARE_INK;
+  ctx.font = shareFont(800, 46);
+  ctx.fillText('纸飞机校园墙', titleX, headerY + 50);
+  ctx.fillStyle = SHARE_BLUE;
+  ctx.font = shareFont(600, 26);
+  ctx.fillText('一只纸飞机，飞跃子华与三彩', titleX, headerY + 90);
+
+  ctx.font = shareFont(700, 28);
+  const pillText = '子华 × 三彩';
+  const pillTextW = ctx.measureText(pillText).width;
+  const pillW = 12 + 48 + 14 + pillTextW + 14 + 48 + 12;
+  const pillX = SHARE_W - SHARE_PAD - pillW;
+  const pillY = headerY + 16;
+  shareRoundRect(ctx, pillX, pillY, pillW, 72, 36);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(0, 113, 227, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  if (zihua) ctx.drawImage(zihua, pillX + 12, pillY + 12, 48, 48);
+  if (sancai) ctx.drawImage(sancai, pillX + pillW - 12 - 48, pillY + 12, 48, 48);
+  ctx.fillStyle = SHARE_INK;
+  ctx.fillText(pillText, pillX + 12 + 48 + 14, pillY + 46);
+
+  // 帖子卡片
+  ctx.save();
+  ctx.shadowColor = 'rgba(20, 60, 120, 0.10)';
+  ctx.shadowBlur = 48;
+  ctx.shadowOffsetY = 16;
+  shareRoundRect(ctx, cardX, cardY, cardW, cardH, 44);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.restore();
+
+  const left = cardX + inner;
+  let y = cardY + inner;
+
+  // 分类标签 + 匿名标签，右侧发布时间
+  const chip = (label, x, bg, fg) => {
+    ctx.font = shareFont(600, 26);
+    const w = ctx.measureText(label).width + 40;
+    shareRoundRect(ctx, x, y, w, 48, 24);
+    ctx.fillStyle = bg;
+    ctx.fill();
+    ctx.fillStyle = fg;
+    ctx.fillText(label, x + 20, y + 33);
+    return w;
+  };
+  let chipX = left;
+  chipX += chip(typeLabel, chipX, '#e8f1ff', '#0058b0') + 12;
+  if (post.isAnonymous) chip('匿名', chipX, '#f2f2f7', '#3a3a3c');
+  ctx.font = shareFont(400, 26);
+  ctx.fillStyle = SHARE_MUTED;
+  ctx.textAlign = 'right';
+  ctx.fillText(D.formatRelativeTime(post.createdAt), cardX + cardW - inner, y + 33);
+  ctx.textAlign = 'left';
+  y += 48 + 32;
+
+  // 作者：头像用首字，不取真实头像（匿名帖本来也没有）
+  ctx.beginPath();
+  ctx.arc(left + 42, y + 42, 42, 0, Math.PI * 2);
+  ctx.fillStyle = (!post.isAnonymous && post.avatarBg) || (post.isAnonymous ? '#8e8e93' : '#007aff');
+  ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.font = shareFont(700, 36);
+  ctx.textAlign = 'center';
+  ctx.fillText(Array.from(post.avatarText || author)[0] || '校', left + 42, y + 55);
+  ctx.textAlign = 'left';
+  const nameX = left + 84 + 22;
+  ctx.fillStyle = SHARE_INK;
+  ctx.font = shareFont(700, 34);
+  let nameText = author;
+  while (Array.from(nameText).length > 1 && ctx.measureText(nameText).width > textW - 84 - 22 - 52) nameText = Array.from(nameText).slice(0, -2).join('') + '…';
+  ctx.fillText(nameText, nameX, y + 36);
+  const nameW = ctx.measureText(nameText).width;
+  const badge = school === 'zihua' ? zihua : school === 'sancai' ? sancai : null;
+  if (badge) ctx.drawImage(badge, nameX + nameW + 12, y + 6, 36, 36);
+  if (subline) {
+    ctx.fillStyle = SHARE_MUTED;
+    ctx.font = shareFont(400, 26);
+    ctx.fillText(subline, nameX, y + 76);
+  }
+  y += 84 + 32;
+
+  // 正文
+  ctx.fillStyle = SHARE_INK;
+  ctx.font = shareFont(400, 38);
+  body.lines.forEach((line, i) => ctx.fillText(line, left, y + 42 + i * lineH));
+  y += body.lines.length * lineH;
+
+  // 首图（裁成铺满），取不到就写一行说明
+  if (photo) {
+    y += 28;
+    const { img } = photo;
+    const scale = Math.max(textW / img.naturalWidth, photoH / img.naturalHeight);
+    const sw = textW / scale;
+    const sh = photoH / scale;
+    ctx.save();
+    shareRoundRect(ctx, left, y, textW, photoH, 28);
+    ctx.clip();
+    ctx.drawImage(img, (img.naturalWidth - sw) / 2, (img.naturalHeight - sh) / 2, sw, sh, left, y, textW, photoH);
+    ctx.restore();
+    y += photoH;
+  } else if (mediaCount) {
+    y += 20;
+    ctx.fillStyle = SHARE_MUTED;
+    ctx.font = shareFont(500, 28);
+    ctx.fillText(`帖子里有 ${mediaCount} 张图，扫码查看`, left, y + 32);
+    y += 44;
+  }
+
+  if (tags) {
+    y += 30;
+    ctx.fillStyle = SHARE_BLUE;
+    ctx.font = shareFont(600, 28);
+    const t = wrapShareText(ctx, tags, textW, 1).lines[0] || '';
+    ctx.fillText(t, left, y + 30);
+    y += 40;
+  }
+
+  // 分隔线 + 互动数
+  y += 36;
+  ctx.fillStyle = 'rgba(60, 60, 67, 0.12)';
+  ctx.fillRect(left, y - 18, textW, 2);
+  ctx.fillStyle = SHARE_MUTED;
+  ctx.font = shareFont(500, 28);
+  const likes = Number(post.likes || 0);
+  const comments = Array.isArray(post.comments) ? post.comments.length : 0;
+  ctx.fillText(`${likes} 人赞过 · ${comments} 条评论`, left, y + 26);
+
+  // 底部二维码卡片
+  ctx.save();
+  ctx.shadowColor = 'rgba(20, 60, 120, 0.08)';
+  ctx.shadowBlur = 36;
+  ctx.shadowOffsetY = 10;
+  shareRoundRect(ctx, cardX, qrY, cardW, qrH, 40);
+  ctx.fillStyle = '#ffffff';
+  ctx.fill();
+  ctx.restore();
+
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  const count = qr.getModuleCount();
+  const cell = Math.floor(qrBox / count);
+  const qrSize = cell * count;
+  const qrX = cardX + 40 + Math.floor((qrBox - qrSize) / 2);
+  const qrTop = qrY + Math.floor((qrH - qrSize) / 2);
+  ctx.fillStyle = SHARE_INK;
+  for (let r = 0; r < count; r += 1) {
+    for (let c = 0; c < count; c += 1) {
+      if (qr.isDark(r, c)) ctx.fillRect(qrX + c * cell, qrTop + r * cell, cell, cell);
+    }
+  }
+  const qrTextX = cardX + 40 + qrBox + 36;
+  ctx.fillStyle = SHARE_INK;
+  ctx.font = shareFont(800, 38);
+  ctx.fillText(body.truncated || mediaCount > 1 ? '扫码看全文和评论' : '扫码打开这条帖子', qrTextX, qrY + 112);
+  ctx.fillStyle = SHARE_MUTED;
+  ctx.font = shareFont(400, 28);
+  ctx.fillText('QQ、微信扫一扫都能打开', qrTextX, qrY + 160);
+  ctx.fillText('不用先装 App', qrTextX, qrY + 200);
+  ctx.fillStyle = SHARE_BLUE;
+  ctx.font = shareFont(600, 26);
+  ctx.fillText(new URL(link).host, qrTextX, qrY + 244);
+
+  if (photo) photo.release();
+  return canvas;
+}
+
+function canvasToBlob(canvas) {
+  return new Promise((resolve, reject) => {
+    try {
+      canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error('图片导出失败'))), 'image/png');
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1] || '');
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+function nativeSharePlugins() {
+  const cap = window.Capacitor;
+  if (!cap || typeof cap.isNativePlatform !== 'function' || !cap.isNativePlatform()) return null;
+  const P = cap.Plugins || {};
+  return P.Share && P.Filesystem ? { Share: P.Share, Filesystem: P.Filesystem } : { missing: true };
+}
+
+function webCanShareFile(file) {
+  try {
+    return Boolean(navigator.canShare && navigator.share && navigator.canShare({ files: [file] }));
+  } catch {
+    return false;
+  }
+}
+
+function renderShareCardActions() {
+  const actions = $('#shareCardActions');
+  if (!actions || !shareCardResult) return;
+  const native = nativeSharePlugins();
+  const file = new File([shareCardResult.blob], shareCardResult.filename, { type: 'image/png' });
+  if (native && native.missing) {
+    actions.innerHTML = `<p class="share-card-tip">当前安装包版本还不能直接分享图片。更新到最新版后再试，或者先截图发出去。</p>`;
+    return;
+  }
+  const canShare = Boolean(native) || webCanShareFile(file);
+  actions.innerHTML = `
+    ${canShare ? '<button type="button" class="cta-chip blue lg-tactile" id="shareCardSendBtn">发给 QQ / 微信好友</button>' : ''}
+    ${native ? '' : `<button type="button" class="cta-chip ${canShare ? 'muted' : 'blue'} lg-tactile" id="shareCardSaveBtn">保存图片</button>`}
+  `;
+}
+
+async function openShareCard(postId) {
+  const post = appState.posts.find((p) => p.id === postId);
+  if (!post) return;
+  if (!canMakeShareCard(post)) {
+    notifyToast('这是好友可见的帖子，只有作者本人能生成分享图', 'orange');
+    return;
+  }
+  const job = ++shareCardJob;
+  const link = publicPostUrl(post.id);
+  if (shareCardResult) URL.revokeObjectURL(shareCardResult.url);
+  shareCardResult = null;
+  $('#shareCardSheetBody').innerHTML = `
+    <div class="share-card-stage" aria-busy="true">
+      <div class="share-card-loading" role="status">正在生成分享图…</div>
+    </div>
+    <p class="share-card-tip">发到群里后，同学扫码就能直接打开这条帖子</p>
+    <div class="share-card-actions" id="shareCardActions"></div>
+  `;
+  openSheet('shareCardSheet');
+
+  let canvas;
+  try {
+    canvas = await drawShareCard(post, link);
+  } catch {
+    canvas = null;
+  }
+  let blob = null;
+  try {
+    if (canvas) blob = await canvasToBlob(canvas);
+  } catch {
+    blob = null;
+  }
+  // 配图的服务器不让画布导出时，去掉配图再画一次
+  if (!blob) {
+    try {
+      canvas = await drawShareCard(post, link, { withImage: false });
+      blob = await canvasToBlob(canvas);
+    } catch {
+      blob = null;
+    }
+  }
+  if (job !== shareCardJob || ui.activeSheet !== 'shareCardSheet') return;
+  const stage = $('#shareCardSheetBody .share-card-stage');
+  if (!stage) return;
+  stage.removeAttribute('aria-busy');
+  if (!blob) {
+    stage.innerHTML = `<div class="share-card-loading">分享图没有生成出来。可以先点「复制帖子链接」发到群里。</div>`;
+    return;
+  }
+  const url = URL.createObjectURL(blob);
+  shareCardResult = { blob, url, filename: `campuswall-post-${String(post.id).slice(0, 8)}.png`, link };
+  const summary = `${TYPE_LABELS[post.type] || '帖子'}，${post.author || '匿名同学'}：${String(post.content || '').slice(0, 40)}`;
+  stage.innerHTML = `<img class="share-card-img" src="${url}" alt="${esc(`分享图预览。${summary}`)}" />`;
+  renderShareCardActions();
+}
+
+async function sendShareCard(button) {
+  const result = shareCardResult;
+  if (!result) return;
+  const native = nativeSharePlugins();
+  button.disabled = true;
+  try {
+    if (native && !native.missing) {
+      const data = await blobToBase64(result.blob);
+      const saved = await native.Filesystem.writeFile({ path: result.filename, data, directory: 'CACHE' });
+      // 只带图片不带文字：微信收到「图片 + 文字」时会提示获取资源失败
+      await native.Share.share({ files: [saved.uri], dialogTitle: '把分享图发给…' });
+    } else {
+      const file = new File([result.blob], result.filename, { type: 'image/png' });
+      await navigator.share({ files: [file] });
+    }
+    fx('like');
+  } catch (err) {
+    const msg = String((err && (err.message || err.name)) || '');
+    if (!/cancel|abort/i.test(msg)) notifyToast(`分享没有完成：${msg || '系统分享打不开'}。可以先点「保存图片」再手动发送`, 'orange');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+function saveShareCard() {
+  const result = shareCardResult;
+  if (!result) return;
+  const a = document.createElement('a');
+  a.href = result.url;
+  a.download = result.filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  fx('like');
+  notifyToast('已开始下载分享图', 'green');
+}
+
+// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）。返回 true 表示已处理。
+function handleShareCardClick(e) {
+  const send = e.target.closest('#shareCardSendBtn');
+  if (send) {
+    sendShareCard(send);
+    return true;
+  }
+  if (e.target.closest('#shareCardSaveBtn')) {
+    saveShareCard();
+    return true;
+  }
+  return false;
+}

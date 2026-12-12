@@ -375,6 +375,15 @@ function renderUserProfileSheet(uid) {
 }
 
 // ─── SHEET 8：转发帖子给好友 ───────────────────────────────
+// 别人能打开的帖子链接。安装包里的网页地址是 https://localhost，复制出去别人打不开，改用国内访问更稳的 EdgeOne 网址。
+const PUBLIC_APP_URL = 'https://campus-wall-mobile.edgeone.dev/app.html';
+function publicPostUrl(postId) {
+  const host = location.hostname;
+  const local = !/^https?:$/.test(location.protocol) || host === 'localhost' || host === '127.0.0.1' || host.endsWith('.localhost');
+  const base = local ? PUBLIC_APP_URL : `${location.origin}${location.pathname}`;
+  return `${base}#${encodeURIComponent(postId)}`;
+}
+
 function openForwardSheet(postId) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
@@ -389,9 +398,12 @@ function openForwardSheet(postId) {
         <div style="font-size:14px;line-height:1.5;color:var(--hig-text-1)">${esc(snippet)}</div>
       </div>
 
-      <button type="button" class="cta-chip muted lg-tactile" id="copyForwardLinkBtn" style="width:100%;justify-content:center;min-height:42px;margin-bottom:14px;font-size:14px">
-        🔗 复制帖子链接发到微信 / QQ 群
-      </button>
+      <div class="forward-share-row">
+        <button type="button" class="cta-chip muted lg-tactile copy-flip" id="copyForwardLinkBtn" aria-live="polite">
+          <span class="cf"><span>🔗 复制帖子链接</span><span aria-hidden="true">✓ 已复制，去粘贴吧</span></span>
+        </button>
+        <button type="button" class="cta-chip blue lg-tactile" id="makeShareCardBtn">🖼 生成分享图</button>
+      </div>
 
       <div class="friends-section-title"><span>转发给纸飞机好友 (${friends.length})</span></div>
       ${
@@ -410,7 +422,7 @@ function openForwardSheet(postId) {
           `
             )
             .join('')
-        : `<div class="empty-box" style="padding:18px 14px">还没有添加纸飞机好友，点上方「复制帖子链接」直接发群，或去「消息与好友」加几个同学吧！</div>`
+        : `<div class="empty-box" style="padding:18px 14px">还没有纸飞机好友。可以点上方「复制帖子链接」或「生成分享图」发到群里，也可以去「消息与好友」加几个同学。</div>`
     }
     `;
   openSheet('forwardSheet');
@@ -495,13 +507,24 @@ function handleUserClick(e) {
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：转发链接 / 转发给好友、私信里的游戏与帖子卡片、好友申请操作。返回 true 表示已处理。
 function handleForwardAndFriendClick(e) {
-  if (e.target.closest('#copyForwardLinkBtn') && ui.forwardingPostId) {
-    const link = `${location.origin}${location.pathname}#${ui.forwardingPostId}`;
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(link).catch(() => {});
-    }
-    closeAllSheets();
-    notifyToast('已复制帖子链接', 'blue');
+  const copyLinkBtn = e.target.closest('#copyForwardLinkBtn');
+  if (copyLinkBtn && ui.forwardingPostId) {
+    const link = publicPostUrl(ui.forwardingPostId);
+    const done = () => {
+      fx('like');
+      flipCopyButton(copyLinkBtn);
+    };
+    const fallback = () => {
+      if (copyWithTextarea(link)) done();
+      else notifyToast(`没能写入剪贴板，请手动复制：${link}`, 'orange');
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, fallback);
+    else fallback();
+    return true;
+  }
+
+  if (e.target.closest('#makeShareCardBtn') && ui.forwardingPostId) {
+    openShareCard(ui.forwardingPostId);
     return true;
   }
 

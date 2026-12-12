@@ -330,6 +330,7 @@ function renderSettingsSheet() {
         </div>
       </div>
     `;
+  document.querySelectorAll('#settingsSheetBody input[type="password"]').forEach(addPasswordReveal);
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：设置页各行：改密码、字号、隐私开关、清缓存、检查与安装更新。返回 true 表示已处理。
@@ -351,11 +352,11 @@ function handleSettingsClick(e) {
     const p1 = ($('#settingsNewPwd1')?.value || '').trim();
     const p2 = ($('#settingsNewPwd2')?.value || '').trim();
     if (p1.length < 6) {
-      notifyToast('新密码长度至少需要 6 位', 'orange');
+      showFieldError($('#settingsNewPwd1'), `新密码至少 6 位，现在只有 ${p1.length} 位`);
       return true;
     }
     if (p1 !== p2) {
-      notifyToast('两次输入的新密码不一致', 'orange');
+      showFieldError($('#settingsNewPwd2'), '两次填的新密码不一样，再核对一下这一栏');
       return true;
     }
     const btn = $('#submitChangePwdBtn');
