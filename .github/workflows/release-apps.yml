@@ -169,43 +169,55 @@ jobs:
           npm install
           npm run build:www:native
 
-      - name: Generate Capacitor iOS project (SPM)
+      # CocoaPods, not SPM: Capacitor 7's `cap add ios --packagemanager SPM` lower-cases
+      # the flag before comparing it with 'SPM', so it copies the SPM template but then
+      # runs the CocoaPods update, which fails on the missing ios/App/Podfile.
+      - name: Generate Capacitor iOS project (CocoaPods)
         run: |
-          npx cap add ios --packagemanager SPM || npx cap add ios
+          set -euo pipefail
+          if ! command -v pod >/dev/null 2>&1; then
+            echo "CocoaPods is not on this runner; installing it with Homebrew."
+            brew install cocoapods
+          fi
+          pod --version
+
+          npx cap add ios
           node scripts/apply-native-icons.js ios
           npx cap sync ios
+
+          # The CLI only warns when it skips `pod install`; fail here instead of in xcodebuild.
+          test -f ios/App/Podfile.lock
+          test -f ios/App/App.xcworkspace/contents.xcworkspacedata
 
       - name: Build iOS .app and package unsigned .ipa
         run: |
           set -euo pipefail
           mkdir -p dist build/ios
 
-          if [ -d "ios/App/App.xcworkspace" ] && [ -f "ios/App/Podfile" ]; then
-            xcodebuild \
-              -workspace ios/App/App.xcworkspace \
-              -scheme App \
-              -configuration Release \
-              -sdk iphoneos \
-              -derivedDataPath build/ios \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              build
+          # Same layout check as the Capacitor CLI: CapApp-SPM means SPM, else CocoaPods.
+          if [ -d ios/App/CapApp-SPM ]; then
+            XCODE_INPUT=(-project ios/App/App.xcodeproj)
+          elif [ -f ios/App/Podfile ]; then
+            XCODE_INPUT=(-workspace ios/App/App.xcworkspace)
           else
-            xcodebuild \
-              -project ios/App/App.xcodeproj \
-              -scheme App \
-              -configuration Release \
-              -sdk iphoneos \
-              -derivedDataPath build/ios \
-              CODE_SIGNING_ALLOWED=NO \
-              CODE_SIGNING_REQUIRED=NO \
-              CODE_SIGN_IDENTITY="" \
-              build
+            echo "::error::ios/App has neither CapApp-SPM nor a Podfile; the native project was not generated."
+            exit 1
           fi
 
-          APP_PATH=$(find build/ios/Build/Products/Release-iphoneos -maxdepth 2 -name "*.app" | head -n 1)
-          test -n "$APP_PATH"
+          xcodebuild \
+            "${XCODE_INPUT[@]}" \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/ios \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH="build/ios/Build/Products/Release-iphoneos/App.app"
+          test -d "$APP_PATH"
           mkdir -p build/ipa/Payload
           cp -R "$APP_PATH" build/ipa/Payload/
           (cd build/ipa && zip -qry ../../dist/CampusWall-iOS-Unsigned.ipa Payload)
