@@ -17,11 +17,11 @@ function motionAllowed() {
   return appState.preferences.motionTier !== 'lite';
 }
 
-// 读 liquid-glass.css 里的弹簧曲线（smooth / snappy / bouncy），给 Web Animations 用
+// 读 app.css 动效段里的弹簧曲线（smooth / snappy / bouncy），给 Web Animations 用
 const springEasingCache = {};
 function springEasing(name = 'snappy') {
   if (!springEasingCache[name]) {
-    const prop = name === 'smooth' ? '--lg-spring' : name === 'bouncy' ? '--lg-spring-bounce' : '--lg-spring-snappy';
+    const prop = name === 'smooth' ? '--motion-spring-smooth' : name === 'bouncy' ? '--motion-spring-bouncy' : '--motion-spring-snappy';
     const value = getComputedStyle(document.documentElement).getPropertyValue(prop).trim();
     springEasingCache[name] = value || 'cubic-bezier(0.25, 1, 0.5, 1)';
   }
@@ -142,7 +142,8 @@ function scanValueChanges() {
 }
 
 function rollText(el, from, to) {
-  const goingUp = !(Number(to) < Number(from));
+  // parseFloat 认得「50%」，百分比变小时往下滚
+  const goingUp = !(parseFloat(to) < parseFloat(from));
   const width = Math.max(from.length, to.length);
   const a = from.padStart(width, ' ');
   const b = to.padStart(width, ' ');
@@ -204,7 +205,11 @@ let postPeek = null;
 
 function bindPostPeek() {
   let hold = null;
-  let suppressClickUntil = 0;
+  // 长按打开菜单的那根手指还没松开时记下它；它松开后的短时间内，吞掉浏览器补发的那一次点击。
+  // 不管这次点击落在哪里都吞掉：浮起的帖子不接收点击，手指下面往往是蒙层甚至菜单项，放过就会立刻关菜单或误触收藏。
+  // 之后有意去点菜单项是另一次触摸，不受影响。
+  let openedBy = null;
+  let swallowClickUntil = 0;
   const cancelHold = () => {
     if (hold) clearTimeout(hold.timer);
     hold = null;
@@ -215,17 +220,19 @@ function bindPostPeek() {
     (e) => {
       if (e.pointerType !== 'touch' || postPeek || e.isPrimary === false) return;
       const card = e.target.closest('.post-card[data-post-id]');
-      if (!card || e.target.closest('button, a, input, textarea, select, [data-zoom-img], .poll-opt')) return;
+      // 只在列表里弹；帖子详情里长按照常选字
+      if (!card || card.closest('#detailSheetBody') || e.target.closest('button, a, input, textarea, select, [data-zoom-img], .poll-opt')) return;
       cancelHold();
+      const pointerId = e.pointerId;
       hold = {
-        pointerId: e.pointerId,
+        pointerId,
         x: e.clientX,
         y: e.clientY,
         timer: setTimeout(() => {
           hold = null;
           if (!card.isConnected) return;
-          suppressClickUntil = Date.now() + 700;
           openPostPeek(card);
+          if (postPeek) openedBy = pointerId;
         }, PEEK_HOLD_MS),
       };
     },
@@ -241,16 +248,28 @@ function bindPostPeek() {
   // 只认按下的那根手指：别的手指或鼠标移动不打断长按
   const endHold = (e) => {
     if (hold && e.pointerId === hold.pointerId) cancelHold();
+    if (openedBy !== null && e.pointerId === openedBy) {
+      openedBy = null;
+      swallowClickUntil = Date.now() + 400;
+    }
   };
-  phoneScreen.addEventListener('pointerup', endHold, { passive: true });
-  phoneScreen.addEventListener('pointercancel', endHold, { passive: true });
+  document.addEventListener('pointerup', endHold, true);
+  document.addEventListener('pointercancel', endHold, true);
   scrollViewport.addEventListener('scroll', cancelHold, { passive: true });
 
-  // 长按松手后浏览器还会补发一次点击，别让它误开帖子详情
+  // 手机浏览器在 touchend 被 preventDefault 时不再补发点击；补发了也由下面的捕获监听吞掉
   phoneScreen.addEventListener(
+    'touchend',
+    (e) => {
+      if (Date.now() < swallowClickUntil) e.preventDefault();
+    },
+    { passive: false }
+  );
+  document.addEventListener(
     'click',
     (e) => {
-      if (Date.now() < suppressClickUntil && !e.target.closest('.post-peek-layer')) {
+      if (Date.now() < swallowClickUntil) {
+        swallowClickUntil = 0;
         e.stopPropagation();
         e.preventDefault();
       }
@@ -261,10 +280,11 @@ function bindPostPeek() {
   // 电脑上右键打开同一个菜单；安卓长按也会发 contextmenu，这里只负责拦掉系统菜单
   phoneScreen.addEventListener('contextmenu', (e) => {
     const card = e.target.closest('.post-card[data-post-id]');
-    if (!card || e.target.closest('input, textarea, [data-zoom-img]') || card.closest('.post-peek-layer')) return;
+    // 右键链接、图片、输入框时保留浏览器自己的菜单（复制链接等）
+    if (!card || e.target.closest('a, input, textarea, [data-zoom-img]') || card.closest('.post-peek-layer, #detailSheetBody')) return;
     if (String(window.getSelection ? window.getSelection() : '').trim()) return;
     e.preventDefault();
-    if (postPeek || hold || Date.now() < suppressClickUntil) return;
+    if (postPeek || hold || openedBy !== null || Date.now() < swallowClickUntil) return;
     openPostPeek(card);
   });
 
@@ -295,77 +315,106 @@ function buildPeekItems(post) {
 function openPostPeek(card) {
   const post = appState.posts.find((p) => p.id === card.dataset.postId);
   if (!post || postPeek) return;
-  const host = phoneScreen.getBoundingClientRect();
-  const rect = card.getBoundingClientRect();
-  const animate = motionAllowed();
-
+  const opener = document.activeElement;
+  const sheetAtOpen = ui.activeSheet;
   const layer = document.createElement('div');
   layer.className = 'post-peek-layer';
-  layer.innerHTML = `
+  try {
+    const host = phoneScreen.getBoundingClientRect();
+    const rect = card.getBoundingClientRect();
+    const animate = motionAllowed();
+    layer.innerHTML = `
       <div class="post-peek-backdrop"></div>
       <div class="post-peek-card" aria-hidden="true"></div>
       <div class="post-peek-menu" role="menu" aria-label="帖子快捷操作">${buildPeekItems(post)}</div>
     `;
-  const holder = layer.querySelector('.post-peek-card');
-  const clone = card.cloneNode(true);
-  clone.inert = true;
-  holder.appendChild(clone);
-  holder.style.left = `${rect.left - host.left}px`;
-  holder.style.top = `${rect.top - host.top}px`;
-  holder.style.width = `${rect.width}px`;
-  phoneScreen.appendChild(layer);
+    const holder = layer.querySelector('.post-peek-card');
+    const clone = card.cloneNode(true);
+    clone.inert = true;
+    holder.appendChild(clone);
+    holder.style.left = `${rect.left - host.left}px`;
+    holder.style.top = `${rect.top - host.top}px`;
+    holder.style.width = `${rect.width}px`;
+    phoneScreen.appendChild(layer);
 
-  const menu = layer.querySelector('.post-peek-menu');
-  const menuH = menu.offsetHeight;
-  const menuW = menu.offsetWidth;
-  // 顶部留出状态栏：和轻提示用同一个安全区高度
-  const toastWrap = $('.app-toast-wrap');
-  const safeTop = Math.max(16, (toastWrap && parseFloat(getComputedStyle(toastWrap).top)) || 16);
-  const safeBottom = 24;
-  const gap = 10;
-  // 帖子太高时按 iOS 的做法缩小，保证帖子和菜单一起放得下
-  const room = host.height - safeTop - safeBottom - gap - menuH;
-  const scale = Math.max(0.5, Math.min(1.02, room / rect.height));
-  const startTop = rect.top - host.top;
-  const targetTop = Math.min(Math.max(safeTop, startTop), host.height - safeBottom - menuH - gap - rect.height * scale);
-  const dy = targetTop - startTop;
-  menu.style.top = `${targetTop + rect.height * scale + gap}px`;
-  menu.style.left = `${Math.min(Math.max(12, rect.left - host.left + 12), host.width - menuW - 12)}px`;
+    const menu = layer.querySelector('.post-peek-menu');
+    const menuH = menu.offsetHeight;
+    const menuW = menu.offsetWidth;
+    // 顶部留出状态栏：和轻提示用同一个安全区高度
+    const toastWrap = $('.app-toast-wrap');
+    const safeTop = Math.max(16, (toastWrap && parseFloat(getComputedStyle(toastWrap).top)) || 16);
+    const safeBottom = 24;
+    const gap = 10;
+    // 帖子太高时按 iOS 的做法缩小，保证帖子和菜单一起放得下
+    const room = host.height - safeTop - safeBottom - gap - menuH;
+    const scale = Math.max(0.5, Math.min(1.02, room / rect.height));
+    const startTop = rect.top - host.top;
+    const targetTop = Math.min(Math.max(safeTop, startTop), host.height - safeBottom - menuH - gap - rect.height * scale);
+    const dy = targetTop - startTop;
+    menu.style.top = `${targetTop + rect.height * scale + gap}px`;
+    menu.style.left = `${Math.min(Math.max(12, rect.left - host.left + 12), host.width - menuW - 12)}px`;
 
-  card.classList.add('peek-source');
-  postPeek = { layer, holder, card, dy, scale };
-  fx('lift', { sound: false });
+    card.classList.add('peek-source');
+    postPeek = { layer, holder, card, dy, scale, opener, sheetAtOpen };
+    fx('lift', { sound: false });
 
-  const lift = [{ transform: 'translateY(0) scale(1)' }, { transform: `translateY(${dy}px) scale(${scale})` }];
-  if (animate) {
-    playMotion(layer.querySelector('.post-peek-backdrop'), [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out', fill: 'both' });
-    playMotion(holder, lift, { duration: 520, easing: springEasing('snappy'), fill: 'both' });
-    playMotion(menu, [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], {
-      duration: 460,
-      delay: 60,
-      easing: springEasing('bouncy'),
-      fill: 'both',
+    const lift = [{ transform: 'translateY(0) scale(1)' }, { transform: `translateY(${dy}px) scale(${scale})` }];
+    if (animate) {
+      playMotion(layer.querySelector('.post-peek-backdrop'), [{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out', fill: 'both' });
+      playMotion(holder, lift, { duration: 520, easing: springEasing('snappy'), fill: 'both' });
+      playMotion(menu, [{ transform: 'scale(0.4)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], {
+        duration: 460,
+        delay: 60,
+        easing: springEasing('bouncy'),
+        fill: 'both',
+      });
+    } else {
+      holder.style.transform = lift[1].transform;
+      playMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    }
+
+    layer.addEventListener('click', (e) => {
+      if (e.target.closest('.post-peek-backdrop')) {
+        closePostPeek();
+        return;
+      }
+      const item = e.target.closest('.post-peek-item');
+      if (!item) return;
+      if (item.dataset.peekCopy) {
+        e.stopPropagation();
+        copyPostText(post);
+      }
+      // 收藏 / 转发 / 编辑照常交给 PHONE_CLICK_HANDLERS 处理，处理完再收起菜单
+      requestAnimationFrame(() => closePostPeek());
     });
-  } else {
-    holder.style.transform = lift[1].transform;
-    playMotion(layer, [{ opacity: 0 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' });
+    const first = menu.querySelector('.post-peek-item');
+    if (first) first.focus({ preventScroll: true });
+  } catch {
+    // 中途出错就整层撤掉，别留下关不掉的半成品蒙层
+    layer.remove();
+    card.classList.remove('peek-source');
+    postPeek = null;
   }
+}
 
-  layer.addEventListener('click', (e) => {
-    if (e.target.closest('.post-peek-backdrop')) {
-      closePostPeek();
-      return;
-    }
-    const item = e.target.closest('.post-peek-item');
-    if (!item) return;
-    if (item.dataset.peekCopy) {
-      e.stopPropagation();
-      copyPostText(post);
-    }
-    // 收藏 / 转发 / 编辑照常交给 PHONE_CLICK_HANDLERS 处理，处理完再收起菜单
-    requestAnimationFrame(() => closePostPeek());
-  });
-  menu.querySelector('.post-peek-item')?.focus({ preventScroll: true });
+// 找列表里当前显示的那张帖子（列表刷新过就是新渲染的那张），排除浮起层里的克隆和帖子详情里的那张
+function findLivePostCard(postId) {
+  const cards = document.querySelectorAll('.post-card[data-post-id]');
+  for (let i = 0; i < cards.length; i++) {
+    if (cards[i].dataset.postId === postId && !cards[i].closest('.post-peek-layer, #detailSheetBody')) return cards[i];
+  }
+  return null;
+}
+
+// 菜单关掉后焦点回到这条帖子；菜单项打开了别的面板（转发、编辑）时焦点留给那个面板
+function restorePeekFocus(peek) {
+  if (ui.activeSheet !== peek.sheetAtOpen) return;
+  const active = document.activeElement;
+  if (active && active !== document.body && document.contains(active)) return;
+  const live = findLivePostCard(peek.card.dataset.postId);
+  if (!live) return;
+  const target = peek.opener && live.contains(peek.opener) ? peek.opener : live.querySelector('button');
+  if (target) target.focus({ preventScroll: true });
 }
 
 function closePostPeek() {
@@ -379,45 +428,78 @@ function closePostPeek() {
     finished = true;
     layer.remove();
     card.classList.remove('peek-source');
+    restorePeekFocus(peek);
   };
+  // 保底放在最前面：动画被暂停（切到后台）或下面任何一步出错，都按时收尾，不让蒙层挡住页面
+  setTimeout(finish, 700);
   if (!motionAllowed()) {
     finish();
     return;
   }
-  // 帖子落回原位（列表刷新过就落回新渲染的同一条），菜单收拢
-  const current = document.querySelector(`.post-card[data-post-id="${CSS.escape(card.dataset.postId)}"]:not(.post-peek-layer *)`);
-  const host = phoneScreen.getBoundingClientRect();
-  const holderTop = parseFloat(holder.style.top) || 0;
-  const backTop = current && current.isConnected ? current.getBoundingClientRect().top - host.top : holderTop;
-  layer.classList.add('closing');
-  playMotion(layer.querySelector('.post-peek-menu'), [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.6)', opacity: 0 }], {
-    duration: 180,
-    easing: 'ease-in',
-    fill: 'forwards',
-  });
-  playMotion(layer.querySelector('.post-peek-backdrop'), [{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' });
-  const land = playMotion(
-    holder,
-    [
-      { transform: `translateY(${peek.dy}px) scale(${peek.scale})` },
-      { transform: `translateY(${backTop - holderTop}px) scale(1)` },
-    ],
-    { duration: 380, easing: springEasing('smooth'), fill: 'forwards' }
-  );
-  land.onfinish = finish;
-  land.oncancel = finish;
-  // 页面中途被切到后台时动画会暂停，保底按时收尾，不让蒙层挡住页面
-  setTimeout(finish, 700);
+  try {
+    // 帖子落回原位（列表刷新过就落回新渲染的同一条），菜单收拢
+    const current = findLivePostCard(card.dataset.postId);
+    const host = phoneScreen.getBoundingClientRect();
+    const holderTop = parseFloat(holder.style.top) || 0;
+    const backTop = current ? current.getBoundingClientRect().top - host.top : holderTop;
+    layer.classList.add('closing');
+    playMotion(layer.querySelector('.post-peek-menu'), [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(0.6)', opacity: 0 }], {
+      duration: 180,
+      easing: 'ease-in',
+      fill: 'forwards',
+    });
+    playMotion(layer.querySelector('.post-peek-backdrop'), [{ opacity: 1 }, { opacity: 0 }], { duration: 260, easing: 'ease-out', fill: 'forwards' });
+    const land = playMotion(
+      holder,
+      [
+        { transform: `translateY(${peek.dy}px) scale(${peek.scale})` },
+        { transform: `translateY(${backTop - holderTop}px) scale(1)` },
+      ],
+      { duration: 380, easing: springEasing('smooth'), fill: 'forwards' }
+    );
+    land.onfinish = finish;
+    land.oncancel = finish;
+  } catch {
+    finish();
+  }
 }
 
 async function copyPostText(post) {
+  const text = post.content || '';
+  let copied = false;
   try {
-    await navigator.clipboard.writeText(post.content || '');
+    await navigator.clipboard.writeText(text);
+    copied = true;
+  } catch {
+    copied = copyWithTextarea(text);
+  }
+  if (copied) {
     fx('tap', { sound: false });
     notifyToast('已复制帖子文字', 'blue');
-  } catch {
-    notifyToast('复制失败：浏览器没有给剪贴板权限，可以按住文字手动复制', 'orange');
+  } else {
+    // 列表里的帖子在手机上不能选中文字（按住会弹菜单），详情里的正文可以
+    notifyToast('复制失败：浏览器不允许写入剪贴板。可以点开帖子，在详情里按住正文手动复制', 'orange');
   }
+}
+
+// 没有剪贴板权限或旧 WebView 时的兜底：临时文本框 + execCommand('copy')
+function copyWithTextarea(text) {
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.setAttribute('readonly', '');
+  // 16px 防止 iPhone 聚焦时放大页面
+  ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;font-size:16px;pointer-events:none;';
+  document.body.appendChild(ta);
+  let ok = false;
+  try {
+    ta.select();
+    ta.setSelectionRange(0, text.length);
+    ok = document.execCommand('copy');
+  } catch {
+    ok = false;
+  }
+  ta.remove();
+  return ok;
 }
 
 // 启动时调用一次：长按菜单 + 渲染后自动检查数字变化
