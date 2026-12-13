@@ -2947,6 +2947,10 @@ body.font-xl .bubble {
 body.kb-open .ios-sheet.l2-page .sheet-composer {
   padding-bottom: 10px;
 }
+/* 大肥鱼的悬浮输入栏平时用 !important 留出底部安全区；键盘弹起时键盘已经盖住了那一条，不再留（原来在 iPhone 上多抬 34px） */
+body.kb-open .ios-sheet.l2-page .ai-floating-composer {
+  padding-bottom: 10px !important;
+}
 body.kb-open .ios-sheet.l2-page .sheet-body {
   padding-bottom: 18px;
 }

@@ -466,20 +466,46 @@ function bindEvents() {
     if (ui.activeSheet === 'chatSheet' && !$('#chatNewMessages').hidden && chatAtEnd()) reachChatEnd();
   }, { passive: true });
 
-  // 软键盘 visualViewport 实时抬升引擎：保证任何手机打字时输入框永远位于键盘正上方可见
+  // 软键盘：二级页面的上边和高度贴着「现在看得见的那一块」，底部输入栏就正好落在键盘上方。
+  // 算法在 keyboardFrame()，三种系统行为都要对（tests/feedback-browser.mjs 的 Keyboard 用例逐个模拟）：
+  // - iPhone：页面不缩，可见区域变矮；系统还会把整页往上推一段（window 滚动）。只看 offsetTop 会漏掉这一段，
+  //   页面画在被推走之前的位置，输入栏就比键盘高出这么多 —— 所以按 pageTop 减去手机屏幕容器自己的位置算
+  // - 安卓浏览器 / 大多数安装包：整页直接缩矮，可见区域和页面一样高，什么都不用扣
+  // - 个别安卓 WebView：页面已经为键盘缩矮了，可见区域又再扣一次键盘高度 —— 这时按页面高度算，不扣两次
+  let fullLayoutHeight = 0; // 没在打字时页面的高度，用来判断页面是不是已经为键盘缩矮了
+  let fullLayoutWidth = 0;
+  function keyboardFrame(vv, typing) {
+    const layoutH = window.innerHeight;
+    // 没在打字、或者转了屏：记下现在的整页高度
+    if (!typing || window.innerWidth !== fullLayoutWidth) {
+      fullLayoutHeight = layoutH;
+      fullLayoutWidth = window.innerWidth;
+    }
+    let height = vv.height;
+    const layoutShrank = typing && fullLayoutHeight && layoutH < fullLayoutHeight - 80;
+    if (layoutShrank && height < layoutH - vv.offsetTop - 1) height = layoutH - vv.offsetTop;
+    const shellTop = phoneScreen ? phoneScreen.offsetTop : 0;
+    return {
+      top: Math.max(0, Math.round(vv.pageTop - shellTop)),
+      height: Math.round(height),
+      kb: Math.max(0, Math.round(layoutH - height - vv.offsetTop)),
+    };
+  }
+
   function syncMobileKeyboardViewport() {
     const vv = window.visualViewport;
     if (vv) {
-      const kb = Math.max(0, Math.round(window.innerHeight - vv.height - vv.offsetTop));
+      const activeTag = document.activeElement && document.activeElement.tagName;
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      const frame = keyboardFrame(vv, isTyping);
+      const kb = frame.kb;
       const root = document.documentElement.style;
-      const vvh = `${Math.round(vv.height)}px`;
-      const vvTop = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+      const vvh = `${frame.height}px`;
+      const vvTop = `${frame.top}px`;
       // 值没变就不写，键盘弹出过程中少触发重排
       if (root.getPropertyValue('--vvh') !== vvh) root.setProperty('--vvh', vvh);
       if (root.getPropertyValue('--vv-top') !== vvTop) root.setProperty('--vv-top', vvTop);
       if (root.getPropertyValue('--kb-inset') !== `${kb}px`) root.setProperty('--kb-inset', `${kb}px`);
-      const activeTag = document.activeElement && document.activeElement.tagName;
-      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
       document.body.classList.toggle('kb-open', kb > 90 || (isTyping && isMobileDevice()));
       // 键盘弹出时这个事件会连续触发十几次：等它停下来再挪一次输入框，不跟着每一帧来回滚（原来会抖）
       if (isTyping) scheduleRevealFocusedInput();

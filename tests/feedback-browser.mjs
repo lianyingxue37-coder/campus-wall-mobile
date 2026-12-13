@@ -147,6 +147,7 @@ async function fixture({
   reduced = false,
   native = nativePlatform,
   tips = false,
+  keyboard = false,
   width = 390,
   height = 844,
   ...initial
@@ -433,6 +434,27 @@ async function fixture({
     : native && !fs.existsSync(path.join(root, 'app.html'))
       ? 'index.html'
       : 'app.html';
+  // 软键盘：浏览器测不到真键盘，换成能手动设定的可见区域和窗口高度，用 fakeKeyboard({...}) 模拟各家手机的行为
+  if (keyboard)
+    await page.addInitScript(() => {
+      const st = { innerHeight: window.innerHeight, vvHeight: null, offsetTop: 0, scrollY: 0 };
+      const vv = new EventTarget();
+      Object.defineProperties(vv, {
+        width: { get: () => window.innerWidth },
+        height: { get: () => st.vvHeight ?? st.innerHeight },
+        offsetTop: { get: () => st.offsetTop },
+        offsetLeft: { get: () => 0 },
+        pageTop: { get: () => st.offsetTop + st.scrollY },
+        pageLeft: { get: () => 0 },
+        scale: { get: () => 1 },
+      });
+      Object.defineProperty(window, 'visualViewport', { get: () => vv, configurable: true });
+      Object.defineProperty(window, 'innerHeight', { get: () => st.innerHeight, configurable: true });
+      window.fakeKeyboard = next => {
+        Object.assign(st, next);
+        vv.dispatchEvent(new Event('resize'));
+      };
+    });
   await page.goto(origin + '/' + entry, { waitUntil: 'domcontentloaded' });
   const get = s => page.locator(s).first();
   const click = s => get(s).click();
@@ -1136,6 +1158,75 @@ async function Hot() {
   assert.equal(local.state.hotCalls.length, 1);
   pass('热榜接口还没上线时用已加载的动态在本机排；减弱动态效果时名次徽标不播动画');
   await local.close();
+}
+// 软键盘（js/app/events.js keyboardFrame）：评论输入栏要正好落在键盘上方，三种系统行为分别模拟
+async function Keyboard() {
+  const { page, visible, close } = await fixture({ keyboard: true });
+  await visible('#feedList .post-card');
+  await page.evaluate(id => openDetailSheet(id), postId);
+  await visible('#detailSheet.open');
+  await sleep(500);
+  await page.focus('#commentInput');
+  const K = 336; // 键盘高度
+  const H = 844;
+  const frame = () =>
+    page.evaluate(() => {
+      const css = getComputedStyle(document.documentElement);
+      return {
+        top: css.getPropertyValue('--vv-top').trim(),
+        height: css.getPropertyValue('--vvh').trim(),
+        kb: css.getPropertyValue('--kb-inset').trim(),
+        composerBottom: Math.round(document.querySelector('#commentForm').getBoundingClientRect().bottom),
+        sheetTop: Math.round(document.querySelector('#detailSheet').getBoundingClientRect().top),
+      };
+    });
+  const settle = () => sleep(380);
+
+  // iPhone：页面不缩，可见区域变矮，系统再把整页往上推 120px。输入栏底边要落在被推之后的可见区域底边
+  await page.evaluate(([vvHeight, scrollY]) => fakeKeyboard({ vvHeight, offsetTop: 0, scrollY }), [H - K, 120]);
+  await settle();
+  let f = await frame();
+  assert.deepEqual([f.top, f.height, f.kb], ['120px', H - K + 'px', K + 'px']);
+  assert.equal(f.composerBottom, 120 + H - K, 'iPhone：输入栏贴着键盘，不多抬整页被推走的那一段');
+  assert.equal(f.sheetTop, 120);
+
+  // 安卓：整页直接缩矮，可见区域和页面一样高
+  await page.setViewportSize({ width: 390, height: H - K });
+  await page.evaluate(h => fakeKeyboard({ innerHeight: h, vvHeight: null, offsetTop: 0, scrollY: 0 }), H - K);
+  await settle();
+  f = await frame();
+  assert.deepEqual([f.top, f.height, f.kb], ['0px', H - K + 'px', '0px']);
+  assert.equal(f.composerBottom, H - K, '安卓：输入栏贴着缩矮后的页面底边');
+
+  // 个别安卓 WebView：页面已经缩矮，可见区域又再扣一次键盘高度。不能扣两次
+  await page.evaluate(([h, v]) => fakeKeyboard({ innerHeight: h, vvHeight: v }), [H - K, H - 2 * K]);
+  await settle();
+  f = await frame();
+  assert.equal(f.height, H - K + 'px', '不重复扣键盘高度');
+  assert.equal(f.composerBottom, H - K);
+
+  // 收起键盘：回到整页
+  await page.setViewportSize({ width: 390, height: H });
+  await page.evaluate(h => fakeKeyboard({ innerHeight: h, vvHeight: null, offsetTop: 0, scrollY: 0 }), H);
+  await page.evaluate(() => document.activeElement.blur());
+  await sleep(300);
+  f = await frame();
+  assert.deepEqual([f.top, f.height, f.kb], ['0px', H + 'px', '0px']);
+  assert.equal(await page.evaluate(() => document.body.classList.contains('kb-open')), false);
+
+  // 大肥鱼输入栏：键盘弹起时不再留底部安全区
+  const aiPad = await page.evaluate(() => {
+    document.body.classList.add('kb-open');
+    const form = document.querySelector('#aiChatForm');
+    const sheet = form.closest('.ios-sheet');
+    const rules = [...document.styleSheets].flatMap(s => { try { return [...s.cssRules]; } catch { return []; } });
+    const rule = rules.find(r => r.selectorText === 'body.kb-open .ios-sheet.l2-page .ai-floating-composer');
+    document.body.classList.remove('kb-open');
+    return { inL2: sheet.classList.contains('l2-page'), padding: rule && rule.style.getPropertyValue('padding-bottom'), important: rule && rule.style.getPropertyPriority('padding-bottom') };
+  });
+  assert.deepEqual(aiPad, { inL2: true, padding: '10px', important: 'important' });
+  pass('软键盘：iPhone 整页被推上去、安卓整页缩矮、个别 WebView 重复扣高度三种情况，输入栏都正好贴着键盘');
+  await close();
 }
 async function Forms() {
   const { page, state, click, fill, visible, has, get, close } = await fixture({ guest: true });
@@ -2340,6 +2431,7 @@ try {
   await run(Ledger);
   await run(Small);
   await run(Swipe);
+  await run(Keyboard);
   await run(MotionPack);
   await run(Identity);
   await run(PayAccount);
