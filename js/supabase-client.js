@@ -583,7 +583,19 @@
     const rows = await rpc('campus_feed');
     if (!Array.isArray(rows)) return [];
     const mediaRows = await resolvePostMedia(rows);
-    return mediaRows.map((r) => ({
+    return mediaRows.map(mapFeedRow);
+  }
+
+  // 本周热榜：服务端按热度排好、带同样的匿名遮罩（supabase/hot_posts_migration.sql），顺序原样保留
+  async function fetchHotPosts({ category = null, school = null, days = 7 } = {}) {
+    const rows = await rpc('campus_hot_posts', { p_category: category, p_school: school, p_days: days });
+    if (!Array.isArray(rows)) return [];
+    const mediaRows = await resolvePostMedia(rows);
+    return mediaRows.map(mapFeedRow);
+  }
+
+  function mapFeedRow(r) {
+    return {
       id: r.id,
       type: r.type || 'study',
       authorId: r.author_id || 'cloud_user',
@@ -615,7 +627,7 @@
                liked: Boolean(c.liked),
             }))
         : [],
-    }));
+    };
   }
 
   async function resolvePostMedia(rows) {
@@ -1086,6 +1098,7 @@
     refreshSession,
     changePassword,
     fetchPosts,
+    fetchHotPosts,
     fetchAnnouncement,
     fetchAppRelease,
     fetchSensitiveWords,

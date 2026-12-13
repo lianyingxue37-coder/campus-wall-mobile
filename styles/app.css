@@ -488,6 +488,110 @@ body.in-showcase .scroll-viewport {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
 }
 
+/* ─── 本周热榜（js/app/feed.js 末尾）─────────────────────────
+   合集按钮接在排序按钮的位置；名次徽标叠在头像左上角。
+   前三名进场时弹一下、扫过一道高光（思路参考 stringers 的 metallic-glare-sweep，MIT，
+   github.com/komako-workshop/stringers，用 CSS 重写），只播一次；减弱动态效果时不播。
+   徽标底色用 #0071e3：白字对比度 4.7:1（#007aff 只有 4.0:1）。 */
+.sort-pills[hidden] {
+  display: none;
+}
+.feed-toolbar.is-hot .feed-count {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hot-pills {
+  flex-shrink: 0;
+}
+.hot-pill {
+  min-height: 32px;
+  padding: 0 11px;
+  color: var(--hig-text-2);
+}
+.hot-rule {
+  margin: 2px 18px 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--hig-text-3);
+}
+.hot-note {
+  margin: 0 18px 8px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--hig-text-2);
+}
+.hot-note-btn {
+  min-height: 28px;
+  margin-left: 4px;
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: #0066cc; /* 浅灰底上 5.0:1 */
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+body.theme-dark .hot-note-btn {
+  color: var(--hig-blue);
+}
+.hot-rank {
+  position: absolute;
+  top: -5px;
+  left: -6px;
+  z-index: 1;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--hig-text-2);
+  background: var(--hig-card);
+  box-shadow: 0 0 0 1.5px var(--hig-border-strong);
+  pointer-events: none;
+  animation: hotRankIn 0.46s var(--motion-spring-bouncy, ease-out) var(--rank-delay, 0ms) both;
+}
+.hot-rank.top {
+  color: #fff;
+  background: #0071e3;
+  box-shadow: 0 0 0 2px var(--hig-card), 0 3px 8px rgba(0, 113, 227, 0.3);
+}
+.hot-rank.top::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(105deg, transparent 30%, rgba(255, 255, 255, 0.6) 50%, transparent 70%);
+  transform: translateX(-120%);
+  animation: hotRankGlare 0.8s ease-out calc(var(--rank-delay, 0ms) + 0.3s) both;
+}
+@keyframes hotRankIn {
+  from { opacity: 0; transform: scale(0.4); }
+}
+@keyframes hotRankGlare {
+  to { transform: translateX(120%); }
+}
+/* 点赞后卡片原地重画时不重播 */
+[data-live-replaced] .hot-rank,
+[data-live-replaced] .hot-rank::after,
+body.reduce-fx .hot-rank,
+body.reduce-fx .hot-rank::after {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hot-rank,
+  .hot-rank::after {
+    animation: none;
+  }
+}
+
 /* ─── 校园墙帖子列表（高对比纯净实底 + 交错弹簧入场） ──────── */
 .feed-list {
   display: flex;

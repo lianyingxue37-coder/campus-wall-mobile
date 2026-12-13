@@ -307,7 +307,8 @@ async function fixture({
       if (name === 'campus_post_action') {
         state.actions.push(v);
         state.lastAuth = req.headers().authorization;
-        const item = state.posts.find(p => p.id === v.p_post);
+        // 热榜里可能有首页最新 60 条之外的旧帖
+        const item = state.posts.find(p => p.id === v.p_post) || (state.hot || []).find(p => p.id === v.p_post);
         await sleep(state.delay);
         if (state.failReaction) return respond({ message: '模拟失败，请重试' }, 400);
         if (v.p_action === 'like' && item.liked !== v.p_enabled) {
@@ -325,6 +326,17 @@ async function fixture({
         return respond({ liked: item.liked, likes: item.likes_count, meta: item.meta });
       }
       if (name === 'campus_admins') return respond([{ email: session.user.email }]);
+      if (name === 'campus_hot_posts') {
+        (state.hotCalls = state.hotCalls || []).push(v);
+        if (state.hotDelay) await sleep(state.hotDelay);
+        if (state.hotMissing)
+          return respond({ code: 'PGRST202', message: 'Could not find the function public.campus_hot_posts' }, 404);
+        if (state.failHot) return respond({ message: '模拟热榜失败' }, 400);
+        // 服务端按热度排好；这里按传入顺序原样返回，只模拟合集和学校筛选
+        const kw = { zihua: '子华', sancai: '三彩' }[v.p_school];
+        return respond((state.hot || []).filter(p =>
+          (!v.p_category || p.type === v.p_category) && (!kw || (p.college + ' ' + p.content).includes(kw))));
+      }
       if (name === 'campus_my_profile') return respond([people[0]]);
       if (name === 'campus_profiles' || name === 'campus_admin_profiles') return respond(people);
       if (name === 'campus_settings' && method === 'POST') {
@@ -1015,6 +1027,115 @@ async function Share() {
   pass('分享图画进配图；好友可见的帖子别人不能生成');
   assert.equal(state.writes.length, 0);
   await close();
+}
+// 本周热榜（js/app/feed.js 末尾、supabase/hot_posts_migration.sql）
+const hotOldId = 'dddddddd-dddd-4ddd-addd-0000000000a1';
+const hotAnonId = 'dddddddd-dddd-4ddd-addd-0000000000a2';
+const hotLostId = 'dddddddd-dddd-4ddd-addd-0000000000a3';
+function hotRows() {
+  // 五天前的帖子：不在首页最新的那批里，只有热榜里有
+  const old = post(hotOldId, 'confess', '五天前的表白，操场见', { target: '你' });
+  Object.assign(old, { created_at: new Date(Date.now() - 5 * 86400000).toISOString(), likes_count: 30, college: '子华中学 · 初二' });
+  // 服务端遮罩后的匿名帖
+  const anon = post(hotAnonId, 'secret', '考试周好累', { hugs: 9, hugged: false });
+  Object.assign(anon, {
+    author_id: null, author_name: '匿名同学', college: '匿名', avatar_text: '匿', avatar_bg: '#AF52DE', is_anonymous: true, likes_count: 3,
+  });
+  const lost = post(hotLostId, 'lost', '食堂捡到一张校卡', { lostKind: 'found', resolved: false });
+  Object.assign(lost, { likes_count: 2, college: '三彩实验 · 初一' });
+  return [old, anon, post(secretId, 'secret', '树洞测试', { hugs: 6, hugged: false }), lost];
+}
+async function Hot() {
+  const { page, state, get, click, visible, has, capture, close } = await fixture({ hot: hotRows(), hotDelay: 320 });
+  const ids = () => page.locator('#feedList .post-card').evaluateAll(els => els.map(e => e.dataset.postId));
+  await visible('#feedList .post-card');
+  await click('#categoryTabs [data-cat=hot]');
+  await visible('#feedList .skeleton-card');
+  assert.equal(await get('#feedList').getAttribute('aria-busy'), 'true');
+  await has('#feedCount', '正在加载本周热榜');
+  await visible('#feedList .hot-rank');
+  assert.deepEqual(await ids(), [hotOldId, hotAnonId, secretId, hotLostId]);
+  assert.deepEqual(await page.locator('#feedList .hot-rank').allTextContents(), ['1', '2', '3', '4']);
+  assert.equal(await get('#feedList .hot-rank').getAttribute('aria-label'), '热榜第 1 名');
+  assert.equal(await page.locator('#feedList .hot-rank.top').count(), 3);
+  await has('#feedCount', '本周前 4 条');
+  await has('#feedList .hot-rule', '按点赞、评论人数和抱抱排');
+  assert.equal(await get('#sortPills').isHidden(), true);
+  assert.equal(await get('#hotPills').isVisible(), true);
+  assert.deepEqual(state.hotCalls[0], { p_category: null, p_school: null, p_days: 7 });
+  const anonCard = page.locator('#feedList [data-post-id="' + hotAnonId + '"]');
+  assert.match(await anonCard.locator('.x-author-name').textContent(), /匿名同学/);
+  assert.equal(await anonCard.locator('[data-open-user]').count(), 0);
+  await capture('hot-board');
+  pass('本周热榜：先出骨架，再按服务端顺序标名次；匿名帖没有作者入口');
+
+  await page.locator('#feedList [data-post-id="' + hotOldId + '"] [data-action=like]').click();
+  for (let i = 0; i < 60 && !state.actions.length; i++) await sleep(50);
+  assert.equal(state.actions[0].p_post, hotOldId);
+  await page.waitForFunction(id => document.querySelector('#feedList [data-post-id="' + id + '"] [data-action=like]')?.textContent.includes('31'), hotOldId);
+  await click('#categoryTabs [data-cat=all]');
+  await visible('#sortPills');
+  assert.equal(await page.locator('#feedList .hot-rank').count(), 0);
+  assert.equal(await page.locator('#feedList [data-post-id="' + hotOldId + '"]').count(), 0);
+  const cached = await page.evaluate(() => {
+    save();
+    return (JSON.parse(localStorage.getItem('campus_wall_lg_v2') || '{}').posts || []).map(p => p.id);
+  });
+  assert.ok(cached.length > 0 && !cached.includes(hotOldId));
+  pass('首页没有的旧帖在热榜里能点赞；回到「全部」不混进时间线，也不写进本地缓存');
+
+  await click('#categoryTabs [data-cat=hot]');
+  await visible('#feedList .hot-rank');
+  await click('#hotPills [data-hot-collection=secret]');
+  await has('#feedCount', '本周前 2 条');
+  assert.deepEqual(await ids(), [hotAnonId, secretId]);
+  assert.equal(state.hotCalls.at(-1).p_category, 'secret');
+  assert.equal(await get('#hotPills [data-hot-collection=secret]').getAttribute('aria-pressed'), 'true');
+  assert.equal(await get('#hotPills [data-hot-collection=all]').getAttribute('aria-pressed'), 'false');
+  await click('#schoolFilterRow [data-school-filter=zihua]');
+  await has('#feedList .hot-empty', '这 7 天还没有上榜的树洞帖子');
+  assert.deepEqual(state.hotCalls.at(-1), { p_category: 'secret', p_school: 'zihua', p_days: 7 });
+  pass('切换合集和学校时按新条件重新请求，合集按钮标出当前选中');
+
+  await click('#feedList [data-hot-latest]');
+  await visible('#sortPills');
+  assert.match(await get('#categoryTabs [data-cat=all]').getAttribute('class'), /active/);
+  pass('热榜为空时说明怎样才会上榜，「看最新动态」回到全部');
+
+  await click('#schoolFilterRow [data-school-filter=all]');
+  await click('#categoryTabs [data-cat=hot]');
+  state.failHot = true;
+  await click('#hotPills [data-hot-collection=lost]');
+  await has('#feedList .feed-retry', '本周热榜没加载出来');
+  await has('#feedList .feed-retry', '模拟热榜失败');
+  state.failHot = false;
+  await click('#feedList [data-hot-retry]');
+  await visible('#feedList [data-post-id="' + hotLostId + '"] .hot-rank');
+  // 已经有榜单时刷新失败：保留旧榜，顶上写明没刷新成功
+  state.failHot = true;
+  await page.evaluate(() => {
+    ui.lastCloudSyncAt = Date.now() + 1000;
+    renderFeed();
+  });
+  await has('#feedList .hot-note', '刚才没刷新成功');
+  assert.equal(await page.locator('#feedList [data-post-id="' + hotLostId + '"]').count(), 1);
+  pass('加载失败时写清原因并能重试；已有榜单时刷新失败保留旧榜并提示');
+  await close();
+
+  // 数据库还没执行热榜迁移：接口 404，本次打开改用已加载的动态在本机排，不再反复请求
+  const local = await fixture({ hotMissing: true, reduced: true });
+  await local.visible('#feedList .post-card');
+  await local.click('#categoryTabs [data-cat=hot]');
+  await local.visible('#feedList .hot-rank');
+  const localIds = await local.page.locator('#feedList .post-card').evaluateAll(els => els.map(e => e.dataset.postId));
+  assert.equal(localIds[0], secretId); // 7 赞 + 6 抱抱
+  assert.equal(localIds.length, 3);
+  assert.equal(await local.get('#feedList .hot-rank').evaluate(el => getComputedStyle(el).animationName), 'none');
+  await local.click('#hotPills [data-hot-collection=confess]');
+  await local.has('#feedList .hot-empty', '表白墙帖子');
+  assert.equal(local.state.hotCalls.length, 1);
+  pass('热榜接口还没上线时用已加载的动态在本机排；减弱动态效果时名次徽标不播动画');
+  await local.close();
 }
 async function Forms() {
   const { page, state, click, fill, visible, has, get, close } = await fixture({ guest: true });
@@ -1980,6 +2101,7 @@ const run = async (test) => {
 try {
   await run(Guest);
   await run(Feed);
+  await run(Hot);
   await run(OldFeed);
   await run(Delete);
   await run(Photo);

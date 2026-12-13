@@ -67,6 +67,7 @@
 
   const CATEGORIES = [
     { id: 'all', label: '全部', color: 'blue' },
+    { id: 'hot', label: '本周热榜', color: 'red' }, // 不是帖子类型：选中后首页换成热榜（js/app/feed.js）
     { id: 'confess', label: '表白墙', color: 'pink' },
     { id: 'secret', label: '树洞', color: 'purple' },
     { id: 'lost', label: '失物', color: 'orange' },
@@ -525,7 +526,8 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         ...state,
         cacheFormat: 2,
-        posts: publicFeedCache(state.posts),
+        // hotOnly 是只为热榜临时补进来的旧帖（js/app/feed.js），下次打开会重新取，不存
+        posts: publicFeedCache(state.posts.filter((post) => !post.hotOnly)),
         chats: [],
         blockedUsers: [],
       }));

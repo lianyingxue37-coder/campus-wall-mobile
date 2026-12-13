@@ -257,6 +257,10 @@ function renderPostCard(post, options = {}) {
     ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''), 'sm', peerProf)
     : '';
   const submetaText = post.isAnonymous ? '' : officialPost ? '纸飞机官方 · 全双校同步' : post.college || '';
+  // 本周热榜的名次，叠在头像左上角
+  const rankHtml = options.rank
+    ? `<span class="hot-rank${options.rank <= 3 ? ' top' : ''}" style="--rank-delay:${Math.min(options.rank, 8) * 40}ms" role="img" aria-label="热榜第 ${options.rank} 名">${options.rank}</span>`
+    : '';
 
   return `
       <article class="post-card ${officialPost ? 'is-official-post' : ''}" data-post-id="${post.id}">
@@ -265,6 +269,7 @@ function renderPostCard(post, options = {}) {
           <div class="x-avatar-col">
             <button type="button" class="avatar x-avatar-btn" ${userAttr} style="background: ${esc((peerProf && peerProf.avatar_bg) || post.avatarBg || '#007AFF')}">${renderAvatarInner(postAvatarUrl, post.avatarText || '校')}</button>
             ${onlineDot}
+            ${rankHtml}
           </div>
           <div class="x-post-main">
             <div class="x-post-header">
@@ -350,14 +355,37 @@ function renderSuggestedFriendsStrip() {
     `;
 }
 
+// 「好友」页只看自己和好友的非匿名帖；热榜在好友页也按这个范围
+function inFeedScope(p, me, friendIds) {
+  if (ui.feedScope !== 'friends') return true;
+  return Boolean(me && p.authorId === me.id) || (friendIds.has(p.authorId) && !p.isAnonymous);
+}
+
+// 「子华中学 / 三彩实验」：官方内容两校都显示；其他帖子看学校、正文、标签里有没有校名。
+// 匿名帖的学校在服务端已经换成「匿名」，热榜接口用同样的规则（supabase/hot_posts_migration.sql）。
+function matchesFeedSchool(p, school) {
+  if (school === 'all' || isOfficialPost(p)) return true;
+  const kw = school === 'zihua' ? '子华' : '三彩';
+  const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
+  return hay.includes(kw);
+}
+
 // ─── 渲染：X 风格双流时间线 Feed ───────────────────────────
 function renderFeed() {
   syncHeaderAvatar();
   const reportedSet = new Set(appState.reportedIds || []);
-  let list = appState.posts.filter((p) => !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
+  // hotOnly：只为热榜补进来的旧帖，不进时间线（见文件末尾的热榜部分）
+  let list = appState.posts.filter((p) => !p.hotOnly && !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
   const feedEl = $('#feedList');
   feedEl.setAttribute('aria-busy', 'false');
   const me = getActiveUser();
+  syncHotToolbar(ui.feedCategory === 'hot');
+  if (ui.feedCategory !== 'hot' && hotBoard.active) {
+    // 从热榜切回来：整列重画，不沿用带名次的卡片
+    hotBoard.active = false;
+    hotBoard.shownKey = null;
+    feedEl.innerHTML = '';
+  }
 
   if (ui.feedScope === 'friends') {
     if (!me && !IN_SHOWCASE) {
@@ -372,20 +400,19 @@ function renderFeed() {
       return;
     }
     const friendIds = getAcceptedFriendIds();
-    list = list.filter((p) => (me && p.authorId === me.id) || (friendIds.has(p.authorId) && !p.isAnonymous));
+    list = list.filter((p) => inFeedScope(p, me, friendIds));
+  }
+
+  if (ui.feedCategory === 'hot') {
+    renderHotBoard(reportedSet, me);
+    return;
   }
 
   if (ui.feedCategory !== 'all') {
     list = list.filter((p) => p.type === ui.feedCategory);
   }
   if (ui.feedSchool !== 'all') {
-    const kw = ui.feedSchool === 'zihua' ? '子华' : '三彩';
-    list = list.filter((p) => {
-      // 官方内容无视单校分区限制，在子华中学与三彩实验两个频道均全量展示
-      if (isOfficialPost(p)) return true;
-      const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
-      return hay.includes(kw);
-    });
+    list = list.filter((p) => matchesFeedSchool(p, ui.feedSchool));
   }
   if (ui.feedSort === 'anon') {
     list = list.filter((p) => p.isAnonymous);
@@ -543,4 +570,247 @@ function handleSearchClick(e) {
     return true;
   }
   return false;
+}
+
+// ─── 本周热榜和话题合集 ─────────────────────────────────────
+// 分类条里的「本周热榜」：最近 7 天最热的 20 条，学校按上面那排「全部双校 / 子华中学 / 三彩实验」，
+// 合集在排序那一行换成「综合 / 表白墙 / 树洞 / 失物」。
+// 热度 = 点赞 + 2 × 评论人数（不算作者自己）+ 抱抱（只有树洞），由服务端 campus_hot_posts() 排好；
+// 数据库还没执行 hot_posts_migration.sql、或者是官网演示时，用首页已加载的动态在本机按同样的规则排。
+const HOT_DAYS = 7;
+const HOT_LIMIT = 20;
+const HOT_FRESH_MS = 60 * 1000;
+const HOT_COLLECTIONS = [
+  { id: 'all', label: '综合' },
+  { id: 'confess', label: '表白墙' },
+  { id: 'secret', label: '树洞' },
+  { id: 'lost', label: '失物' },
+];
+const hotBoard = {
+  collection: 'all',
+  entries: new Map(), // 「账号|学校|合集」→ { posts, at, pending, error, failedAt }
+  serverMissing: false,
+  active: false, // 首页列表现在是不是热榜
+  shownKey: null, // 列表里现在显示的是哪一份热榜的卡片
+  bound: false,
+};
+
+function hotUsesServer() {
+  return Boolean(!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled && !hotBoard.serverMissing);
+}
+
+function hotKey() {
+  const uid = (Cloud && Cloud.getSession && Cloud.getSession()?.user?.id) || '';
+  return `${uid}|${ui.feedSchool}|${hotBoard.collection}`;
+}
+
+// 热度，和服务端同一个算法。匿名评论在前台拿不到作者，每条按一人算。
+function hotHeat(post) {
+  const people = new Set();
+  (post.comments || []).forEach((c, i) => {
+    if (c.authorId && c.authorId === post.authorId) return;
+    people.add(c.authorId || `anon-${i}`);
+  });
+  const hugs = post.type === 'secret' ? Math.max(0, Number(post.meta && post.meta.hugs) || 0) : 0;
+  return (Number(post.likes) || 0) + 2 * people.size + hugs;
+}
+
+function localHotPosts(school, collection) {
+  const since = Date.now() - HOT_DAYS * 24 * 3600 * 1000;
+  return appState.posts
+    .filter((p) => p.createdAt >= since && (collection === 'all' || p.type === collection) && matchesFeedSchool(p, school))
+    .map((p) => ({ p, heat: hotHeat(p) }))
+    .filter((x) => x.heat > 0)
+    .sort((a, b) => b.heat - a.heat || b.p.createdAt - a.p.createdAt)
+    .slice(0, HOT_LIMIT)
+    .map((x) => x.p);
+}
+
+// 热榜里的帖子可能比首页最新 60 条还早。点赞、详情、分享都按 id 在 appState.posts 里找，
+// 所以首页没有的帖子补进去并标上 hotOnly：时间线会跳过它们，本地缓存也不存（data.js saveState）。
+function adoptHotPost(post) {
+  const existing = appState.posts.find((p) => p.id === post.id);
+  if (existing) return existing;
+  post.hotOnly = true;
+  appState.posts.push(post);
+  return post;
+}
+
+function requestHotBoard(key, force = false) {
+  let entry = hotBoard.entries.get(key);
+  if (!entry) {
+    entry = { posts: null, at: 0, pending: null, error: '', failedAt: 0 };
+    hotBoard.entries.set(key, entry);
+  }
+  if (entry.pending) return entry;
+  if (!force) {
+    // 失败后不自动连着重试，等点「重新加载」或过一分钟
+    if (entry.failedAt && Date.now() - entry.failedAt < HOT_FRESH_MS) return entry;
+    // 一分钟内看过就不再请求；首页同步过（下拉刷新、后台同步）就跟着刷新
+    const fresh = entry.at && Date.now() - entry.at < HOT_FRESH_MS && (ui.lastCloudSyncAt || 0) <= entry.at;
+    if (fresh) return entry;
+  }
+  const [, school, collection] = key.split('|');
+  entry.pending = Cloud.fetchHotPosts({
+    category: collection === 'all' ? null : collection,
+    school: school === 'all' ? null : school,
+    days: HOT_DAYS,
+  })
+    .then((posts) => {
+      entry.posts = posts;
+      entry.at = Date.now();
+      entry.error = '';
+      entry.failedAt = 0;
+    })
+    .catch((err) => {
+      if (err && err.status === 404) {
+        // 接口还不存在：这次打开先在本机排
+        hotBoard.serverMissing = true;
+        return;
+      }
+      entry.error = (err && err.message) || '网络不稳';
+      entry.failedAt = Date.now();
+    })
+    .finally(() => {
+      entry.pending = null;
+      if (ui.activeTab === 'feed' && ui.feedCategory === 'hot' && hotKey() === key) renderFeed();
+    });
+  return entry;
+}
+
+function syncHotToolbar(on) {
+  const sortPills = $('#sortPills');
+  if (!sortPills) return;
+  let pills = $('#hotPills');
+  if (on && !pills) {
+    pills = document.createElement('div');
+    pills.className = 'sort-pills hot-pills';
+    pills.id = 'hotPills';
+    pills.setAttribute('role', 'group');
+    pills.setAttribute('aria-label', '热榜合集');
+    pills.innerHTML = HOT_COLLECTIONS.map(
+      (c) => `<button type="button" class="sort-pill hot-pill lg-tactile" data-hot-collection="${c.id}" aria-pressed="false">${c.label}</button>`
+    ).join('');
+    pills.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-hot-collection]');
+      if (!btn || btn.dataset.hotCollection === hotBoard.collection) return;
+      hotBoard.collection = btn.dataset.hotCollection;
+      renderFeed();
+    });
+    sortPills.after(pills);
+  }
+  sortPills.hidden = on;
+  sortPills.parentElement.classList.toggle('is-hot', on);
+  if (!pills) return;
+  pills.hidden = !on;
+  pills.querySelectorAll('[data-hot-collection]').forEach((b) => {
+    const active = b.dataset.hotCollection === hotBoard.collection;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+}
+
+function selectFeedCategory(id) {
+  ui.feedCategory = id;
+  const tabs = $('#categoryTabs');
+  tabs.querySelectorAll('.lg-tab').forEach((t) => t.classList.toggle('active', t.dataset.cat === id));
+  LG.syncTabGroup(tabs);
+  renderFeed();
+}
+
+function bindHotBoard() {
+  if (hotBoard.bound) return;
+  hotBoard.bound = true;
+  $('#feedList').addEventListener('click', (e) => {
+    if (e.target.closest('[data-hot-retry]')) {
+      requestHotBoard(hotKey(), true);
+      renderFeed();
+    } else if (e.target.closest('[data-hot-latest]')) {
+      selectFeedCategory('all');
+    }
+  });
+}
+
+function renderHotBoard(reportedSet, me) {
+  bindHotBoard();
+  hotBoard.active = true;
+  updateFeedPill(0);
+  const feedEl = $('#feedList');
+  const key = hotKey();
+  let entry = null;
+  let posts = null;
+  if (hotUsesServer()) {
+    entry = requestHotBoard(key);
+    if (entry.posts) {
+      entry.posts = entry.posts.map(adoptHotPost);
+      posts = entry.posts;
+    }
+  }
+  if (!hotUsesServer()) posts = localHotPosts(ui.feedSchool, hotBoard.collection);
+
+  const scopePrefix = ui.feedScope === 'friends' ? '好友圈 · ' : '';
+  const showState = (count, html, busy = false) => {
+    $('#feedCount').textContent = count;
+    feedEl.setAttribute('aria-busy', String(busy));
+    feedEl.innerHTML = html;
+    hotBoard.shownKey = null;
+  };
+
+  if (!posts) {
+    if (entry && entry.error) {
+      showState(
+        '本周热榜没加载出来',
+        `<div class="empty-box feed-retry" role="status">
+          <strong>本周热榜没加载出来</strong>
+          <p>检查网络后再试一次（${esc(entry.error)}）。</p>
+          <button type="button" class="cta-chip lg-tactile" data-hot-retry>重新加载热榜</button>
+        </div>`
+      );
+      return;
+    }
+    showState(
+      '正在加载本周热榜…',
+      Array.from({ length: 3 }, () => `
+        <div class="skeleton-card" aria-hidden="true">
+          <div class="skel-avatar skel-shimmer"></div>
+          <div class="skel-col">
+            <div class="skel-line skel-shimmer" style="width:42%"></div>
+            <div class="skel-line skel-shimmer" style="width:94%"></div>
+            <div class="skel-line skel-shimmer" style="width:68%"></div>
+          </div>
+        </div>`).join(''),
+      true
+    );
+    return;
+  }
+
+  const friendIds = ui.feedScope === 'friends' ? getAcceptedFriendIds() : null;
+  const list = posts.filter((p) => !reportedSet.has(p.id) && !isUserBlocked(p.authorId) && inFeedScope(p, me, friendIds));
+  if (!list.length) {
+    const where = hotBoard.collection === 'all' ? '帖子' : HOT_COLLECTIONS.find((c) => c.id === hotBoard.collection).label + '帖子';
+    showState(
+      `${scopePrefix}本周热榜还空着`,
+      `<div class="empty-box hot-empty" role="status">
+        <strong>这 7 天还没有上榜的${esc(where)}</strong>
+        <p>有人点赞、评论或抱抱之后，帖子就会出现在这里。</p>
+        <button type="button" class="cta-chip lg-tactile" data-hot-latest>看最新动态</button>
+      </div>`
+    );
+    return;
+  }
+
+  $('#feedCount').textContent = `${scopePrefix}本周前 ${list.length} 条`;
+  feedEl.setAttribute('aria-busy', 'false');
+  const staleNote = entry && entry.error
+    ? `<p class="hot-note" role="status" data-list-key="hot-note">刚才没刷新成功，下面是上次加载的热榜。<button type="button" class="hot-note-btn" data-hot-retry>重新加载</button></p>`
+    : '';
+  const html = `<p class="hot-rule" data-list-key="hot-rule">最近 7 天 · 按点赞、评论人数和抱抱排</p>${staleNote}${list
+    .map((p, i) => renderPostCard(p, { rank: i + 1 }))
+    .join('')}`;
+  // 换了学校、合集，或者刚从别的列表切过来：整列重新入场，前三名的徽标从头亮一遍
+  const fresh = hotBoard.shownKey !== key;
+  if (fresh) feedEl.innerHTML = '';
+  const added = patchListHtml(feedEl, html);
+  animateFeedInsertions(added, fresh);
+  hotBoard.shownKey = key;
 }
