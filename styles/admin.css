@@ -526,3 +526,32 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.2);
   animation: adminPanelIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* 版本配置落后于网站时的提醒（检查更新看不到新版） */
+.rel-stale-notice {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 149, 0, 0.12);
+  color: #8a4600;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+}
+.rel-stale-notice[hidden] { display: none; }
+body.theme-dark .rel-stale-notice { background: rgba(255, 159, 10, 0.16); color: #ffb340; }
+body.theme-dark .rel-stale-fill { background: #4da3ff; color: #00182f; }
+.rel-stale-fill {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  margin-left: 6px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 999px;
+  background: #0066cc;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}

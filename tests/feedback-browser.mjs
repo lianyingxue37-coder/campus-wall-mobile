@@ -2341,6 +2341,44 @@ async function Admin() {
     delay: 440,
   });
   await click('[data-panel=release]');
+  // 云端存的最新版本（2.12.5）比网站旧：提醒「检查更新看不到新版」，填入只改输入框、不保存
+  const siteVersion = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  await visible('#relStaleNotice');
+  await has('#relStaleNotice', '这里保存的最新版本是 v2.12.5');
+  await has('#relStaleNotice', `网站已经发布到 v${siteVersion}`);
+  await capture('release-stale');
+  // 浅色、深色下提醒文字和「填入」按钮的对比度都要达标
+  for (const dark of [false, true]) {
+    if (dark) await click('#adminThemeBtn');
+    const ratios = await page.evaluate(() => {
+      const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; };
+      const over = (top, bottom) => top.slice(0, 3).map((v, i) => v * top[3] + bottom[i] * (1 - top[3])).concat(1);
+      const solidBg = (el) => {
+        const stack = [];
+        for (let n = el; n; n = n.parentElement) {
+          const c = rgba(getComputedStyle(n).backgroundColor);
+          if (c[3] > 0) stack.push(c);
+          if (c[3] >= 1) break;
+        }
+        let base = [255, 255, 255, 1];
+        for (const c of stack.reverse()) base = over(c, base);
+        return base;
+      };
+      const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+      const ratio = (el) => { const a = lum(rgba(getComputedStyle(el).color)); const b = lum(solidBg(el)); return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05); };
+      return [ratio(document.querySelector('#relStaleNotice')), ratio(document.querySelector('#relStaleFillBtn'))];
+    });
+    assert.ok(ratios.every((r) => r >= 4.5), `${dark ? '深色' : '浅色'}下对比度不够：${ratios.map((r) => r.toFixed(2)).join(' / ')}`);
+    if (dark) {
+      await capture('release-stale-dark');
+      await click('#adminThemeBtn');
+    }
+  }
+  await click('#relStaleFillBtn');
+  assert.equal(await get('#relLatestVer').inputValue(), siteVersion);
+  await has('#relStaleNotice', '才会生效');
+  assert.equal(state.settings.length, 0);
+  pass('后台版本配置落后于网站时写明「检查更新看不到新版」，一键填入当前版本，保存仍要自己点');
   await fill('#relLatestVer', '2.12.7');
   await fill('#relMinVer', '2.12.6');
   await fill('#relNotesInput', '私信与发帖体验升级');

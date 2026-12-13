@@ -13,6 +13,21 @@
   const $ = (s, r = document) => r.querySelector(s);
   const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
   const AFDIAN_LINK_RE = /^https:\/\/(www\.)?(afdian\.(com|net)|ifdian\.net)\//i;
+  // 这次网站发布的版本：升级版本号时 admin.html 里脚本地址的 ?v= 会跟着改
+  const SITE_VERSION = (() => {
+    try {
+      const v = new URL(document.currentScript.src).searchParams.get('v') || '';
+      return /^\d+\.\d+\.\d+$/.test(v) ? v : '';
+    } catch {
+      return '';
+    }
+  })();
+  const versionBehind = (a, b) => {
+    const x = String(a || '0').split('.').map(Number);
+    const y = String(b || '0').split('.').map(Number);
+    for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0);
+    return false;
+  };
   const payChannelLabel = (ch) => (ch === 'wechat' ? '💚 微信' : ch === 'afdian' ? '⚡ 爱发电' : ch === 'alipay' ? '💙 支付宝' : '自动');
 
   const state = {
@@ -522,9 +537,27 @@
     $('#relNotesInput').value = state.release.notes || '';
     $('#relApkUrl').value = state.release.apkUrl || '';
     renderForceSwitch(Boolean(state.release.forceUpdate));
+    renderReleaseStale();
     if ($('#sensitiveWordsInput')) {
       $('#sensitiveWordsInput').value = (state.sensitiveWords || []).join(', ');
     }
+  }
+
+  // 这里存的「最新版本」比网站已发布的旧：用户在应用里点「检查更新」会说已是最新、看不到新版。
+  // 写明差在哪，给一个「填入」按钮；只填进输入框，保存仍要点「保存并下发版本配置」
+  function renderReleaseStale() {
+    const box = $('#relStaleNotice');
+    if (!box) return;
+    const saved = String(state.release.latestVersion || '').replace(/^v/i, '');
+    const stale = SITE_VERSION && versionBehind(saved, SITE_VERSION);
+    box.hidden = !stale;
+    if (!stale) return;
+    const filled = ($('#relLatestVer').value || '').trim().replace(/^v/i, '') === SITE_VERSION;
+    box.innerHTML = filled
+      ? `已填入 v${SITE_VERSION}。改好下面的更新日志，再点「保存并下发版本配置」才会生效。`
+      : `用户「检查更新」看不到新版：这里保存的最新版本是 v${saved || '未填写'}，网站已经发布到 v${SITE_VERSION}。
+         确认安卓安装包能下载后，把最新版本改成 v${SITE_VERSION} 并保存。
+         <button type="button" class="rel-stale-fill" id="relStaleFillBtn">填入 v${SITE_VERSION}</button>`;
   }
 
   function renderForceSwitch(enabled) {
@@ -1566,6 +1599,12 @@
     $('#relForceSwitch')?.addEventListener('click', () => {
       renderForceSwitch(!$('#relForceSwitch').classList.contains('on'));
     });
+    $('#relStaleNotice')?.addEventListener('click', (e) => {
+      if (!e.target.closest('#relStaleFillBtn')) return;
+      $('#relLatestVer').value = SITE_VERSION;
+      renderReleaseStale();
+      $('#relNotesInput').focus();
+    });
     $('#saveReleaseBtn')?.addEventListener('click', async () => {
       const btn = $('#saveReleaseBtn');
       if (btn.disabled) return;
@@ -1599,6 +1638,7 @@
         if (!saved) return;
         state.release = payload;
         renderForceSwitch(payload.forceUpdate);
+        renderReleaseStale();
         renderOverview();
         toast(`已下发 v${latestVersion} 版本更新配置`, 'green');
       } catch (err) {
