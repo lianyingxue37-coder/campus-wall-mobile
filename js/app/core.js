@@ -61,7 +61,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.12.13';
+const APP_VERSION = '2.12.14';
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
