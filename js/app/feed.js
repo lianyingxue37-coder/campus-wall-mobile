@@ -96,7 +96,7 @@ function renderStructuredModule(post) {
           <div class="market-row">
             <div>
               <div class="price-group tabular-nums">
-                <span class="price-now">¥${Number(m.price || 0).toLocaleString()}</span>
+                <span class="price-now">${esc(marketPriceText(m))}</span>
                 ${m.originalPrice ? `<span class="price-orig">¥${Number(m.originalPrice).toLocaleString()}</span>` : ''}
               </div>
               <div class="market-meta">${esc(m.condition || '成色良好')} · ${esc(m.campus || '校内面交')}</div>
@@ -281,7 +281,7 @@ function renderPostCard(post, options = {}) {
                 ${isFriendsOnly ? '<span class="x-vis-badge">👥 好友可见</span>' : ''}
                 <span class="x-author-sub">· ${D.formatRelativeTime(post.createdAt)}</span>
               </div>
-              <span class="type-badge ${officialPost ? 'official' : esc(post.type)}">${officialPost ? '官方发布' : esc(TYPE_LABELS[post.type] || '动态')}</span>
+              <span class="type-badge ${officialPost ? 'official' : esc(post.type)}">${officialPost ? '官方发布' : esc(postTypeLabel(post))}</span>
             </div>
             ${submetaText ? `<div class="post-submeta" style="margin-bottom:4px">${esc(submetaText)}</div>` : ''}
 
@@ -480,7 +480,7 @@ function renderFeed() {
             <img class="school-collab-emblem" src="icons/school-sancai.png" alt="三彩" style="width:34px;height:34px" />
           </div>
           <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">${ui.feedScope === 'friends' ? '好友动态还空着' : '纸飞机 · 子华 × 三彩联校墙'}</div>
-          <div>${ui.feedScope === 'friends' ? '快去「消息与好友 → 好友」加几个同校好友，或自己发一条「仅好友可见」吧！' : `${schoolPrefix ? '该校频道' : '该频道'}暂时还没有纸飞机落脚，点右下角「+」发出第一条吧！`}</div>
+          <div>${ui.feedScope === 'friends' ? '快去「消息与好友 → 好友」加几个同校好友，或自己发一条「仅好友可见」吧！' : ui.feedSort === 'anon' ? '还没有匿名帖。点右下角「+」，发帖页会直接是匿名的。' : `${schoolPrefix ? '该校频道' : '该频道'}暂时还没有纸飞机落脚，点右下角「+」发出第一条吧！`}</div>
         </div>`;
     return;
   }

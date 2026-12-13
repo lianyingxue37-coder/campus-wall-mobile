@@ -360,7 +360,7 @@ async function fixture({
       if (name === 'campus_pay_orders') return respond(state.orders || []);
       if (name === 'campus_pay_order_create') {
         (state.payCreates = state.payCreates || []).push(v);
-        await sleep(80);
+        await sleep(state.createDelay || 80);
         return respond({
           id: 11, code: '123456', plan_id: v.p_plan_id, plan_name: '半月卡', days: 15,
           amount: 7.93, base_amount: 8, discount_cents: 7, is_dynamic_amount: true,
@@ -1647,6 +1647,206 @@ async function MotionPack() {
   }
 }
 
+// 发帖有 4 秒冷却（moderation.js 的 checkRateLimit），连发两条前补足间隔
+function postCooldown(page) {
+  let last = 0;
+  return async () => {
+    const wait = 4100 - (Date.now() - last);
+    if (wait > 0) await page.waitForTimeout(wait);
+    await page.locator('#submitPostBtn').first().click();
+    last = Date.now();
+  };
+}
+
+// 审查第 1、2 项：匿名入口沿用匿名，改实名先确认；好友树洞统一写「好友可见 · 显示昵称」
+async function Identity() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture();
+  const publish = postCooldown(page);
+  await visible('#feedList .post-card');
+  const anonOn = async () => (await get('#composeAnonSwitch').getAttribute('aria-checked')) === 'true';
+  await click('#sortPills [data-sort=anon]');
+  await click('#openComposeFab');
+  await visible('#composeSheet.open');
+  assert.ok(await anonOn());
+  await has('#composeIdentity', '发到双校广场 · 匿名');
+  await has('#submitPostBtn', '匿名发布');
+  await page.evaluate(() => closeAllSheets());
+  await idle('#composeSheet.open');
+  // 上次留下的是实名草稿：从匿名列表进来照样是匿名，正文还在
+  await page.evaluate(() =>
+    localStorage.setItem(composeDraftKey(), JSON.stringify({
+      type: 'confess', visibility: 'public', isAnonymous: false, text: '上次没写完的草稿', tags: '',
+    })));
+  await click('#openComposeFab');
+  assert.equal(await get('#composeText').inputValue(), '上次没写完的草稿');
+  assert.ok(await anonOn());
+  pass('匿名列表点加号：没有草稿、有实名草稿两种情况，发帖页都是匿名，标题下和发布键写明身份');
+
+  await click('#composeAnonSwitch');
+  await visible('#composeAnonConfirm');
+  await has('#composeAnonConfirmText', '「小叶」');
+  assert.ok(await anonOn());
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.anonConfirm), 'keep');
+  for (const b of await page.locator('.anon-confirm-btn').all()) assert.ok((await b.boundingBox()).height >= 44);
+  await capture('anon-confirm');
+  await click('[data-anon-confirm=keep]');
+  await idle('#composeAnonConfirm');
+  assert.ok(await anonOn());
+  await click('#composeAnonSwitch');
+  await click('[data-anon-confirm=reveal]');
+  assert.ok(!(await anonOn()));
+  await has('#composeIdentity', '显示昵称 小叶');
+  await has('#submitPostBtn', '实名发布');
+  // 从实名切回匿名不用确认
+  await click('#composeAnonSwitch');
+  assert.ok(await anonOn());
+  assert.ok(await get('#composeAnonConfirm').isHidden());
+  await fill('#composeText', '匿名列表里发的一条');
+  await publish();
+  await idle('#composeSheet.open');
+  assert.equal(state.writes.at(-1).is_anonymous, true);
+  await has('#toastText', '已匿名发布');
+  pass('匿名改实名先在开关下确认（默认焦点在「保持匿名」），确认后标题和发布键跟着变；改回匿名直接生效');
+
+  await click('#openComposeFab');
+  await click('[data-compose-type=secret]');
+  assert.ok(await anonOn());
+  await click('[data-compose-vis=friends]');
+  await has('#composeIdentity', '仅好友可见 · 显示昵称 小叶');
+  await has('#submitPostBtn', '发给好友');
+  assert.match(await get('#composeText').getAttribute('placeholder'), /只有好友能看到，会显示你的昵称/);
+  await has('#composeSheetBody', '仅好友可见的帖子会显示你的昵称，不能匿名');
+  await page.evaluate(() => hideForegroundBanner());
+  await capture('friends-secret');
+  await fill('#composeText', '只想让好友知道的心事');
+  await publish();
+  await idle('#composeSheet.open');
+  const row = state.writes.at(-1);
+  assert.equal(row.is_anonymous, false);
+  assert.equal(row.meta.visibility, 'friends');
+  assert.deepEqual(row.tags, ['好友树洞']);
+  await has('#toastText', '已发给好友');
+  await page.waitForFunction(id =>
+    document.querySelector(`.post-card[data-post-id="${id}"] .type-badge`)?.textContent.trim() === '好友树洞', row.id);
+  assert.equal(await page.evaluate(() => postTypeLabel({ type: 'secret', isAnonymous: true })), '匿名树洞');
+  pass('好友树洞：输入框、开关说明、标题、发布键、默认标签、发布提示和卡片都写「好友 · 显示昵称」，不再出现「匿名树洞」');
+  await close();
+}
+
+// 审查第 3 项：退出或换号后，上一个账号的付款单、倒计时、轮询和晚到的下单结果都不再出现
+async function PayAccount() {
+  const { page, state, click, visible, get, close } = await fixture({
+    payCodes: [
+      { id: 1, channel: 'wechat', amount: 8 },
+      { id: 2, channel: 'alipay', amount: 8 },
+    ],
+  });
+  await visible('#feedList .post-card');
+  const switchTo = (uid, nickname) =>
+    page.evaluate(([uid, nickname]) => {
+      CampusCloud.signOut();
+      resetToGuest();
+      localStorage.setItem('campus_wall_auth_session_v2', JSON.stringify({
+        user: { id: uid, email: 'switch@example.test', user_metadata: { nickname } },
+        access_token: 'local-test-only',
+      }));
+    }, [uid, nickname]);
+  const openSub = async () => {
+    await page.evaluate(() => openAiSubSheet());
+    await visible('#aiSubSheet.open');
+    await page.waitForFunction(() => document.querySelectorAll('.ai-pay-method').length === 2);
+  };
+  const payState = () => page.evaluate(() => ({
+    order: ui.ai.activeOrder, orders: ui.ai.orders.length, poll: ui.ai.pollTimer, tick: ui.ai.countdownTimer,
+    panel: Boolean(document.querySelector('#aiActiveOrderPanel')), code: document.querySelector('#aiSubBody').textContent.includes('123456'),
+  }));
+
+  await openSub();
+  await click('.ai-pay-method.wechat');
+  await visible('#aiActiveOrderPanel');
+  state.orders = [{ id: 11, uid: me, code: '123456', plan_id: 'ai_15d', plan_name: '半月卡', amount: 7.93, status: 'open', channel: 'wechat', created_at: new Date().toISOString() }];
+  await switchTo(peer, '小林');
+  assert.deepEqual(await payState(), { order: null, orders: 0, poll: 0, tick: 0, panel: false, code: false });
+  await openSub();
+  await page.waitForTimeout(300);
+  // 接口照常返回甲的单（模拟缓存或代理串号），界面也按账号过滤
+  assert.deepEqual(await payState(), { order: null, orders: 1, poll: 0, tick: 0, panel: false, code: false });
+  pass('甲退出、乙登录：付款区、订单号、倒计时和到账轮询都清掉，乙的订单列表不显示甲的单');
+
+  await switchTo(me, '小叶');
+  state.orders = [];
+  await openSub();
+  state.createDelay = 900;
+  await click('.ai-pay-method.alipay');
+  await switchTo(peer, '小林');
+  await openSub();
+  await page.waitForTimeout(1200);
+  assert.equal(state.payCreates.length, 2);
+  assert.deepEqual(await payState(), { order: null, orders: 0, poll: 0, tick: 0, panel: false, code: false });
+  pass('甲下单的请求在乙登录后才返回：这张单不画到乙的套餐页上');
+  await close();
+}
+
+// 审查第 4 项：0 元是免费送，空价要填或选面议，成色单独选，没配图用中性占位
+async function MarketPrice() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture();
+  const publish = postCooldown(page);
+  await visible('#feedList .post-card');
+  await click('#openComposeFab');
+  await click('[data-compose-type=market]');
+  await fill('#composeText', '高一数学必修教材，送给需要的学弟学妹');
+  await click('#submitPostBtn');
+  await has('#f_priceHint', '免费送填 0');
+  assert.equal(await get('#f_price').getAttribute('aria-invalid'), 'true');
+  assert.equal(state.writes.length, 0);
+  await fill('#f_price', '0');
+  await get('#f_mcat').selectOption('教材');
+  await get('#f_condition').selectOption('9 成新');
+  await publish();
+  await idle('#composeSheet.open');
+  const free = state.writes.at(-1);
+  assert.equal(free.meta.price, 0);
+  assert.equal(free.meta.priceMode, 'free');
+  assert.equal(free.meta.category, '教材');
+  assert.equal(free.meta.condition, '9 成新');
+  assert.deepEqual(free.media_urls, []);
+  await page.waitForFunction(id =>
+    document.querySelector(`.post-card[data-post-id="${id}"] .price-now`)?.textContent.trim() === '免费送', free.id);
+  pass('没填价格不能发，提示「免费送填 0」；填 0 发出去就是免费送，教材按所选「9 成新」保存');
+
+  await click('#openComposeFab');
+  await click('[data-compose-type=market]');
+  await fill('#composeText', '二手自行车，价格当面聊');
+  await get('#f_mcat').selectOption('代步');
+  await get('#f_condition').selectOption('8 成新');
+  await click('#f_negotiable');
+  assert.ok(await get('#f_price').isDisabled());
+  // 切换可见范围会重画表单：勾选和成色都要留着
+  await click('[data-compose-vis=friends]');
+  await click('[data-compose-vis=public]');
+  assert.ok(await get('#f_negotiable').isChecked());
+  assert.ok(await get('#f_price').isDisabled());
+  assert.equal(await get('#f_condition').inputValue(), '8 成新');
+  await publish();
+  await idle('#composeSheet.open');
+  const nego = state.writes.at(-1);
+  assert.equal(nego.meta.price, null);
+  assert.equal(nego.meta.priceMode, 'negotiable');
+  await page.evaluate(() => { ui.hubTab = 'market'; ui.hubFilter = '全部'; switchTab('hub'); });
+  const tile = id => `.market-tile[data-id="${id}"]`;
+  await visible(tile(free.id));
+  assert.equal((await get(`${tile(free.id)} .market-tile-price`).textContent()).trim(), '免费送');
+  assert.match(await get(`${tile(free.id)} .market-tile-meta`).textContent(), /9 成新/);
+  assert.equal(await page.locator(`${tile(free.id)} img`).count(), 0);
+  assert.equal(await get(`${tile(free.id)} .market-tile-noimg`).getAttribute('aria-label'), '没有实拍图');
+  assert.equal((await get(`${tile(nego.id)} .market-tile-price`).textContent()).trim(), '面议');
+  assert.match(await get(`${tile(nego.id)} .market-tile-meta`).textContent(), /8 成新/);
+  await get(tile(free.id)).scrollIntoViewIfNeeded();
+  await capture('market-free');
+  pass('集市卡片：0 元写「免费送」、勾当面谈写「面议」，成色照实显示，没配图是写着「没有实拍图」的占位，不再是平板图');
+  await close();
+}
+
 async function Swipe() {
   // 网页：从左边缘右滑、浏览器后退，都只退一级，不会退出页面（这段测的是浏览器历史，安装包模式下也按网页跑）
   {
@@ -2091,6 +2291,27 @@ async function Admin() {
     links: { ai_15d: 'https://afdian.com/a/local-test' },
   });
   pass('爱发电保存前列出套餐、取消无写入、失败保留配置、重试写入一次');
+
+  // 审查第 4 项：后台发闲置，0 元是免费送、留空是面议，分类和成色照所选保存
+  await click('[data-panel=coldstart]');
+  await get('#csType').selectOption('market');
+  const adminPost = async (price, cat, condition) => {
+    const before = state.writes.length;
+    await fill('#csContent', `后台发的闲置 ${cat}`);
+    await fill('#csPrice', price);
+    await get('#csMcat').selectOption(cat);
+    await get('#csCondition').selectOption(condition);
+    await click('#csPublishBtn');
+    for (let i = 0; i < 50 && state.writes.length === before; i++) await page.waitForTimeout(100);
+    assert.equal(state.writes.length, before + 1);
+    await has('#adminToastText', '已成功发布');
+    return state.writes.at(-1).meta;
+  };
+  const freeMeta = await adminPost('0', '教材', '9 成新');
+  assert.deepEqual([freeMeta.price, freeMeta.priceMode, freeMeta.category, freeMeta.condition], [0, 'free', '教材', '9 成新']);
+  const negoMeta = await adminPost('', '代步', '8 成新');
+  assert.deepEqual([negoMeta.price, negoMeta.priceMode, negoMeta.category, negoMeta.condition], [null, 'negotiable', '代步', '8 成新']);
+  pass('后台发闲置：0 元存成免费送、价格留空存成面议，不再都变成 50 元；分类和成色按所选保存');
   await close();
 }
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
@@ -2120,6 +2341,9 @@ try {
   await run(Small);
   await run(Swipe);
   await run(MotionPack);
+  await run(Identity);
+  await run(PayAccount);
+  await run(MarketPrice);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);
   assert.deepEqual(errors, []);

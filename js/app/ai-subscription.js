@@ -56,7 +56,7 @@ function blobFromImageSrc(src) {
 
 // 保存收款码：安装包里弹系统分享（可以选「保存图片」或发到微信再长按识别），网页里能分享文件就分享，不能就下载
 async function savePayQr(button) {
-  const ord = ui.ai.activeOrder;
+  const ord = myActiveOrder();
   if (!ord || !ord.qr_image) return;
   const app = PAY_APPS[ord.channel] || PAY_APPS.wechat;
   const filename = `${app.name}收款码-${ord.code}.png`;
@@ -116,7 +116,31 @@ function payChannelLabel(channel) {
   return channel === 'wechat' ? '微信' : channel === 'afdian' ? '爱发电' : '支付宝';
 }
 
+// 付款状态只属于当前账号。退出或换号时整体清掉；epoch 加一后，换号前发出的请求晚到也不再写回界面
+function resetAiPayState() {
+  ui.ai.payEpoch = (ui.ai.payEpoch || 0) + 1;
+  clearAiCountdown();
+  ui.ai.activeOrder = null;
+  ui.ai.orders = [];
+  ui.ai.celebrate = null;
+  ui.ai.afdianOpenedAt = 0;
+  ui.ai.afdianSyncedAt = 0;
+  $('#aiSubBody')?.replaceChildren();
+}
+
+function payStale(epoch) {
+  return epoch !== ui.ai.payEpoch;
+}
+
+// 只显示属于当前登录账号的付款单
+function myActiveOrder() {
+  const ord = ui.ai.activeOrder;
+  const me = getActiveUser();
+  return ord && me && ord.ownerId === me.id ? ord : null;
+}
+
 async function celebrateAiOrderPaid() {
+  const epoch = ui.ai.payEpoch;
   const planName = ui.ai.activeOrder?.plan_name || '';
   ui.ai.activeOrder = null;
   clearAiCountdown();
@@ -132,6 +156,7 @@ async function celebrateAiOrderPaid() {
     me && Cloud.fetchProfile ? Cloud.fetchProfile(me.id).catch(() => null) : Promise.resolve(null),
     syncSocialData(true).catch(() => null),
   ]);
+  if (payStale(epoch)) return;
   if (st) ui.ai.status = st;
   renderAiSubBody();
   renderAiStatusStrip();
@@ -141,12 +166,14 @@ async function celebrateAiOrderPaid() {
 
 // 让边缘函数补查爱发电最近的订单（推送没到时用），再刷新自己的订单状态。manual 为 true 时把结果告诉用户。
 async function runAfdianSync(manual) {
-  const ord = ui.ai.activeOrder;
+  const ord = myActiveOrder();
   if (!ord || ord.channel !== 'afdian') return;
+  const epoch = ui.ai.payEpoch;
   ui.ai.afdianSyncedAt = Date.now();
   try {
     const res = await Cloud.syncAfdianPayments();
     const list = await Cloud.fetchMyPayOrders();
+    if (payStale(epoch)) return;
     ui.ai.orders = list || [];
     const hit = ui.ai.orders.find((o) => String(o.id) === String(ord.id));
     if (hit && hit.status === 'paid') {
@@ -163,14 +190,14 @@ async function runAfdianSync(manual) {
       notifyToast('还没查到这笔付款。刚付完请等几秒再查；付款时没在留言里填订单号的，点「通知站长核对」', 'orange');
     }
   } catch (err) {
-    if (manual) notifyToast(err.message || '查询失败，请稍后再试', 'orange');
+    if (manual && !payStale(epoch)) notifyToast(err.message || '查询失败，请稍后再试', 'orange');
   }
 }
 
 // 从爱发电付款回来（切回本页或回到应用）时自动查一次到账。
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
-  const ord = ui.ai.activeOrder;
+  const ord = myActiveOrder();
   if (!ord || ord.channel !== 'afdian' || !ui.ai.afdianOpenedAt) return;
   if (Date.now() - ui.ai.afdianSyncedAt < 10000) return;
   runAfdianSync(false);
@@ -194,7 +221,7 @@ function startAiOrderPoll() {
   }
   let busy = false;
   ui.ai.pollTimer = setInterval(async () => {
-    const ord = ui.ai.activeOrder;
+    const ord = myActiveOrder();
     const sheetOpen = $('#aiSubSheet')?.classList.contains('open');
     if (!ord || !sheetOpen) {
       if (!ord) clearAiCountdown();
@@ -202,9 +229,10 @@ function startAiOrderPoll() {
     }
     if (busy) return;
     busy = true;
+    const epoch = ui.ai.payEpoch;
     try {
       const list = await Cloud.fetchMyPayOrders();
-      if (!Array.isArray(list)) return;
+      if (payStale(epoch) || !Array.isArray(list)) return;
       ui.ai.orders = list;
       const hit = list.find((o) => String(o.id) === String(ord.id));
       if (hit && hit.status === 'paid') {
@@ -224,7 +252,7 @@ function startAiOrderPoll() {
 function startAiOrderCountdown() {
   clearAiCountdown();
   const tick = () => {
-    const ord = ui.ai.activeOrder;
+    const ord = myActiveOrder();
     const el = $('#aiOrderCountdown');
     if (!ord || !el) return clearAiCountdown();
     const expires = new Date(ord.expires_at);
@@ -264,7 +292,7 @@ function renderAiSubBody() {
   const codes = ui.ai.codes || [];
   const st = ui.ai.status;
   const me = getActiveUser();
-  const ord = ui.ai.activeOrder;
+  const ord = myActiveOrder();
 
   const statusLine = !me
     ? '请先登录校园账号后订阅'
@@ -408,8 +436,9 @@ function renderAiSubBody() {
     cancelled: { txt: '已取消', cls: 'muted' },
   };
 
-  const ordersHtml = (ui.ai.orders || []).length
-    ? ui.ai.orders
+  const myOrders = me ? (ui.ai.orders || []).filter((o) => !o.uid || o.uid === me.id) : [];
+  const ordersHtml = myOrders.length
+    ? myOrders
         .map((o) => {
           const sb = statusBadge[o.status] || statusBadge.open;
           const stText = o.status === 'open' ? (o.claimed_at ? '已提交核单 · 等待站长确认' : '待付款') : sb.txt;
@@ -475,6 +504,7 @@ async function openAiSubSheet() {
   ui.ai.celebrate = null;
   openSheet('aiSubSheet');
   renderAiSubBody();
+  const epoch = ui.ai.payEpoch;
   try {
     const [st, plans, codes, orders, afdian] = await Promise.all([
       Cloud.fetchAiStatus(),
@@ -483,6 +513,7 @@ async function openAiSubSheet() {
       Cloud.fetchMyPayOrders(),
       Cloud.fetchAfdianConfig ? Cloud.fetchAfdianConfig().catch(() => null) : Promise.resolve(null),
     ]);
+    if (payStale(epoch)) return;
     if (st) ui.ai.status = st;
     if (plans && plans.length) ui.ai.plans = plans;
     ui.ai.codes = codes || [];
@@ -509,20 +540,26 @@ function handleAiPayClick(e) {
     createOrdBtn.setAttribute('aria-busy', 'true');
     const chev = createOrdBtn.querySelector('.ai-pay-chev');
     if (chev) chev.textContent = '…';
+    const epoch = ui.ai.payEpoch;
+    const ownerId = getActiveUser()?.id || '';
     Cloud.createPayOrder(planId, channel)
       .then((ord) => {
-        ui.ai.activeOrder = ord;
+        // 下单途中退出或换了号：这张单属于上一个账号，不画出来
+        if (payStale(epoch) || getActiveUser()?.id !== ownerId) return;
+        ui.ai.activeOrder = { ...ord, ownerId };
         fx('notify');
         renderAiSubBody();
         // 收款码在套餐卡下面，手机上常在屏幕外：滚过去
         const reduce = REDUCE_MOTION_QUERY && REDUCE_MOTION_QUERY.matches;
         $('#aiActiveOrderPanel')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
         Cloud.fetchMyPayOrders().then((list) => {
+          if (payStale(epoch)) return;
           ui.ai.orders = list || [];
           renderAiSubBody();
         });
       })
       .catch((err) => {
+        if (payStale(epoch)) return;
         createOrdBtn.disabled = false;
         createOrdBtn.removeAttribute('aria-busy');
         if (chev) chev.textContent = '›';
@@ -533,7 +570,7 @@ function handleAiPayClick(e) {
   }
   const openAfdianBtn = e.target.closest('[data-open-afdian]');
   if (openAfdianBtn) {
-    const ord = ui.ai.activeOrder;
+    const ord = myActiveOrder();
     const link = ord ? ord.pay_url || afdianPlanLink(ord.plan_id) : '';
     if (!ord || !AFDIAN_LINK_RE.test(link)) {
       fx('warn');
@@ -584,7 +621,7 @@ function handleAiPayClick(e) {
     const code = copyOrdBtn.dataset.copyOrder;
     navigator.clipboard?.writeText(code).catch(() => {});
     fx('like');
-    const toAfdian = ui.ai.activeOrder && ui.ai.activeOrder.channel === 'afdian';
+    const toAfdian = myActiveOrder()?.channel === 'afdian';
     notifyToast(`已复制订单号 ${code}，请粘贴到${toAfdian ? '爱发电的留言' : '付款备注'}`, 'green');
     return true;
   }
@@ -593,8 +630,10 @@ function handleAiPayClick(e) {
     const oid = claimOrdBtn.dataset.claimOrder;
     const note = ($('#aiPayerNoteInput')?.value || '').trim();
     claimOrdBtn.disabled = true;
+    const epoch = ui.ai.payEpoch;
     Cloud.claimPayOrder(oid, note)
       .then(() => {
+        if (payStale(epoch)) return null;
         ui.ai.activeOrder = null;
         clearAiCountdown();
         fx('send');
@@ -602,10 +641,12 @@ function handleAiPayClick(e) {
         return Cloud.fetchMyPayOrders();
       })
       .then((list) => {
-        ui.ai.orders = list || [];
+        if (payStale(epoch) || !list) return;
+        ui.ai.orders = list;
         renderAiSubBody();
       })
       .catch((err) => {
+        if (payStale(epoch)) return;
         claimOrdBtn.disabled = false;
         fx('warn');
         notifyToast(err.message || '提交失败', 'orange');
@@ -615,8 +656,10 @@ function handleAiPayClick(e) {
   const cancelOrdBtn = e.target.closest('[data-cancel-order]');
   if (cancelOrdBtn) {
     const oid = cancelOrdBtn.dataset.cancelOrder;
+    const epoch = ui.ai.payEpoch;
     Cloud.cancelPayOrder(oid)
       .then(() => {
+        if (payStale(epoch)) return null;
         if (ui.ai.activeOrder && String(ui.ai.activeOrder.id) === String(oid)) {
           ui.ai.activeOrder = null;
           clearAiCountdown();
@@ -626,10 +669,12 @@ function handleAiPayClick(e) {
         return Cloud.fetchMyPayOrders();
       })
       .then((list) => {
-        ui.ai.orders = list || [];
+        if (payStale(epoch) || !list) return;
+        ui.ai.orders = list;
         renderAiSubBody();
       })
       .catch((err) => {
+        if (payStale(epoch)) return;
         fx('warn');
         notifyToast(err.message || '取消失败', 'orange');
       });

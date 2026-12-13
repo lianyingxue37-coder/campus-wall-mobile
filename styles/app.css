@@ -6139,3 +6139,99 @@ body.reduce-fx .ai-paid-badge.flip-in::after {
   animation: none !important;
   transition: none !important;
 }
+
+/* ─── 审查第一批：发帖身份、匿名改实名确认、闲置价格与无图占位 ─── */
+/* 标题下一直写着以什么身份、发到哪里；名字太长时截掉名字，范围始终看得见 */
+.compose-sheet-title {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  line-height: 1.2;
+}
+.compose-identity {
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+  color: var(--hig-text-3);
+}
+.compose-identity:empty { display: none; }
+/* 紫色和「匿名同学」头像一致，白底 7.3:1、深色底 9.9:1；文字本身已写明「匿名」 */
+.compose-identity[data-mode="anon"] { color: #7a35a3; }
+body.theme-dark .compose-identity[data-mode="anon"] { color: #dcb0f5; }
+
+.anon-confirm {
+  margin: 0 16px 12px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--hig-card-subtle);
+  border: 1px solid var(--hig-border-strong);
+}
+.anon-confirm p {
+  margin: 0 0 10px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--hig-text-1);
+}
+.anon-confirm-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.anon-confirm-btn {
+  min-height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--hig-border-strong);
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* 保持匿名是更安全的那个：实心蓝，白字 5.6:1 */
+.anon-confirm-btn[data-anon-confirm="keep"] {
+  background: #0066cc;
+  border-color: #0066cc;
+  color: #fff;
+}
+.anon-confirm-btn.reveal { color: #c4271c; }
+body.theme-dark .anon-confirm-btn.reveal { color: #ff6961; }
+
+.price-nego-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  color: var(--hig-text-2);
+  cursor: pointer;
+}
+.price-nego-row input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin: 0;
+  accent-color: #0066cc;
+}
+
+.market-tile-noimg {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  background: var(--hig-card-pressed);
+  color: var(--hig-text-2);
+}
+/* 卡片价格 16px 粗体不算大字，系统红在白底只有 3.55:1；换成 5.75:1 / 深色 6.4:1 */
+.market-tile-price { color: #c4271c; }
+body.theme-dark .market-tile-price { color: #ff6961; }
+.market-tile-noimg span { font-size: 28px; line-height: 1; }
+.market-tile-noimg small { font-size: 12px; font-weight: 600; }

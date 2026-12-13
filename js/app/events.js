@@ -173,7 +173,9 @@ function bindEvents() {
     }
   });
 
-  $('#openComposeFab').addEventListener('click', () => openComposeSheet());
+  // 在首页「匿名」筛选下点加号，发帖页直接是匿名
+  $('#openComposeFab').addEventListener('click', () =>
+    openComposeSheet(undefined, { anonymous: ui.activeTab === 'feed' && ui.feedSort === 'anon' }));
   $('#feedList').addEventListener('click', (event) => {
     if (!event.target.closest('[data-retry-feed]') || ui.cloudSyncingFirst) return;
     syncFromCloud(true);
@@ -598,6 +600,10 @@ function bindEvents() {
   });
 
   $('#composeSheetBody').addEventListener('change', async (e) => {
+    if (e.target?.id === 'f_negotiable') {
+      syncPriceNegotiable();
+      return;
+    }
     if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {
       const input = e.target;
       const uid = getActiveUser()?.id;

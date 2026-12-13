@@ -448,8 +448,8 @@ async function handleAction(action, postId, targetEl) {
       post.college,
       post.avatarBg,
       post.avatarText,
-      `闲置 · ¥${post.meta.price} ${post.content.slice(0, 18)}...`,
-      `同学你好！我在纸飞机看到你出的闲置（¥${post.meta.price}），请问还在吗？`,
+      `闲置 · ${marketPriceText(post.meta)} ${post.content.slice(0, 18)}...`,
+      `同学你好！我在纸飞机看到你出的闲置（${marketPriceText(post.meta)}），请问还在吗？`,
       true,
       post.isAnonymous ? '' : post.authorId
     );

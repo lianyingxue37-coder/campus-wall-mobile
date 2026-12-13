@@ -258,6 +258,7 @@ const ui = {
     afdian: null,
     afdianOpenedAt: 0,
     afdianSyncedAt: 0,
+    payEpoch: 0, // 退出或换号时加一：换号前发出的付款请求晚到也不再写回
   },
   compose: {
     ownerId: '',
@@ -487,6 +488,22 @@ const TYPE_LABELS = {
   poll: '校园投票',
   study: '学习互助',
 };
+
+// 卡片、通知、分享图上的分类名：树洞带昵称发出时（多是发给好友）不能叫「匿名树洞」
+function postTypeLabel(post) {
+  if (post?.type === 'secret' && !post.isAnonymous) {
+    return post.meta?.visibility === 'friends' ? '好友树洞' : '树洞';
+  }
+  return TYPE_LABELS[post?.type] || '动态';
+}
+
+// 闲置价格：0 元是免费送；勾了「价格当面谈」或旧帖没有价格时写「面议」
+function marketPriceText(meta = {}) {
+  if (meta.priceMode === 'negotiable' || meta.price == null || meta.price === '') return '面议';
+  const price = Number(meta.price);
+  if (!Number.isFinite(price)) return '面议';
+  return price === 0 ? '免费送' : `¥${price.toLocaleString()}`;
+}
 
 function esc(str) {
   return String(str == null ? '' : str)

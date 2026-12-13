@@ -112,7 +112,7 @@ function canMakeShareCard(post) {
 
 async function drawShareCard(post, link, { withImage = true } = {}) {
   const official = isOfficialPost(post, null);
-  const typeLabel = official ? '官方发布' : TYPE_LABELS[post.type] || '动态';
+  const typeLabel = official ? '官方发布' : postTypeLabel(post);
   const author = post.author || (post.isAnonymous ? '匿名同学' : '校园同学');
   const subline = post.isAnonymous ? '匿名发布' : official ? '纸飞机官方 · 全双校同步' : post.college || '';
   const school = post.isAnonymous ? '' : shareSchoolIcon(post.college);
@@ -450,7 +450,7 @@ async function openShareCard(postId) {
   }
   const url = URL.createObjectURL(blob);
   shareCardResult = { blob, url, filename: `campuswall-post-${String(post.id).slice(0, 8)}.png`, link };
-  const summary = `${TYPE_LABELS[post.type] || '帖子'}，${post.author || '匿名同学'}：${String(post.content || '').slice(0, 40)}`;
+  const summary = `${post.type ? postTypeLabel(post) : '帖子'}，${post.author || '匿名同学'}：${String(post.content || '').slice(0, 40)}`;
   stage.innerHTML = `<img class="share-card-img" src="${url}" alt="${esc(`分享图预览。${summary}`)}" />`;
   renderShareCardActions();
 }

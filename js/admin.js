@@ -588,8 +588,14 @@
     } else if (t === 'market') {
       box.innerHTML = `
         <div class="form-row-2" style="margin-top:10px;">
-          <div><label class="field-label">价格 (¥)</label><input class="field-input" id="csPrice" type="number" value="99" /></div>
-          <div><label class="field-label">自提地点</label><input class="field-input" id="csCampus" value="校内自提" /></div>
+          <div><label class="field-label" for="csPrice">价格 (¥，免费送填 0，留空写「面议」)</label><input class="field-input" id="csPrice" type="number" min="0" step="0.01" value="99" /></div>
+          <div><label class="field-label" for="csCampus">自提地点</label><input class="field-input" id="csCampus" value="校内自提" /></div>
+        </div>
+        <div class="form-row-2" style="margin-top:10px;">
+          <div><label class="field-label" for="csMcat">分类</label>
+            <select class="field-input" id="csMcat"><option>数码</option><option>教材</option><option>代步</option><option>日用</option></select></div>
+          <div><label class="field-label" for="csCondition">成色</label>
+            <select class="field-input" id="csCondition"><option>全新</option><option>95 新</option><option selected>9 成新</option><option>8 成新</option><option>有明显使用痕迹</option></select></div>
         </div>`;
     } else if (t === 'lost') {
       box.innerHTML = `
@@ -1106,9 +1112,19 @@
         meta.endsIn = '进行中';
         meta.options = opts.map((label, i) => ({ id: `opt${i + 1}`, label, votes: 0 }));
       } else if (t === 'market') {
-        meta.price = Number($('#csPrice')?.value) || 50;
-        meta.condition = '95 新';
-        meta.category = '数码';
+        // 0 元是免费送，留空是面议；不再把这两种情况都改成 50 元
+        const rawPrice = String($('#csPrice')?.value ?? '').trim();
+        if (!rawPrice) {
+          meta.price = null;
+          meta.priceMode = 'negotiable';
+        } else {
+          const price = Number(rawPrice);
+          if (!Number.isFinite(price) || price < 0) return toast('价格只能填 0 或正数，免费送填 0', 'orange');
+          meta.price = Math.round(price * 100) / 100;
+          if (meta.price === 0) meta.priceMode = 'free';
+        }
+        meta.condition = $('#csCondition')?.value || '9 成新';
+        meta.category = $('#csMcat')?.value || '数码';
         meta.campus = ($('#csCampus')?.value || '校内自提').trim();
         meta.sold = false;
       } else if (t === 'lost') {

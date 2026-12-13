@@ -47,8 +47,73 @@ function clearComposeDraft() {
   } catch {}
 }
 
+// ─── 发帖身份：标题下和发布键上一直写着这条会以什么身份、发到哪里 ───────────
+function composeIdentity() {
+  const me = getActiveUser();
+  const friends = ui.compose.visibility === 'friends';
+  const anon = !friends && Boolean(ui.compose.isAnonymous);
+  const official = Boolean(me?.isOfficial && !anon);
+  return { me, friends, anon, official, name: me?.name || '同学' };
+}
+
+// 树洞发给好友时会带昵称，不能再叫「匿名树洞」
+function composeTypeLabel() {
+  const t = ui.compose.type;
+  if (t !== 'secret') return TYPE_LABELS[t];
+  const id = composeIdentity();
+  return id.friends ? '好友树洞' : id.anon ? TYPE_LABELS.secret : '树洞';
+}
+
+function composePublishLabel() {
+  const id = composeIdentity();
+  return id.friends ? '发给好友' : id.anon ? '匿名发布' : id.official ? '官方发布' : '实名发布';
+}
+
+function composePlaceholder() {
+  const t = ui.compose.type;
+  if (t !== 'secret') return COMPOSE_PLACEHOLDERS[t] || '分享此刻的校园新鲜事...';
+  const id = composeIdentity();
+  return id.friends ? '写下想说的话，只有好友能看到，会显示你的昵称。'
+    : id.anon ? '写下想说的话，其他同学会看到「匿名同学」。'
+      : '写下想说的话，双校广场的同学会看到你的昵称。';
+}
+
+function syncComposeIdentity() {
+  const id = composeIdentity();
+  const line = $('#composeIdentity');
+  if (line) {
+    line.textContent = id.friends ? `仅好友可见 · 显示昵称 ${id.name}`
+      : id.anon ? '发到双校广场 · 匿名' : id.official ? '发到双校广场 · 官方身份' : `发到双校广场 · 显示昵称 ${id.name}`;
+    line.dataset.mode = id.friends ? 'friends' : id.anon ? 'anon' : 'named';
+  }
+  const text = $('#composeText');
+  if (text) text.placeholder = composePlaceholder();
+  const button = $('#submitPostBtn');
+  if (button && !button.disabled && button.textContent !== '重试') button.textContent = composePublishLabel();
+}
+
+// 匿名改实名会让全校看到昵称，先在开关下面问一句，不直接切
+function showAnonConfirm(show) {
+  const box = $('#composeAnonConfirm');
+  const sw = $('#composeAnonSwitch');
+  if (!box || !sw) return;
+  box.hidden = !show;
+  sw.setAttribute('aria-expanded', String(show));
+  if (show) box.querySelector('[data-anon-confirm="keep"]')?.focus();
+}
+
+const COMPOSE_PLACEHOLDERS = {
+  confess: '折一只纸飞机，写下想对 TA 说的话，或者捞人的时间地点特征...',
+  lost: '详细描述物品特征、遗失或拾获时间以及联系方式...',
+  market: '描述物品型号、成色与放学校门口验货方式...',
+  carpool: '说明放学/周末行程安排或运动搭子要求...',
+  poll: '发起一个子华 × 三彩同学都关心的投票话题吧...',
+  study: '分享错题笔记、学习资料或求助校园问题...',
+};
+
 // ─── SHEET 1：多功能动态表单发帖中心 ───────────────────────
-function openComposeSheet(presetType) {
+// anonymous：从首页「匿名」筛选点加号进来，沿用匿名的意图（有草稿也一样，匿名只会更保密）
+function openComposeSheet(presetType, { anonymous = false } = {}) {
   if (publishingPost) return notifyToast('上一条动态正在发布，请稍候', 'blue');
   if (!requireAuth('发布校园动态')) return;
   const me = getActiveUser();
@@ -58,7 +123,7 @@ function openComposeSheet(presetType) {
   ui.compose.type = presetType || (savedDraft && savedDraft.type) || 'confess';
   ui.compose.visibility = (savedDraft && savedDraft.visibility) || 'public';
   // 记录公开时的匿名选择，临时切到好友圈时不覆盖它。
-  ui.compose.isAnonymous = savedDraft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon));
+  ui.compose.isAnonymous = anonymous || (savedDraft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon)));
   ui.compose.mediaId = '';
   ui.compose.uploadedPhoto = null;
   ui.compose.draftText = (savedDraft && savedDraft.text) || '';
@@ -69,7 +134,9 @@ function openComposeSheet(presetType) {
 
 function renderComposeForm(preserveFields = true) {
   const form = $('#composeSheetBody');
-  const extra = preserveFields ? Array.from(form.querySelectorAll('[id^="f_"]'), (el) => [el.id, el.value]) : [];
+  const extra = preserveFields
+    ? Array.from(form.querySelectorAll('[id^="f_"]'), (el) => [el.id, el.type === 'checkbox' ? el.checked : el.value])
+    : [];
   const oldTop = preserveFields ? form.scrollTop : 0;
   const t = ui.compose.type;
   const types = [
@@ -141,28 +208,42 @@ function renderComposeForm(preserveFields = true) {
         <div class="field-card">
           <div class="field-grid" style="margin-bottom: 10px;">
             <div>
-              <label class="field-label">出售价格 (¥)</label>
-              <input class="field-input" id="f_price" type="number" min="0" placeholder="例如 99" />
+              <label class="field-label" for="f_price">出售价格 (¥)</label>
+              <input class="field-input" id="f_price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="免费送填 0" />
             </div>
             <div>
               <label class="field-label">原价 (可选)</label>
               <input class="field-input" id="f_origPrice" type="number" min="0" placeholder="例如 249" />
             </div>
           </div>
-          <div class="field-grid">
+          <label class="price-nego-row">
+            <input type="checkbox" id="f_negotiable" />
+            <span>价格当面谈（不填价格，卡片上写「面议」）</span>
+          </label>
+          <div class="field-grid" style="margin-bottom: 10px;">
             <div>
-              <label class="field-label">分类与成色</label>
+              <label class="field-label" for="f_mcat">分类</label>
               <select class="field-input" id="f_mcat">
-                <option value="数码">数码 · 95新</option>
-                <option value="教材">教材 · 9成新</option>
-                <option value="代步">代步 · 良好</option>
-                <option value="日用">日用 · 全新</option>
+                <option value="数码">数码</option>
+                <option value="教材">教材</option>
+                <option value="代步">代步</option>
+                <option value="日用">日用</option>
               </select>
             </div>
             <div>
-              <label class="field-label">自提地点</label>
-              <input class="field-input" id="f_campus" value="校门口 / 课间面交" />
+              <label class="field-label" for="f_condition">成色</label>
+              <select class="field-input" id="f_condition">
+                <option value="全新">全新</option>
+                <option value="95 新">95 新</option>
+                <option value="9 成新" selected>9 成新</option>
+                <option value="8 成新">8 成新</option>
+                <option value="有明显使用痕迹">有明显使用痕迹</option>
+              </select>
             </div>
+          </div>
+          <div>
+            <label class="field-label" for="f_campus">自提地点</label>
+            <input class="field-input" id="f_campus" value="校门口 / 课间面交" />
           </div>
         </div>
       `;
@@ -202,15 +283,6 @@ function renderComposeForm(preserveFields = true) {
       `;
   }
 
-  const placeholders = {
-    confess: '折一只纸飞机，写下想对 TA 说的话，或者捞人的时间地点特征...',
-    secret: '写下想说的话，其他同学会看到「匿名同学」。',
-    lost: '详细描述物品特征、遗失或拾获时间以及联系方式...',
-    market: '描述物品型号、成色与放学校门口验货方式...',
-    carpool: '说明放学/周末行程安排或运动搭子要求...',
-    poll: '发起一个子华 × 三彩同学都关心的投票话题吧...',
-    study: '分享错题笔记、学习资料或求助校园问题...',
-  };
 
   $('#composeSheetBody').innerHTML = `
       <div class="compose-type-grid">
@@ -250,7 +322,7 @@ function renderComposeForm(preserveFields = true) {
       <div class="field-card">
         <div class="compose-text-wrap">
           <div class="compose-mirror" aria-hidden="true"></div>
-          <textarea class="field-textarea" id="composeText" aria-label="动态正文" aria-describedby="composeCount" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
+          <textarea class="field-textarea" id="composeText" aria-label="动态正文" aria-describedby="composeCount" placeholder="${esc(composePlaceholder())}">${esc(ui.compose.draftText || '')}</textarea>
         </div>
         <div class="compose-meter"><span class="compose-ring" aria-hidden="true"></span><span class="tabular-nums" id="composeCount"></span></div>
       </div>
@@ -321,21 +393,33 @@ function renderComposeForm(preserveFields = true) {
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
-            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '好友圈动态自动实名展示给好友' : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
+            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '仅好友可见的帖子会显示你的昵称，不能匿名；想匿名请选「公开 · 双校广场」' : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
           </div>
           <button type="button" class="ios-switch ${ui.compose.isAnonymous && ui.compose.visibility !== 'friends' ? 'on' : ''}" id="composeAnonSwitch"
             role="switch" aria-label="匿名发布" aria-checked="${ui.compose.isAnonymous && ui.compose.visibility !== 'friends'}"
+            aria-controls="composeAnonConfirm" aria-expanded="false"
             ${ui.compose.visibility === 'friends' ? 'disabled' : ''}></button>
+        </div>
+        <div class="anon-confirm" id="composeAnonConfirm" role="group" aria-labelledby="composeAnonConfirmText" hidden>
+          <p id="composeAnonConfirmText">改成实名后，双校广场上的同学都会看到你的昵称「${esc(getActiveUser()?.name || '同学')}」。</p>
+          <div class="anon-confirm-actions">
+            <button type="button" class="anon-confirm-btn lg-tactile" data-anon-confirm="keep">保持匿名</button>
+            <button type="button" class="anon-confirm-btn reveal lg-tactile" data-anon-confirm="reveal">改成实名</button>
+          </div>
         </div>
       </div>
     `;
   for (const [id, value] of extra) {
     const field = document.getElementById(id);
-    if (field) field.value = value;
+    if (!field) continue;
+    if (field.type === 'checkbox') field.checked = value;
+    else field.value = value;
   }
+  syncPriceNegotiable();
   form.scrollTop = oldTop;
   updateComposeMeter();
   setComposeProgress();
+  syncComposeIdentity();
 }
 
 function updateComposeMeter() {
@@ -365,7 +449,7 @@ function setComposeProgress(label = '', percent = null, failed = false) {
   if (percent == null) bar.removeAttribute('value');
   else bar.value = percent;
   button.disabled = Boolean(label && !failed);
-  button.textContent = failed ? '重试' : label ? '处理中' : '发布';
+  button.textContent = failed ? '重试' : label ? '处理中' : composePublishLabel();
 }
 
 function showUploadProgress(loaded, total) {
@@ -387,15 +471,16 @@ async function submitNewPost() {
   }
 
   const t = ui.compose.type;
+  const typeLabel = composeTypeLabel();
   const rawTags = ($('#composeTags') && $('#composeTags').value || '').trim();
-  const tags = rawTags ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4) : [TYPE_LABELS[t]];
+  const tags = rawTags ? rawTags.split(/[\s,#，]+/).filter(Boolean).slice(0, 4) : [typeLabel];
 
   const meta = {};
   if (t === 'confess') {
     meta.target = ($('#f_target')?.value || '').trim() || '校园里闪闪发光的你';
     meta.mood = ($('#f_mood')?.value || '').trim() || '心动瞬间';
   } else if (t === 'secret') {
-    meta.mood = ($('#f_mood')?.value || '').trim() || '匿名倾诉';
+    meta.mood = ($('#f_mood')?.value || '').trim() || (composeIdentity().anon ? '匿名倾诉' : '树洞倾诉');
     meta.hugs = 1;
     meta.hugged = false;
   } else if (t === 'lost') {
@@ -405,11 +490,31 @@ async function submitNewPost() {
     meta.location = ($('#f_location')?.value || '').trim() || '校内';
     meta.resolved = false;
   } else if (t === 'market') {
-    meta.price = Number($('#f_price')?.value) || 50;
+    // 0 元就是免费送；没填价格要么填上，要么勾「价格当面谈」，不再替用户填 50
+    const priceInput = $('#f_price');
+    const rawPrice = String(priceInput?.value ?? '').trim();
+    if ($('#f_negotiable')?.checked) {
+      meta.price = null;
+      meta.priceMode = 'negotiable';
+    } else if (!rawPrice) {
+      showFieldError(priceInput, priceInput?.validity?.badInput
+        ? '价格只能填数字，免费送填 0'
+        : '先填出售价格：免费送填 0，想当面谈就勾下面的「价格当面谈」');
+      priceInput?.focus();
+      return;
+    } else {
+      const price = Number(rawPrice);
+      if (!Number.isFinite(price) || price < 0) {
+        showFieldError(priceInput, '价格只能填 0 或正数，免费送填 0');
+        priceInput?.focus();
+        return;
+      }
+      meta.price = Math.round(price * 100) / 100;
+      if (meta.price === 0) meta.priceMode = 'free';
+    }
     meta.originalPrice = Number($('#f_origPrice')?.value) || 0;
-    const catVal = $('#f_mcat')?.value || '数码';
-    meta.category = catVal;
-    meta.condition = catVal === '日用' ? '全新' : '95 新';
+    meta.category = $('#f_mcat')?.value || '数码';
+    meta.condition = $('#f_condition')?.value || '9 成新';
     meta.campus = ($('#f_campus')?.value || '').trim() || '校内自提';
     meta.sold = false;
   } else if (t === 'carpool') {
@@ -547,9 +652,11 @@ async function submitNewPost() {
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
   save();
+  const doneText = isFriendsOnly ? `已发给好友：「${typeLabel}」，好友会看到你的昵称`
+    : isAnon ? `已匿名发布到「${typeLabel}」` : `已发布到「${typeLabel}」`;
   if (ui.activeSheet !== 'composeSheet') {
     refreshCurrentTab();
-    notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
+    notifyToast(doneText, 'green');
     if (!IN_SHOWCASE) syncFromCloud(true);
     return;
   }
@@ -565,7 +672,7 @@ async function submitNewPost() {
   renderPulseAndCategories();
   switchTab('feed');
   fx('send');
-  notifyToast(`已发布到「${TYPE_LABELS[t]}」`, 'green');
+  notifyToast(doneText, 'green');
 
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
 }
@@ -611,13 +718,42 @@ function handleComposeSwitchClick(e) {
 
   if (e.target.closest('#composeAnonSwitch')) {
     if (ui.compose.visibility === 'friends') return true;
-    ui.compose.isAnonymous = !ui.compose.isAnonymous;
-    $('#composeAnonSwitch').classList.toggle('on', ui.compose.isAnonymous);
-    $('#composeAnonSwitch').setAttribute('aria-checked', String(ui.compose.isAnonymous));
-    saveComposeDraft();
+    if (ui.compose.isAnonymous) {
+      // 再点一次开关等于「保持匿名」
+      showAnonConfirm($('#composeAnonConfirm')?.hidden !== false);
+      return true;
+    }
+    setComposeAnonymous(true);
+    return true;
+  }
+
+  const anonChoice = e.target.closest('[data-anon-confirm]');
+  if (anonChoice) {
+    const reveal = anonChoice.dataset.anonConfirm === 'reveal';
+    showAnonConfirm(false);
+    if (reveal) setComposeAnonymous(false);
+    $('#composeAnonSwitch')?.focus();
     return true;
   }
   return false;
+}
+
+// 勾了「价格当面谈」就不用再填价格：价格框变灰、提示写「面议」
+function syncPriceNegotiable() {
+  const box = $('#f_negotiable');
+  const price = $('#f_price');
+  if (!box || !price) return;
+  price.disabled = box.checked;
+  price.placeholder = box.checked ? '面议，不用填' : '免费送填 0';
+}
+
+function setComposeAnonymous(on) {
+  ui.compose.isAnonymous = on;
+  const sw = $('#composeAnonSwitch');
+  sw.classList.toggle('on', on);
+  sw.setAttribute('aria-checked', String(on));
+  saveComposeDraft();
+  syncComposeIdentity();
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：发帖可见范围。返回 true 表示已处理。

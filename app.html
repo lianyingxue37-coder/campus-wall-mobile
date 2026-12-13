@@ -310,8 +310,11 @@
         <div class="sheet-grabber-zone" data-sheet-drag="composeSheet"><div class="sheet-grabber"></div></div>
         <div class="sheet-title-bar">
           <button type="button" class="sheet-text-btn cancel" data-close-sheet>取消</button>
-          <span class="sheet-title">投递到校园墙</span>
-          <button type="button" class="sheet-text-btn" id="submitPostBtn">发布</button>
+          <span class="sheet-title compose-sheet-title">
+            <span>投递到校园墙</span>
+            <span class="compose-identity" id="composeIdentity"></span>
+          </span>
+          <button type="button" class="sheet-text-btn" id="submitPostBtn" aria-describedby="composeIdentity">发布</button>
         </div>
       </div>
       <div id="composeProgress" hidden>

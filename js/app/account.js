@@ -48,8 +48,9 @@ function resetToGuest({ closeSheets = true } = {}) {
   ui.ai.status = null;
   ui.ai.roleplay = null;
   ui.ai.rpEditor = null;
-  ui.ai.celebrate = null;
   ui.ai.deepThink = false;
+  // 当前付款单、订单列表、倒计时、到账轮询都属于上一个账号
+  resetAiPayState();
   $('#aiChatInput').value = '';
   $('#chatInput').value = '';
   $('#chatSheetBody').replaceChildren();
@@ -376,6 +377,8 @@ function handleAccountClick(e) {
 
     task
       .then(() => {
+        // 登录前留下的付款状态（比如登录失效后没清干净）一律不带给新账号
+        resetAiPayState();
         closeAllSheets();
         restoreMessageOutbox();
         syncHeaderAvatar();

@@ -6,6 +6,8 @@
 'use strict';
 
 // ─── 渲染：集市与校园服务（Hub） ───────────────────────────
+const MARKET_CATEGORY_ICONS = { 数码: '📱', 教材: '📚', 代步: '🚲', 日用: '🧺' };
+
 function renderHub() {
   const reportedSet = new Set(appState.reportedIds || []);
   const visible = appState.posts.filter((p) => !reportedSet.has(p.id));
@@ -54,13 +56,20 @@ function renderHub() {
           ${items
           .map((p) => {
             const m = p.meta || {};
-            const img = (p.media && p.media[0]) || D.MEDIA_MAP.ipad;
+            const img = p.media && p.media[0];
+            // 没配图就放中性的分类占位，不再拿平板示例图冒充实物
+            const cover = img
+              ? `<img class="market-tile-img" src="${esc(img)}" alt="闲置实拍" />`
+              : `<div class="market-tile-img market-tile-noimg" role="img" aria-label="没有实拍图">
+                   <span aria-hidden="true">${MARKET_CATEGORY_ICONS[m.category] || '🛍️'}</span>
+                   <small>没有实拍图</small>
+                 </div>`;
             return `
                 <article class="market-tile lg-tactile ${m.sold ? 'sold' : ''}" data-action="detail" data-id="${p.id}">
-                  <img class="market-tile-img" src="${esc(img)}" alt="闲置实拍" />
+                  ${cover}
                   <div class="market-tile-body">
                     <div class="market-tile-title">${esc(p.content)}</div>
-                    <div class="market-tile-price tabular-nums">${m.sold ? '已售出' : `¥${Number(m.price || 0).toLocaleString()}`}</div>
+                    <div class="market-tile-price tabular-nums">${m.sold ? '已售出' : esc(marketPriceText(m))}</div>
                     <div class="market-tile-meta">
                       <span>${esc(m.condition || '9成新')}</span>
                       <span>${esc(p.author)}</span>
