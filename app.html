@@ -155,6 +155,7 @@
           </div>
 
           <!-- X 风格高对比时间线动态流 -->
+          <div class="feed-stale-notice" id="feedStaleNotice" role="status" hidden></div>
           <div class="feed-list x-timeline" id="feedList"></div>
         </section>
 
@@ -603,10 +604,12 @@
           </div>
         </div>
         <div class="update-modal-notes" id="updateModalNotes"></div>
+        <div class="update-modal-hint" id="updateModalHint" hidden></div>
         <div class="update-modal-actions">
-          <button type="button" class="friend-mini-btn muted lg-tactile" id="updateLaterBtn" style="height:40px;flex:1">稍后再说</button>
-          <button type="button" class="friend-mini-btn primary lg-tactile" id="updateNowBtn" style="height:40px;flex:1.5">立即更新</button>
+          <button type="button" class="friend-mini-btn muted lg-tactile" id="updateLaterBtn" style="height:44px;flex:1">稍后再说</button>
+          <button type="button" class="friend-mini-btn primary lg-tactile" id="updateNowBtn" style="height:44px;flex:1.5">立即更新</button>
         </div>
+        <button type="button" class="update-web-btn lg-tactile" id="updateWebBtn" hidden>先用网页版</button>
       </div>
     </div>
   </div>

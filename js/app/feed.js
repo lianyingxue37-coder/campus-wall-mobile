@@ -60,13 +60,15 @@ function renderStructuredModule(post) {
       `;
   }
 
+  // 匿名帖拿不到作者身份，没法私信：联系按钮换成去评论区留言，不打开没有收件人的私聊
+  const anonContact = !isMine && post.isAnonymous;
   if (post.type === 'lost') {
     const isFound = m.lostKind === 'found';
     const label = m.resolved ? '已找回' : isFound ? '拾到招领' : '急寻失物';
     const ctaText = isMine
       ? m.resolved ? '重新开启' : '标记已找回'
-      : m.resolved ? '已完结' : isFound ? '联系认领' : '提供线索';
-    const ctaAction = isMine ? 'toggle-resolved' : m.resolved ? 'detail' : 'claim';
+      : m.resolved ? '已完结' : anonContact ? '留言联系' : isFound ? '联系认领' : '提供线索';
+    const ctaAction = isMine ? 'toggle-resolved' : m.resolved ? 'detail' : anonContact ? 'comment-contact' : 'claim';
     return `
         <div class="structured-box">
           <div class="lost-row">
@@ -75,7 +77,7 @@ function renderStructuredModule(post) {
                 <span class="lost-status-dot ${m.resolved ? 'resolved' : ''}"></span>
                 <span>${esc(m.itemName || '校园物品')} · ${label}</span>
               </div>
-              <div class="lost-meta-line">📍 ${esc(m.location || '校内')}</div>
+              <div class="lost-meta-line">📍 ${esc(m.location || '校内')}${anonContact && !m.resolved ? ' · 匿名发布，在评论区联系' : ''}</div>
             </div>
             <button type="button" class="cta-chip ${m.resolved ? 'muted' : 'orange'} lg-tactile"
               data-action="${ctaAction}" data-id="${post.id}">
@@ -89,8 +91,8 @@ function renderStructuredModule(post) {
   if (post.type === 'market') {
     const ctaText = isMine
       ? m.sold ? '重新上架' : '标记已出'
-      : m.sold ? '已出' : '想要 · 私聊';
-    const ctaAction = isMine ? 'toggle-sold' : 'inquire';
+      : m.sold ? '已出' : anonContact ? '留言联系' : '想要 · 私聊';
+    const ctaAction = isMine ? 'toggle-sold' : anonContact ? 'comment-contact' : 'inquire';
     return `
         <div class="structured-box">
           <div class="market-row">
@@ -99,7 +101,7 @@ function renderStructuredModule(post) {
                 <span class="price-now">${esc(marketPriceText(m))}</span>
                 ${m.originalPrice ? `<span class="price-orig">¥${Number(m.originalPrice).toLocaleString()}</span>` : ''}
               </div>
-              <div class="market-meta">${esc(m.condition || '成色良好')} · ${esc(m.campus || '校内面交')}</div>
+              <div class="market-meta">${esc(m.condition || '成色良好')} · ${esc(m.campus || '校内面交')}${anonContact && !m.sold ? ' · 匿名发布，在评论区联系' : ''}</div>
             </div>
             <button type="button" class="cta-chip ${m.sold ? 'muted' : 'green'} lg-tactile"
               data-action="${ctaAction}" data-id="${post.id}" ${!isMine && m.sold ? 'disabled' : ''}>
@@ -277,6 +279,7 @@ function renderPostCard(post, options = {}) {
                 <span class="x-author-name" ${userAttr}>${esc(post.author)}${postTitleBadge}</span>
                 ${officialPill}
                 ${schoolBadge}
+                ${options.mention ? `<span class="x-mention-badge">${esc(options.mention)}</span>` : ''}
                 ${post.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}
                 ${isFriendsOnly ? '<span class="x-vis-badge">👥 好友可见</span>' : ''}
                 <span class="x-author-sub">· ${D.formatRelativeTime(post.createdAt)}</span>
@@ -368,6 +371,15 @@ function matchesFeedSchool(p, school) {
   const kw = school === 'zihua' ? '子华' : '三彩';
   const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
   return hay.includes(kw);
+}
+
+// 学校频道里，作者不是这所学校（或匿名，不按匿名资料猜学校）、只是正文或标签提到校名的帖子，
+// 卡片上标「提到某校」，和作者本校的帖子区分开（审查第 19 项）。筛选范围和热榜服务端保持一致，不变。
+function schoolMentionLabel(p, school = ui.feedSchool) {
+  if (school === 'all' || isOfficialPost(p)) return '';
+  const kw = school === 'zihua' ? '子华' : '三彩';
+  if (!p.isAnonymous && String(p.college || '').includes(kw)) return '';
+  return `提到${kw}`;
 }
 
 // ─── 渲染：X 风格双流时间线 Feed ───────────────────────────
@@ -487,7 +499,7 @@ function renderFeed() {
   const animateEnter = ui.feedAnimateNext;
   ui.feedAnimateNext = false;
   // 逐条比较替换，没变的帖子原样保留，不再整列重画（见 live-list.js）
-  const added = patchListHtml(feedEl, `${suggestHtml}${list.map((p) => renderPostCard(p)).join('')}`);
+  const added = patchListHtml(feedEl, `${suggestHtml}${list.map((p) => renderPostCard(p, { mention: schoolMentionLabel(p) })).join('')}`);
   animateFeedInsertions(added, animateEnter);
 }
 

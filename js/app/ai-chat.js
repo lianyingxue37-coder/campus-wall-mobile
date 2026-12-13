@@ -46,6 +46,8 @@ function loadAiHistory() {
       const firstMsgs = Array.isArray(legacy) ? legacy.slice(-24) : [];
       list = [{ id: `s_${Date.now()}`, title: firstMsgs[0] ? firstMsgs[0].content.slice(0, 8) : '会话 1', messages: firstMsgs }];
     }
+    // 重新生成到一半应用被关掉：新回答没收完，把原来的回答放回去（审查第 15 项）
+    list.forEach((s) => (s.messages || []).forEach((m) => settleRegeneration(m, 'stopped')));
     const maxS = getAiMaxSessions();
     ui.ai.sessions = list.slice(0, Math.max(1, maxS === 3 ? 3 : list.length));
     if (!ui.ai.sessions.some((s) => s.id === ui.ai.activeSessionId)) {
@@ -442,7 +444,8 @@ function saveAiHistory() {
   try {
     const cur = (ui.ai.sessions || []).find((s) => s.id === ui.ai.activeSessionId);
     if (cur) {
-      cur.messages = (ui.ai.messages || []).filter((m) => m.content || m.outcome).slice(-24);
+      // previous：正在重新生成的那条，旧回答挂在它身上，应用中途被关也找得回来
+      cur.messages = (ui.ai.messages || []).filter((m) => m.content || m.outcome || m.previous).slice(-24);
       const firstUser = cur.messages.find((m) => m.role === 'user');
       if (firstUser && (!cur.title || /^会话\s*\d+$/.test(cur.title))) {
         const scene = aiScenario(firstUser.scene);
@@ -629,7 +632,8 @@ function renderAiMessages(body, msgs, prefix = '') {
       }
       const isLast = idx === msgs.length - 1;
       const isStreamingThis = isLast && ui.ai.sending;
-      const interrupted = m.outcome === 'stopped' ? '已停止生成'
+      const interrupted = m.outcome === 'stopped'
+        ? (!m.content && isLast ? '已停止生成。接着提问不会带上这个问题，想再问一次就点「重新生成」' : '已停止生成')
         : m.outcome === 'unavailable' ? 'AI 额度服务暂不可用，请稍后重试'
         : m.content ? '连接中断，已保留收到的内容' : '没有收到回复';
       const innerHtml = m.content
@@ -694,20 +698,38 @@ function ownsAiRequest(request) {
     request.session === ui.ai.activeSessionId;
 }
 
+// 重新生成：新回答完整收到才替换旧回答；失败、停止或中途离开，旧回答原样放回（审查第 15 项）。
+// 返回 true 表示放回了旧回答。
+function settleRegeneration(reply, outcome) {
+  const prev = reply && reply.previous;
+  if (!prev) return false;
+  delete reply.previous;
+  if (!outcome && reply.content) return false;
+  reply.content = prev.content;
+  if (prev.outcome) reply.outcome = prev.outcome;
+  else delete reply.outcome;
+  return true;
+}
+
 function finishAiRequest(request, outcome = '', error = null) {
   if (request !== activeAiRequest) return;
   const current = ownsAiRequest(request);
   activeAiRequest = null;
   ui.ai.sending = false;
   showAiProgress();
+  // 切走了会话也要先把旧回答放回原处，下次保存时一起存下
+  const restored = settleRegeneration(request.reply, outcome || (error ? 'failed' : ''));
   if (!current) return;
-  if (outcome) request.reply.outcome = outcome;
+  if (outcome && !restored) request.reply.outcome = outcome;
   saveAiHistory();
   renderAiChatBody();
   renderAiSessionBar();
+  if (restored && !error) notifyToast('已停止重新生成，保留了原来的回答', 'blue');
   if (error) {
     fx('warn');
-    notifyToast(error.message || '连接中断，可重新生成', 'orange');
+    notifyToast(restored
+      ? `${error.message || '连接中断'}。已保留原来的回答`
+      : error.message || '连接中断，可重新生成', 'orange');
     if (error.code === 'QUOTA_EXCEEDED' && ui.activeSheet === 'aiChatSheet') openAiSubSheet();
     if (error.code === 'ROLEPLAY_LOCKED') {
       // 服务器说没有月卡（或已到期）：顶部状态栏换成「已暂停 · 续费月卡」
@@ -727,7 +749,21 @@ function stopAiPrompt() {
   finishAiRequest(current, 'stopped');
 }
 
-function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
+// 发给模型的上下文：只带有回答的那几轮。停在第一个字之前、或没收到回复的问题不带，
+// 不然下一个问题会连着上一个没答的问题一起发出去（审查第 22 项）；想再问就点「重新生成」。
+function aiContextMessages(all, reply) {
+  return all
+    .filter((m, i) => {
+      if (!m.content) return false;
+      if (m.role !== 'user') return true;
+      const next = all[i + 1];
+      return next === reply || Boolean(next && next.role === 'assistant' && next.content);
+    })
+    .slice(-14)
+    .map(({ role, content }) => ({ role, content }));
+}
+
+function sendAiPrompt(rawText, { scenario = ui.ai.scenario, previous = null } = {}) {
   const text = String(rawText || '').trim();
   if (!text || ui.ai.sending || ui.ai.rpEditor || !requireAuth('和蓝色大肥鱼聊天')) return false;
   const sess = currentAiSession();
@@ -739,6 +775,7 @@ function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
     renderAiScenarioRow();
   }
   const reply = { role: 'assistant', content: '' };
+  if (previous && previous.content) reply.previous = { content: previous.content, outcome: previous.outcome || '' };
   const request = {
     controller: new AbortController(), uid: getActiveUser()?.id,
     session: ui.ai.activeSessionId, deepThink: ui.ai.deepThink, reply, roleplay,
@@ -757,8 +794,7 @@ function sendAiPrompt(rawText, { scenario = ui.ai.scenario } = {}) {
 async function streamAiReply(request) {
   const { reply, controller, deepThink, roleplay } = request;
   // 中途停止等状态只用于本地展示，不进入下一轮提示词。
-  const messages = ui.ai.messages.filter((m) => m.content).slice(-14)
-    .map(({ role, content }) => ({ role, content }));
+  const messages = aiContextMessages(ui.ai.messages, reply);
   const replyIdx = ui.ai.messages.length - 1;
   const updateReply = (fullText) => {
     if (!ownsAiRequest(request) || !fullText) return;
@@ -829,10 +865,11 @@ function handleAiChatClick(e) {
     if (lastUserIdx >= 0) {
       const last = msgs[lastUserIdx];
       const scene = aiScenario(last.scene);
+      // 旧回答先挂在新回答上，新回答完整收到才替换
+      const previous = msgs[lastUserIdx + 1]?.role === 'assistant' ? msgs[lastUserIdx + 1] : null;
       ui.ai.messages.splice(lastUserIdx);
-      saveAiHistory();
       fx('refresh');
-      sendAiPrompt(scene ? last.raw : last.content, { scenario: scene ? scene.key : '' });
+      sendAiPrompt(scene ? last.raw : last.content, { scenario: scene ? scene.key : '', previous });
     }
     return true;
   }
@@ -873,12 +910,11 @@ function handleAiChatClick(e) {
 }
 
 async function copyAiReply(text, button) {
-  try {
-    await navigator.clipboard.writeText(text);
+  if (await copyText(text)) {
     fx('like');
     flipCopyButton(button);
-  } catch {
-    notifyToast('无法访问剪贴板，请长按回复选择复制', 'orange');
+  } else {
+    notifyToast('没能自动复制，请长按回复文字手动复制', 'orange');
   }
 }
 

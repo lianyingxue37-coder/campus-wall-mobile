@@ -215,14 +215,18 @@
   $('#copyDevQqBtn')?.addEventListener('click', () => copy('1139631444', '已复制官方 QQ 群号：1139631444'));
 
   // ─── 读取最新 Release 版本号 ───────────────────────────────
+  // 顶部和下载区用同一个版本号：页面里写的是这次网站发布的版本（升级版本号时一起改），
+  // 读到 GitHub 上最新安装包后两处都换成安装包的版本，免得上面写一个、下面写另一个（审查第 26 项）
   fetch('https://api.github.com/repos/lianyingxue37-coder/campus-wall-mobile/releases/latest')
     .then((r) => (r.ok ? r.json() : null))
     .then((rel) => {
       if (!rel) return;
       const apk = (rel.assets || []).find((a) => /\.apk$/i.test(a.name));
       if (apk) {
+        const tag = /^v?\d+\.\d+\.\d+$/.test(rel.tag_name || '') ? `v${rel.tag_name.replace(/^v/, '')}` : '';
         $('#apkDownloadBtn').href = apk.browser_download_url;
-        $('#apkMeta').textContent = `${rel.tag_name} · ${(apk.size / 1048576).toFixed(2)} MB · 固定签名，覆盖升级保留数据`;
+        $('#apkMeta').textContent = `${tag || rel.tag_name} · ${(apk.size / 1048576).toFixed(2)} MB · 固定签名，覆盖升级保留数据`;
+        if (tag && $('#heroVersion')) $('#heroVersion').textContent = tag;
       }
     })
     .catch(() => {});

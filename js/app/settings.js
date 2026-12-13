@@ -16,7 +16,7 @@ function renderSettingsSheet() {
   const me = getActiveUser();
   const prefs = appState.preferences;
   const blocked = appState.blockedUsers || [];
-  const hasDraft = Boolean(loadComposeDraft());
+  const draftCount = composeDraftCount();
   const reportedCount = (appState.reportedIds || []).length;
 
   $('#settingsSheetBody').innerHTML = `
@@ -283,9 +283,9 @@ function renderSettingsSheet() {
         <div class="setting-row" style="cursor:pointer" id="settingsClearDraftRow">
           <div>
             <div class="setting-label">发帖草稿箱</div>
-            <div class="setting-sub">${hasDraft ? '存在 1 份未发布的草稿，点击可清空' : '当前无未发布草稿'}</div>
+            <div class="setting-sub">${draftCount ? `有 ${draftCount} 份没发布的草稿，点这里全部清空` : '当前没有未发布的草稿'}</div>
           </div>
-          <span style="font-size:12.5px;color:${hasDraft ? 'var(--hig-red)' : 'var(--hig-text-4)'};font-weight:600">${hasDraft ? '清空' : '空'}</span>
+          <span class="draft-clear-hint ${draftCount ? 'on' : ''}">${draftCount ? '全部清空' : '空'}</span>
         </div>
         <div class="setting-row" style="cursor:pointer" id="clearCacheRow">
           <div>
@@ -413,12 +413,25 @@ function handleSettingsClick(e) {
     return true;
   }
   if (e.target.closest('#clearDraftBtn') || e.target.closest('#settingsClearDraftRow')) {
-    clearComposeDraft();
-    ui.compose.draftText = '';
-    ui.compose.draftTags = '';
-    if (ui.activeSheet === 'composeSheet') renderComposeForm();
-    if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
-    notifyToast('发帖草稿已清空', 'blue');
+    // 发帖页里的「清空这份」只清当前类型；设置页清掉全部草稿。清掉就找不回，先确认
+    const all = Boolean(e.target.closest('#settingsClearDraftRow'));
+    const count = composeDraftCount();
+    if (all && !count) return true;
+    window.confirmCampusAction(all
+      ? { title: `清空全部 ${count} 份发帖草稿？`, detail: '正文、标签和填好的选项都会删掉，清空后找不回来。', cancel: '保留草稿', accept: '全部清空' }
+      : { title: '清空这份草稿？', detail: '正文、标签和填好的选项都会删掉，清空后找不回来。', cancel: '继续编辑', accept: '清空' })
+      .then((yes) => {
+        if (!yes) return;
+        clearComposeDraft(all ? '*' : undefined);
+        ui.compose.draftText = '';
+        ui.compose.draftTags = '';
+        ui.compose.draftFields = {};
+        ui.compose.restored = false;
+        ui.compose.photoLost = false;
+        if (ui.activeSheet === 'composeSheet') renderComposeForm(false);
+        if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+        notifyToast(all ? '全部发帖草稿已清空' : '这份草稿已清空', 'blue');
+      });
     return true;
   }
   if (e.target.closest('#clearCacheRow')) {
@@ -470,6 +483,11 @@ function handleSettingsClick(e) {
   }
   if (e.target.closest('#updateNowBtn')) {
     applyAppUpdate();
+    return true;
+  }
+  // iPhone 安装包：新版装好之前先去网页版用，强制更新时也不会被卡住
+  if (e.target.closest('#updateWebBtn')) {
+    window.open(PUBLIC_APP_URL, '_blank', 'noopener');
     return true;
   }
   return false;
@@ -651,17 +669,13 @@ function handlePreferenceClick(e) {
     return true;
   }
   if (e.target.closest('#copyDevContactRow') && !e.target.closest('[data-stop-prop]')) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText('18530993088').catch(() => {});
-    }
-    notifyToast('已复制开发者电话：18530993088', 'blue');
+    copyText('18530993088').then((ok) =>
+      notifyToast(ok ? '已复制开发者电话：18530993088' : '没能自动复制，开发者电话是 18530993088', ok ? 'blue' : 'orange'));
     return true;
   }
   if (e.target.closest('#copyDevQqRow')) {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText('1139631444').catch(() => {});
-    }
-    notifyToast('已复制官方 QQ 群号：1139631444', 'blue');
+    copyText('1139631444').then((ok) =>
+      notifyToast(ok ? '已复制官方 QQ 群号：1139631444' : '没能自动复制，官方 QQ 群号是 1139631444', ok ? 'blue' : 'orange'));
     return true;
   }
   if (e.target.closest('#iosPwaGuideRow')) {

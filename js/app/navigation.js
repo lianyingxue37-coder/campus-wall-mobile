@@ -25,6 +25,11 @@ function rememberSheetForBack(nextSheetId) {
   if (sheetBackStack.length > SHEET_BACK_LIMIT) sheetBackStack.shift();
 }
 
+// 登录成功后看要不要退回上一页（account.js）
+function hasSheetToReturnTo() {
+  return sheetBackStack.length > 0;
+}
+
 // shell.js 的 closeAllSheets 整体关闭时调用
 function forgetSheetBackStack() {
   sheetBackStack.length = 0;

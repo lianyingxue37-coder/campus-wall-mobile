@@ -489,7 +489,13 @@ function bindPullToRefresh() {
         await ptrLand(synced, startedAt);
         scrollViewport.style.transform = '';
         ptrReset();
-        if (!synced) notifyToast('网络波动，没刷新成功，过一会儿再下拉试试', 'orange');
+        if (!synced && appState.posts.length && $('#feedStaleNotice')) {
+          // 有旧帖时把结果写在列表上方（几点的内容 + 重新同步），不再另弹提示
+          ui.cloudSyncNoticeForced = true;
+          renderFeedStaleNotice();
+        } else if (!synced) {
+          notifyToast('网络波动，没刷新成功，过一会儿再下拉试试', 'orange');
+        }
       })();
     } else {
       scrollViewport.style.transform = '';

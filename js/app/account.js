@@ -7,9 +7,11 @@
 
 // ─── SHEET 5：校园个人账号登录 / 注册 ──────────────────────
 // welcome：打开 App 时自动弹出的那一次，标题换成欢迎语，返回键换成「先逛逛」。
-function openAuthSheet(mode = 'login', { welcome = false } = {}) {
+function openAuthSheet(mode = 'login', { welcome = false, resume = null } = {}) {
   ui.authMode = mode;
   ui.authWelcome = welcome;
+  ui.authResume = resume;
+  ui.authForm = null;
   renderAuthSheet();
   const title = $('#authSheet .sheet-title');
   if (title) title.textContent = welcome ? '欢迎来到纸飞机' : '校园账号';
@@ -29,6 +31,20 @@ function promptSignUpOnLaunch() {
     sessionStorage.setItem(AUTH_WELCOME_KEY, '1');
   } catch {}
   openAuthSheet('register', { welcome: true });
+}
+
+// 登录后退回的那一页还是游客时画的：大肥鱼对话换成这个账号的会话，订阅页重新加载
+function refreshSheetAfterLogin() {
+  if (ui.activeSheet === 'aiChatSheet') {
+    loadAiHistory();
+    renderAiScenarioRow();
+    renderAiStatusStrip();
+    renderAiSessionBar();
+    renderAiChatBody();
+    refreshAiStatus().catch(() => {});
+  } else if (ui.activeSheet === 'aiSubSheet') {
+    refreshAiSubData();
+  }
 }
 
 // 退出登录或登录失效后，清掉上一个账号的私信、好友和拉黑列表，回到游客状态。
@@ -53,6 +69,7 @@ function resetToGuest({ closeSheets = true } = {}) {
   resetAiPayState();
   $('#aiChatInput').value = '';
   $('#chatInput').value = '';
+  ui.chatDrafts = {};
   $('#chatSheetBody').replaceChildren();
   $('#chatSheetTitle').textContent = '私信';
   $('#chatNewMessages').hidden = true;
@@ -90,14 +107,33 @@ window.addEventListener('campus-auth-expired', () => {
 const isValidPhoneAccount = (value) => /^1[3-9]\d{9}$/.test(String(value).replace(/\D/g, ''));
 const isValidEmailAccount = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value));
 
+// 切换登录 / 注册、手机号 / 邮箱时留住已经填的昵称、学校、年级（不敏感的）；
+// 密码不留，换了账号方式时账号也不留（手机号和邮箱格式不同）（审查第 23 项）
+function keepAuthFields({ channelChanged = false } = {}) {
+  const prev = ui.authForm || {};
+  const val = (id, fallback = '') => {
+    const el = $(id);
+    return el ? el.value : fallback;
+  };
+  ui.authForm = {
+    account: channelChanged ? '' : val('#authAccountInput', prev.account || ''),
+    nick: val('#authNickInput', prev.nick || ''),
+    college: val('#authCollegeInput', prev.college || ''),
+  };
+}
+
 function renderAuthSheet() {
   const isReg = ui.authMode === 'register';
   const isPhone = ui.authChannel === 'phone';
+  const form = ui.authForm || {};
+  const resume = ui.authResume;
   $('#authSheetBody').innerHTML = `
       ${
         ui.authWelcome
           ? `<p class="auth-welcome-lead">注册后就能发帖、评论和私信同学。<br />已有账号就点「登录账号」。</p>`
-          : ''
+          : resume
+            ? `<p class="auth-welcome-lead">登录后回到刚才的「${esc(resume.label)}」，已经填好的内容不会丢。</p>`
+            : ''
       }
       <div class="school-auth-pill-wrap">
         <div class="school-auth-pill">
@@ -131,11 +167,11 @@ function renderAuthSheet() {
           <label class="field-label">手机号码</label>
           <div class="phone-input-row">
             <span class="phone-prefix tabular-nums">+86</span>
-            <input class="field-input tabular-nums" id="authAccountInput" type="tel" inputmode="numeric" maxlength="11" placeholder="输入 11 位中国大陆手机号" autocomplete="tel" />
+            <input class="field-input tabular-nums" id="authAccountInput" type="tel" inputmode="numeric" maxlength="11" placeholder="输入 11 位中国大陆手机号" autocomplete="tel" value="${esc(form.account || '')}" />
           </div>`
           : `
           <label class="field-label">邮箱地址</label>
-          <input class="field-input" id="authAccountInput" type="email" placeholder="输入邮箱地址（如 you@school.edu.cn）" autocomplete="email" style="margin-bottom:10px" />`
+          <input class="field-input" id="authAccountInput" type="email" placeholder="输入邮箱地址（如 you@school.edu.cn）" autocomplete="email" style="margin-bottom:10px" value="${esc(form.account || '')}" />`
       }
 
         <label class="field-label">登录密码</label>
@@ -145,7 +181,7 @@ function renderAuthSheet() {
         isReg
           ? `
           <label class="field-label">昵称</label>
-          <input class="field-input" id="authNickInput" placeholder="如：小陈 / 晚风" style="margin-bottom:10px" />
+          <input class="field-input" id="authNickInput" placeholder="如：小陈 / 晚风" style="margin-bottom:10px" value="${esc(form.nick || '')}" />
           <label class="field-label">所属学校（发帖自动亮出对应校徽）</label>
           <div class="school-picker-grid">
             <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '子华中学' ? 'active' : ''}" data-auth-school="子华中学">
@@ -159,7 +195,7 @@ function renderAuthSheet() {
             </button>
           </div>
           <label class="field-label">年级与班级（可选）</label>
-          <input class="field-input" id="authCollegeInput" placeholder="如：八年级 · 3班 / 九年级 / 校友" />
+          <input class="field-input" id="authCollegeInput" placeholder="如：八年级 · 3班 / 九年级 / 校友" value="${esc(form.college || '')}" />
         `
           : ''
       }
@@ -310,6 +346,7 @@ function handleAccountClick(e) {
 
   const authTab = e.target.closest('[data-auth-mode]');
   if (authTab) {
+    keepAuthFields();
     ui.authMode = authTab.dataset.authMode;
     renderAuthSheet();
     return true;
@@ -317,6 +354,8 @@ function handleAccountClick(e) {
 
   const channelBtn = e.target.closest('[data-auth-channel]');
   if (channelBtn) {
+    const changed = channelBtn.dataset.authChannel !== ui.authChannel;
+    keepAuthFields({ channelChanged: changed });
     ui.authChannel = channelBtn.dataset.authChannel;
     renderAuthSheet();
     return true;
@@ -377,9 +416,15 @@ function handleAccountClick(e) {
 
     task
       .then(() => {
+        const resume = ui.authResume;
+        ui.authResume = null;
+        ui.authForm = null;
         // 登录前留下的付款状态（比如登录失效后没清干净）一律不带给新账号
         resetAiPayState();
-        closeAllSheets();
+        // 从别的页面（比如帖子详情、大肥鱼对话）点进来登录的：退回那一页，写到一半的内容还在
+        if (resume && hasSheetToReturnTo()) goBackOneLevel();
+        else closeAllSheets();
+        refreshSheetAfterLogin();
         restoreMessageOutbox();
         syncHeaderAvatar();
         refreshCurrentTab();
@@ -391,6 +436,8 @@ function handleAccountClick(e) {
             : `欢迎回来，${meNow ? meNow.name : ''}`,
           'green'
         );
+        // 再把原来那一步打开（只打开，不提交）
+        if (resume && resume.run) resume.run();
       })
       .catch((err) => {
         btn.disabled = false;

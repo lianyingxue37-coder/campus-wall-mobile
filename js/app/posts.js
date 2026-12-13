@@ -7,9 +7,22 @@
 
 // ─── SHEET 2：帖子详情、评论回复与本人删除/他人举报 ────────
 // sourceCard：从列表里点的那张卡片，给了就从它的位置展开（motion-pack.js）
+const COMMENT_PLACEHOLDER = '写下温暖的评论...';
+
+// 匿名帖没法私信作者：打开详情，把光标放进评论框，说明留言作者能在通知里看到
+function contactViaComment(post) {
+  if (!requireAuth('留言联系', () => contactViaComment(post))) return;
+  if (ui.activeSheet !== 'detailSheet' || ui.detailPostId !== post.id) openDetailSheet(post.id);
+  const input = $('#commentInput');
+  if (!input) return;
+  input.placeholder = '留言联系，TA 会收到通知';
+  input.focus({ preventScroll: true });
+}
+
 function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
+  $('#commentInput').placeholder = COMMENT_PLACEHOLDER;
   ui.detailPostId = postId;
   ui.detailReporting = false;
   const me = getActiveUser();
@@ -165,16 +178,18 @@ function openEditPostSheet(postId) {
   openSheet('editPostSheet');
 }
 
-function tryOpenPendingDeepLink() {
+// afterSync：刚同步完云端还是找不到这条帖子，就说清楚为什么打不开，不再停在首页没反应
+function tryOpenPendingDeepLink({ afterSync = false } = {}) {
   const targetId = ui.pendingDeepLinkPostId;
   if (!targetId) return;
-  if (appState.posts.some((p) => p.id === targetId)) {
-    ui.pendingDeepLinkPostId = null;
-    openDetailSheet(targetId);
-    try {
-      history.replaceState(null, '', `${location.pathname}${location.search}`);
-    } catch {}
-  }
+  const found = appState.posts.some((p) => p.id === targetId);
+  if (!found && !afterSync) return;
+  ui.pendingDeepLinkPostId = null;
+  try {
+    history.replaceState(null, '', `${location.pathname}${location.search}`);
+  } catch {}
+  if (found) openDetailSheet(targetId);
+  else notifyToast('这条分享的帖子打不开：可能已经删除，或只有作者的好友能看', 'orange');
 }
 
 // ─── 帖子业务动作处理 ──────────────────────────────────────
@@ -408,16 +423,19 @@ async function handleAction(action, postId, targetEl) {
     } else if (post.meta.takenSeats < post.meta.totalSeats) {
       post.meta.joined = true;
       post.meta.takenSeats += 1;
-      openOrCreateChat(
-        post.author,
-        post.college,
-        post.avatarBg,
-        post.avatarText,
-        `拼车 · ${post.meta.from} → ${post.meta.to} (${post.meta.departTime})`,
-        `同学你好，我已加入你的拼车行程（${post.meta.departTime}），届时提前联系～`,
-        false,
-        post.isAnonymous ? '' : post.authorId
-      );
+      // 匿名行程没有收件人，不建私聊；开场白只预填，不替用户发
+      if (!post.isAnonymous && post.authorId) {
+        openOrCreateChat(
+          post.author,
+          post.college,
+          post.avatarBg,
+          post.avatarText,
+          `拼车 · ${post.meta.from} → ${post.meta.to} (${post.meta.departTime})`,
+          `同学你好，我已加入你的拼车行程（${post.meta.departTime}），届时提前联系～`,
+          false,
+          post.authorId
+        );
+      }
       notifyToast(`已上车！已在「消息」建立联系会话`, 'green');
     }
     save();
@@ -441,8 +459,15 @@ async function handleAction(action, postId, targetEl) {
     return;
   }
 
+  if (action === 'comment-contact') {
+    contactViaComment(post);
+    return;
+  }
+
   if (action === 'inquire') {
-    if (!requireAuth('发起私信')) return;
+    if (post.isAnonymous || !post.authorId) return contactViaComment(post);
+    if (!requireAuth('发起私信', () => handleAction('inquire', postId))) return;
+    if (post.authorId === getActiveUser()?.id) return notifyToast('这是你自己发的闲置', 'blue');
     openOrCreateChat(
       post.author,
       post.college,
@@ -451,13 +476,15 @@ async function handleAction(action, postId, targetEl) {
       `闲置 · ${marketPriceText(post.meta)} ${post.content.slice(0, 18)}...`,
       `同学你好！我在纸飞机看到你出的闲置（${marketPriceText(post.meta)}），请问还在吗？`,
       true,
-      post.isAnonymous ? '' : post.authorId
+      post.authorId
     );
     return;
   }
 
   if (action === 'claim') {
-    if (!requireAuth('联系认领')) return;
+    if (post.isAnonymous || !post.authorId) return contactViaComment(post);
+    if (!requireAuth('联系认领', () => handleAction('claim', postId))) return;
+    if (post.authorId === getActiveUser()?.id) return notifyToast('这是你自己发的失物招领', 'blue');
     openOrCreateChat(
       post.author,
       post.college,
@@ -466,7 +493,7 @@ async function handleAction(action, postId, targetEl) {
       `失物招领 · ${post.meta.itemName}`,
       `同学你好！关于你在「${post.meta.location}」发布的「${post.meta.itemName}」，我想核对认领一下～`,
       true,
-      post.isAnonymous ? '' : post.authorId
+      post.authorId
     );
     return;
   }

@@ -10,41 +10,118 @@ function composeDraftKey(uid = getActiveUser()?.id) {
   return uid && !IN_SHOWCASE ? `campus_wall_compose_draft_v2_${uid}` : '';
 }
 
-function loadComposeDraft() {
+// 草稿按账号、按帖子类型各存一份：写闲置不会盖掉没写完的投票（审查第 8 项）。
+// 存正文、标签、各类型自己的字段（投票选项、价格、成色…）、可见范围、匿名和内置配图；
+// 相册里选的实拍图存不进本机草稿，只记下「选过图」，恢复时提醒重新选。
+function readDraftStore(uid = getActiveUser()?.id) {
+  const key = composeDraftKey(uid);
+  if (!key) return { current: '', drafts: {} };
   try {
-    const key = composeDraftKey();
-    if (!key) return null;
     const raw = JSON.parse(localStorage.getItem(key) || 'null');
-    return raw && (raw.text || raw.tags) ? raw : null;
-  } catch {
-    return null;
-  }
+    if (raw && raw.drafts && typeof raw.drafts === 'object') return { current: raw.current || '', drafts: raw.drafts };
+    // 2.12.12 及以前：每个账号只有一份草稿
+    if (raw && (raw.text || raw.tags)) {
+      const type = raw.type || 'confess';
+      return { current: type, drafts: { [type]: { ...raw, type } } };
+    }
+  } catch {}
+  return { current: '', drafts: {} };
+}
+
+function writeDraftStore(store, uid = getActiveUser()?.id) {
+  const key = composeDraftKey(uid);
+  if (!key) return;
+  try {
+    if (Object.keys(store.drafts).length) localStorage.setItem(key, JSON.stringify(store));
+    else localStorage.removeItem(key);
+  } catch {}
+}
+
+function draftHasContent(draft) {
+  return Boolean(draft && (String(draft.text || '').trim() || String(draft.tags || '').trim()
+    || Object.keys(draft.fields || {}).length));
+}
+
+function composeDraftCount() {
+  return Object.values(readDraftStore().drafts).filter(draftHasContent).length;
+}
+
+function latestDraftType(store) {
+  return Object.values(store.drafts).sort((a, b) => (b.savedAt || 0) - (a.savedAt || 0))[0]?.type || '';
+}
+
+// 不传类型：上次在写的那份
+function loadComposeDraft(type) {
+  const store = readDraftStore();
+  const draft = store.drafts[type || store.current];
+  return draftHasContent(draft) ? draft : null;
+}
+
+// 只记用户改过的字段：没动过的默认值（如「AA 拼车」「9 成新」）不算草稿内容
+function composeFieldValues() {
+  const fields = {};
+  document.querySelectorAll('#composeSheetBody [id^="f_"]').forEach((el) => {
+    if (el.type === 'checkbox') {
+      if (el.checked !== el.defaultChecked) fields[el.id] = el.checked;
+    } else if (el.tagName === 'SELECT') {
+      const initial = [...el.options].find((o) => o.defaultSelected) || el.options[0];
+      if (el.value !== initial?.value) fields[el.id] = el.value;
+    } else if (el.value !== el.defaultValue) {
+      fields[el.id] = el.value;
+    }
+  });
+  return fields;
 }
 
 function saveComposeDraft() {
   const uid = getActiveUser()?.id;
-  const key = composeDraftKey(uid);
-  if (!key || uid !== ui.compose.ownerId) return;
-  try {
-    const text = $('#composeText')?.value ?? ui.compose.draftText;
-    const tags = $('#composeTags')?.value ?? ui.compose.draftTags;
-    if (!text.trim() && !tags.trim()) {
-      localStorage.removeItem(key);
-      return;
-    }
-    const { type, visibility, isAnonymous } = ui.compose;
-    localStorage.setItem(
-      key,
-      JSON.stringify({ type, visibility, isAnonymous, text, tags, savedAt: Date.now() })
-    );
-  } catch {}
+  if (!composeDraftKey(uid) || uid !== ui.compose.ownerId) return;
+  const store = readDraftStore(uid);
+  const type = ui.compose.type;
+  const formOpen = Boolean($('#composeText'));
+  const draft = {
+    type,
+    visibility: ui.compose.visibility,
+    isAnonymous: ui.compose.isAnonymous,
+    text: $('#composeText')?.value ?? ui.compose.draftText,
+    tags: $('#composeTags')?.value ?? ui.compose.draftTags,
+    fields: formOpen ? composeFieldValues() : ui.compose.draftFields || {},
+    mediaId: ui.compose.mediaId || '',
+    hadPhoto: Boolean(ui.compose.uploadedPhoto || ui.compose.photoLost),
+    savedAt: Date.now(),
+  };
+  if (draftHasContent(draft)) {
+    store.drafts[type] = draft;
+    store.current = type;
+  } else {
+    delete store.drafts[type];
+    if (store.current === type) store.current = latestDraftType(store);
+  }
+  writeDraftStore(store, uid);
 }
 
-function clearComposeDraft() {
-  try {
-    const key = composeDraftKey();
-    if (key) localStorage.removeItem(key);
-  } catch {}
+// type 为 '*' 时清掉这个账号的全部草稿（设置页）；不传就清当前类型这一份
+function clearComposeDraft(type = ui.compose.type) {
+  const store = readDraftStore();
+  if (type === '*') store.drafts = {};
+  else delete store.drafts[type];
+  store.current = store.drafts[store.current] ? store.current : latestDraftType(store);
+  writeDraftStore(store);
+}
+
+// 把一份草稿（或空白）放进发帖页的状态；字段在 renderComposeForm(false) 时填回表单
+function applyComposeDraft(draft, { anonymous = false } = {}) {
+  const me = getActiveUser();
+  ui.compose.visibility = draft?.visibility || 'public';
+  // 记录公开时的匿名选择，临时切到好友圈时不覆盖它。
+  ui.compose.isAnonymous = anonymous || (draft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon)));
+  ui.compose.mediaId = draft?.mediaId && D.MEDIA_MAP[draft.mediaId] ? draft.mediaId : '';
+  ui.compose.uploadedPhoto = null;
+  ui.compose.photoLost = Boolean(draft?.hadPhoto);
+  ui.compose.draftText = draft?.text || '';
+  ui.compose.draftTags = draft?.tags || '';
+  ui.compose.draftFields = draft?.fields || {};
+  ui.compose.restored = Boolean(draft);
 }
 
 // ─── 发帖身份：标题下和发布键上一直写着这条会以什么身份、发到哪里 ───────────
@@ -115,19 +192,14 @@ const COMPOSE_PLACEHOLDERS = {
 // anonymous：从首页「匿名」筛选点加号进来，沿用匿名的意图（有草稿也一样，匿名只会更保密）
 function openComposeSheet(presetType, { anonymous = false } = {}) {
   if (publishingPost) return notifyToast('上一条动态正在发布，请稍候', 'blue');
-  if (!requireAuth('发布校园动态')) return;
+  if (!requireAuth('发布校园动态', () => openComposeSheet(presetType, { anonymous }))) return;
   const me = getActiveUser();
-  const savedDraft = !presetType && !IN_SHOWCASE ? loadComposeDraft() : null;
+  // 从集市「+ 出闲置」等入口进来时打开那个类型自己的草稿，其他类型的草稿原样留着
+  const store = readDraftStore();
   ui.compose.ownerId = me?.id || '';
   ui.compose.pinned = false;
-  ui.compose.type = presetType || (savedDraft && savedDraft.type) || 'confess';
-  ui.compose.visibility = (savedDraft && savedDraft.visibility) || 'public';
-  // 记录公开时的匿名选择，临时切到好友圈时不覆盖它。
-  ui.compose.isAnonymous = anonymous || (savedDraft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon)));
-  ui.compose.mediaId = '';
-  ui.compose.uploadedPhoto = null;
-  ui.compose.draftText = (savedDraft && savedDraft.text) || '';
-  ui.compose.draftTags = (savedDraft && savedDraft.tags) || '';
+  ui.compose.type = presetType || store.current || 'confess';
+  applyComposeDraft(loadComposeDraft(ui.compose.type), { anonymous });
   renderComposeForm(false);
   openSheet('composeSheet');
 }
@@ -139,6 +211,7 @@ function renderComposeForm(preserveFields = true) {
     : [];
   const oldTop = preserveFields ? form.scrollTop : 0;
   const t = ui.compose.type;
+  const otherDrafts = Object.values(readDraftStore().drafts).filter((d) => d.type !== t && draftHasContent(d));
   const types = [
     { id: 'confess', icon: '💘', label: '表白' },
     { id: 'secret', icon: '🌑', label: '树洞' },
@@ -299,10 +372,24 @@ function renderComposeForm(preserveFields = true) {
       </div>
 
       ${
-      ui.compose.draftText
+      ui.compose.draftText || ui.compose.restored
         ? `<div class="draft-banner">
-               <span>📝 已自动保存草稿，随时可继续编辑</span>
-               <button type="button" id="clearDraftBtn" style="border:none;background:transparent;color:var(--hig-blue);font-weight:700;cursor:pointer">清空</button>
+               <span>📝 ${ui.compose.uploadedPhoto ? '文字和选项已自动保存；实拍图存不进草稿' : '已自动保存这份草稿，随时可继续编辑'}</span>
+               <button type="button" id="clearDraftBtn" class="draft-clear-btn">清空这份</button>
+             </div>`
+        : ''
+    }
+      ${
+      ui.compose.photoLost && !ui.compose.uploadedPhoto
+        ? `<div class="draft-banner warn" role="status"><span>上次选的实拍图没能存进草稿，需要的话请重新选一张</span></div>`
+        : ''
+    }
+      ${
+      otherDrafts.length
+        ? `<div class="draft-others" role="group" aria-label="其他没写完的草稿">
+               <span>还有没写完的草稿：</span>
+               ${otherDrafts.map((d) => `<button type="button" class="draft-chip lg-tactile" data-compose-type="${esc(d.type)}">
+                 ${esc((types.find((x) => x.id === d.type) || {}).label || '动态')} · ${esc(String(d.text || d.tags || '只填了选项').trim().slice(0, 8))}</button>`).join('')}
              </div>`
         : ''
     }
@@ -393,7 +480,9 @@ function renderComposeForm(preserveFields = true) {
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
-            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '仅好友可见的帖子会显示你的昵称，不能匿名；想匿名请选「公开 · 双校广场」' : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
+            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '仅好友可见的帖子会显示你的昵称，不能匿名；想匿名请选「公开 · 双校广场」'
+              : ['market', 'lost', 'carpool'].includes(t) ? '其他同学看到「匿名同学」，但没法私信你，只能在评论区留言联系'
+                : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
           </div>
           <button type="button" class="ios-switch ${ui.compose.isAnonymous && ui.compose.visibility !== 'friends' ? 'on' : ''}" id="composeAnonSwitch"
             role="switch" aria-label="匿名发布" aria-checked="${ui.compose.isAnonymous && ui.compose.visibility !== 'friends'}"
@@ -409,7 +498,10 @@ function renderComposeForm(preserveFields = true) {
         </div>
       </div>
     `;
-  for (const [id, value] of extra) {
+  // 重画时留住表单里的字段；打开或切换到一份草稿时，填回草稿里存的字段
+  const restore = preserveFields ? extra : Object.entries(ui.compose.draftFields || {});
+  ui.compose.draftFields = {};
+  for (const [id, value] of restore) {
     const field = document.getElementById(id);
     if (!field) continue;
     if (field.type === 'checkbox') field.checked = value;
@@ -551,7 +643,8 @@ async function submitNewPost() {
 
   const me = getActiveUser();
   if (!me) {
-    openAuthSheet('login');
+    // 登录失效：登录后退回发帖页，写好的内容都在，再点一次发布才发出
+    openAuthSheet('login', { resume: { label: '发布校园动态', run: null } });
     notifyToast('请先登录校园账号后再发布', 'blue');
     return;
   }
@@ -648,9 +741,11 @@ async function submitNewPost() {
   ui.compose.pinned = false;
 
   if (!appState.posts.some((post) => post.id === newPost.id)) appState.posts.unshift(newPost);
-  clearComposeDraft();
+  clearComposeDraft(t);
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
+  ui.compose.restored = false;
+  ui.compose.photoLost = false;
   save();
   const doneText = isFriendsOnly ? `已发给好友：「${typeLabel}」，好友会看到你的昵称`
     : isAnon ? `已匿名发布到「${typeLabel}」` : `已发布到「${typeLabel}」`;
@@ -669,25 +764,65 @@ async function submitNewPost() {
   document.querySelectorAll('#sortPills .sort-pill').forEach((b) => {
     b.classList.toggle('active', b.dataset.sort === 'latest');
   });
+  // 新帖被当前学校筛选挡住（比如在「三彩」里发了不带校名的匿名帖）：切回全部学校，免得以为没发出去
+  let schoolReset = false;
+  if (ui.feedSchool !== 'all' && !matchesFeedSchool(newPost, ui.feedSchool)) {
+    ui.feedSchool = 'all';
+    $('#schoolFilterRow')?.querySelectorAll('.school-filter-chip')
+      .forEach((b) => b.classList.toggle('active', b.dataset.schoolFilter === 'all'));
+    schoolReset = true;
+  }
   renderPulseAndCategories();
   switchTab('feed');
   fx('send');
-  notifyToast(doneText, 'green');
+  notifyToast(schoolReset ? `${doneText}。这条没写校名，已切回「全部学校」` : doneText, 'green');
+  revealNewPost(newPost.id);
 
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
+}
+
+// 发布后把新帖滚到眼前并描一圈边，一眼找到刚发的那条
+function revealNewPost(postId) {
+  requestAnimationFrame(() => {
+    const card = document.querySelector(`#feedList .post-card[data-post-id="${CSS.escape(String(postId))}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'nearest', behavior: motionAllowed() ? 'smooth' : 'auto' });
+    card.classList.add('just-posted');
+    setTimeout(() => card.classList.remove('just-posted'), 2400);
+  });
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：切换发帖类型、选图、移除已上传图片。返回 true 表示已处理。
 function handleComposeMediaClick(e) {
   const cType = e.target.closest('[data-compose-type]');
   if (cType) {
-    // 切换帖子类型时保留用户已输入的正文和标签草稿
+    const prevType = ui.compose.type;
+    const next = cType.dataset.composeType;
+    if (next === prevType) return true;
     ui.compose.draftText = ($('#composeText') && $('#composeText').value) || '';
     ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
-    ui.compose.type = cType.dataset.composeType;
-    if (ui.compose.type === 'secret') ui.compose.isAnonymous = true;
-    saveComposeDraft();
+    saveComposeDraft(); // 先把当前类型这份存好
+    const saved = loadComposeDraft(next);
+    ui.compose.type = next;
+    if (saved) {
+      // 那个类型有没写完的草稿：切回那一份
+      applyComposeDraft(saved);
+    } else {
+      // 没有：原来那份只有正文和标签，算「换了个类型」，正文带过去、不留重复草稿；
+      // 原来那份已经填了选项、价格等，算另起一份，它留在「还有没写完的草稿」里，新类型从空白开始
+      const prev = loadComposeDraft(prevType);
+      if (prev && Object.keys(prev.fields || {}).length) {
+        ui.compose.draftText = '';
+        ui.compose.draftTags = '';
+      } else if (prev) {
+        clearComposeDraft(prevType);
+      }
+      ui.compose.draftFields = {};
+      ui.compose.restored = false;
+      if (next === 'secret') ui.compose.isAnonymous = true;
+    }
     renderComposeForm(false);
+    saveComposeDraft();
     return true;
   }
 
@@ -695,13 +830,17 @@ function handleComposeMediaClick(e) {
   if (mThumb) {
     ui.compose.mediaId = mThumb.dataset.pickMedia;
     ui.compose.uploadedPhoto = null;
+    ui.compose.photoLost = false;
     renderComposeForm();
+    saveComposeDraft();
     return true;
   }
 
   if (e.target.closest('#removeUploadedPhotoBtn')) {
     ui.compose.uploadedPhoto = null;
+    ui.compose.photoLost = false;
     renderComposeForm();
+    saveComposeDraft();
     return true;
   }
   return false;

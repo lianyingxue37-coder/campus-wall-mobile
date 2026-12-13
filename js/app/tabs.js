@@ -269,9 +269,25 @@ function renderMessages() {
           <span style="font-size:13px;font-weight:700;color:var(--hig-blue);flex-shrink:0">开聊 ›</span>
         </article>`;
 
+    // 游客：直接给登录入口，说清登录后能做什么，不显示成「已登录但没消息」
+    if (!me && !IN_SHOWCASE) {
+      listEl.innerHTML = `
+          <div class="empty-box">
+            <div style="font-size:28px;margin-bottom:8px" aria-hidden="true">💬</div>
+            <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:6px">登录后才能私信同学</div>
+            <div style="margin-bottom:14px">登录后可以和好友 1V1 私信，收到闲置、失物的询问，也能和蓝色大肥鱼聊天。</div>
+            <button type="button" class="cta-chip blue lg-tactile" id="openLoginBtn" style="min-height:44px;padding:0 20px">登录后查看私信</button>
+          </div>`;
+      return;
+    }
     const visibleChats = appState.chats.filter((c) => !c.peerId || !isUserBlocked(c.peerId));
     if (!visibleChats.length) {
-      listEl.innerHTML = `${fishCardHtml}<div class="empty-box">暂无其他同学私信会话，去「好友」加同学或在闲置/失物/拼车中发起私聊后会实时显示在这里。</div>`;
+      listEl.innerHTML = `${fishCardHtml}
+          <div class="empty-box">
+            <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:6px">还没有私信</div>
+            <div style="margin-bottom:14px">去「好友」加几个同学，或者在闲置、失物、拼车里点「私聊」发起对话。</div>
+            <button type="button" class="cta-chip blue lg-tactile" data-goto-msgtab="friends" style="min-height:44px;padding:0 20px">去「好友」找同学</button>
+          </div>`;
       return;
     }
     // 逐条比较替换：后台每 12 秒同步时列表不再整块闪一下（见 live-list.js）

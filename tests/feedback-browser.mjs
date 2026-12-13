@@ -209,6 +209,15 @@ async function fixture({
           },
         },
       });
+      // 兜底的 execCommand('copy') 也走模拟剪贴板，权限被拒时一样失败
+      const execCommand = document.execCommand.bind(document);
+      document.execCommand = (command, ...rest) => {
+        if (command !== 'copy') return execCommand(command, ...rest);
+        if (window.rejectCopy) return false;
+        const ta = [...document.querySelectorAll('body > textarea[readonly]')].at(-1);
+        window.fakeClipboard = ta ? ta.value : '';
+        return true;
+      };
       // 只替换网络层，真实客户端仍要解析响应头、SSE 和取消信号。
       const original = window.fetch;
       window.mockAI = { requests: [], headers: null, write: null, abortCount: 0 };
@@ -268,6 +277,9 @@ async function fixture({
   await ctx.route('**/*', async route => {
     const req = route.request();
     const { pathname, origin: site } = new URL(req.url());
+    // 官网读最新安装包版本：没给 githubRelease 时按请求失败处理
+    if (site === 'https://api.github.com')
+      return state.githubRelease ? route.fulfill({ status: 200, json: state.githubRelease }) : route.fulfill({ status: 503, json: {} });
     if (site !== origin) {
       // 仅连接失败时会尝试备用代理。它也必须被本地拦截。
       if (!pathname.startsWith('/api/sb/')) errors.push('外部请求被拦截 ' + pathname);
@@ -355,7 +367,8 @@ async function fixture({
         if (state.roleplay === 'fail') return respond({ message: 'function not found' }, 404);
         return respond(state.roleplay || { allowed: false, reason: 'need_month_card' });
       }
-      if (name === 'campus_pay_codes') return respond(state.payCodes || []);
+      if (name === 'campus_pay_codes')
+        return state.failPayCodes ? respond({ message: '模拟失败' }, 500) : respond(state.payCodes || []);
       if (name === 'campus_settings' && method === 'GET' && state.afdian)
         return respond([{ key: 'afdian_pay', value: state.afdian }]);
       if (name === 'campus_pay_orders') return respond(state.orders || []);
@@ -970,7 +983,7 @@ async function AI() {
     window.rejectCopy = true;
   });
   await click('[data-ai-copy]');
-  await has('#toastText', '无法访问剪贴板');
+  await has('#toastText', '没能自动复制');
   assert.equal(await page.evaluate(() => window.fakeClipboard), undefined);
   await page.evaluate(() => {
     window.rejectCopy = false;
@@ -2405,6 +2418,408 @@ async function Admin() {
   pass('后台发闲置：0 元存成免费送、价格留空存成面议，不再都变成 50 元；分类和成色按所选保存');
   await close();
 }
+// ─── 审查第二批 ─────────────────────────────────────────────
+// 第 6、7、24 项：匿名帖去评论区联系；私聊开场白只填进输入框；游客和空收件箱各有下一步
+async function Contact() {
+  const anon = { ...post('market-anon', 'market', '九成新台灯，匿名出', { price: 20, priceMode: 'fixed', condition: '9成新' }, null), is_anonymous: true, author_name: '匿名同学' };
+  const named = post('market-named', 'market', '高一物理笔记', { price: 5, priceMode: 'fixed', condition: '8成新' });
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({ posts: [anon, named, ...seed().posts] });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  const chatsBefore = await page.evaluate(() => appState.chats.length);
+  const anonCta = get('#feedList .post-card[data-post-id="market-anon"] [data-action="comment-contact"]');
+  assert.equal((await anonCta.textContent()).trim(), '留言联系');
+  await has('#feedList .post-card[data-post-id="market-anon"] .market-meta', '匿名发布，在评论区联系');
+  await anonCta.click();
+  await visible('#detailSheet.open');
+  await page.waitForFunction(() => document.activeElement?.id === 'commentInput');
+  assert.match(await get('#commentInput').getAttribute('placeholder'), /TA 会收到通知/);
+  assert.equal(await page.evaluate(() => appState.chats.length), chatsBefore);
+  assert.equal(await page.locator('#chatSheet.open').count(), 0);
+  await capture('anon-contact');
+  pass('匿名闲置：按钮写「留言联系」，点了打开详情、光标进评论框，不建没有收件人的私聊');
+
+  await page.evaluate(() => closeAllSheets());
+  await idle('#detailSheet.open');
+  const sent = state.deliveries.length;
+  await click('#feedList .post-card[data-post-id="market-named"] [data-action="inquire"]');
+  await visible('#chatSheet.open');
+  assert.match(await get('#chatInput').inputValue(), /请问还在吗/);
+  await page.waitForTimeout(500);
+  assert.equal(state.deliveries.length, sent);
+  await click('#chatSheet .send-circle-btn');
+  for (let i = 0; i < 30 && state.deliveries.length <= sent; i++) await page.waitForTimeout(100);
+  assert.equal(state.deliveries.length, sent + 1);
+  assert.match(state.deliveries.at(-1).content, /请问还在吗/);
+  pass('点「想要 · 私聊」只把开场白填进输入框，点发送才发出');
+  await close();
+
+  const g = await fixture({ guest: true });
+  await g.visible('#authSheet.open');
+  await g.click('#authSkipBtn');
+  await g.idle('#authSheet.open');
+  await g.click('[data-tab=messages]');
+  await g.has('#msgList', '登录后才能私信同学');
+  const login = g.get('#msgList #openLoginBtn');
+  assert.ok((await login.boundingBox()).height >= 44);
+  await login.click();
+  await g.visible('#authSheet.open');
+  pass('游客的私信页：说明要登录，直接给「登录后查看私信」');
+  await g.close();
+
+  const e = await fixture({ messages: [] });
+  await e.visible('#feedList .post-card');
+  await e.page.evaluate(() => hideForegroundBanner());
+  await e.click('[data-tab=messages]');
+  await e.has('#msgList', '还没有私信');
+  await e.click('#msgList [data-goto-msgtab=friends]');
+  await e.page.waitForFunction(() => document.querySelector('#msgSegment [data-msgtab=friends]')?.classList.contains('active'));
+  pass('登录了但没有私信：引导去「好友」找同学');
+  await e.close();
+}
+
+// 第 8 项：草稿按类型各存一份（含投票选项、价格），切换不丢，实拍图要重选时说清楚
+async function Drafts() {
+  const { page, get, click, fill, visible, idle, has, capture, close } = await fixture();
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#openComposeFab');
+  await visible('#composeSheet.open');
+  await click('.compose-type-btn[data-compose-type=poll]');
+  await fill('#composeText', '周五班会选什么主题？');
+  await fill('#f_opt1', '看电影');
+  await fill('#f_opt2', '辩论赛');
+  await click('.compose-type-btn[data-compose-type=market]');
+  assert.equal(await get('#composeText').inputValue(), '');
+  await has('#composeSheetBody .draft-others', '投票');
+  await fill('#composeText', '九成新台灯');
+  await fill('#f_price', '20');
+  await capture('draft-others');
+  await click('.draft-chip[data-compose-type=poll]');
+  assert.equal(await get('#composeText').inputValue(), '周五班会选什么主题？');
+  assert.equal(await get('#f_opt1').inputValue(), '看电影');
+  assert.equal(await get('#f_opt2').inputValue(), '辩论赛');
+  const store = await page.evaluate(() => JSON.parse(localStorage.getItem(composeDraftKey())));
+  assert.deepEqual(Object.keys(store.drafts).sort(), ['market', 'poll']);
+  assert.equal(store.drafts.market.fields.f_price, '20');
+  pass('投票写到一半去写闲置：两份草稿各自留着，投票选项和价格都存下，点「还有没写完的草稿」切回去');
+
+  await page.evaluate(() => closeAllSheets());
+  await idle('#composeSheet.open');
+  await click('#openComposeFab');
+  assert.equal(await get('#composeText').inputValue(), '周五班会选什么主题？');
+  await page.evaluate(() => closeAllSheets());
+  await page.evaluate(() => {
+    const s = JSON.parse(localStorage.getItem(composeDraftKey()));
+    s.drafts.market.hadPhoto = true;
+    localStorage.setItem(composeDraftKey(), JSON.stringify(s));
+    openComposeSheet('market');
+  });
+  assert.equal(await get('#f_price').inputValue(), '20');
+  assert.equal(await get('#composeText').inputValue(), '九成新台灯');
+  await has('#composeSheetBody', '实拍图没能存进草稿');
+  pass('重新打开回到上次写的那份；从集市入口进来打开闲置那份；选过的实拍图提醒重新选');
+
+  await page.evaluate(() => { closeAllSheets(); openSettingsSheet(); });
+  await has('#settingsClearDraftRow', '有 2 份没发布的草稿');
+  await click('#settingsClearDraftRow');
+  await visible('dialog.campus-confirm[open]');
+  await has('dialog.campus-confirm[open]', '清空全部 2 份发帖草稿');
+  await click('dialog.campus-confirm[open] button[value=cancel]');
+  assert.equal(await page.evaluate(() => composeDraftCount()), 2);
+  await click('#settingsClearDraftRow');
+  await click('dialog.campus-confirm[open] button[value=accept]');
+  await page.waitForFunction(() => composeDraftCount() === 0);
+  await has('#settingsClearDraftRow', '当前没有未发布的草稿');
+  pass('设置里清空草稿先确认（写明几份、找不回来），取消就不动');
+  await close();
+}
+
+// 第 19 项：学校频道里区分作者本校和只是提到校名；发出去的帖子被筛选挡住时切回全部学校
+async function SchoolPost() {
+  const mention = { ...post('mention-sancai', 'confess', '周末去三彩实验看篮球赛'), college: '子华中学 · 八年级' };
+  const { page, state, click, fill, visible, idle, has, close } = await fixture({ posts: [mention, ...seed().posts] });
+  const publish = postCooldown(page);
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#schoolFilterRow [data-school-filter=sancai]');
+  await has('#feedList .post-card[data-post-id="mention-sancai"] .x-mention-badge', '提到三彩');
+  pass('「三彩」频道里，子华同学提到三彩的帖子标「提到三彩」');
+  await click('#openComposeFab');
+  await visible('#composeSheet.open');
+  await fill('#composeText', '今天食堂的饺子很好吃');
+  await publish();
+  await idle('#composeSheet.open');
+  await has('#toastText', '已切回「全部学校」');
+  assert.equal(await page.evaluate(() => ui.feedSchool), 'all');
+  const id = state.writes.at(-1).id;
+  await visible(`#feedList .post-card[data-post-id="${id}"]`);
+  pass('在「三彩」频道发了不带校名的帖子：切回全部学校并找到新帖，不会以为没发出去');
+  await close();
+}
+
+// 第 25 项：同步失败时列表照常显示，连续失败后写明是几点的内容并给重试，恢复后提示消失
+async function StaleFeed() {
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({ reduced: true });
+  await visible('#feedList .post-card');
+  await page.waitForFunction(() => ui.lastCloudSyncAt > 0);
+  await page.evaluate(() => hideForegroundBanner());
+  state.failFeed = true;
+  await page.evaluate(() => syncFromCloud(true));
+  assert.ok(await get('#feedStaleNotice').isHidden());
+  await page.evaluate(() => syncFromCloud(true));
+  await visible('#feedStaleNotice');
+  await has('#feedStaleNotice', '下面是今天');
+  assert.ok((await page.locator('#feedList .post-card').count()) >= 3);
+  const retry = get('#feedStaleNotice [data-retry-stale]');
+  assert.ok((await retry.boundingBox()).height >= 44);
+  await capture('stale-feed');
+  await retry.click();
+  await has('#feedStaleNotice', '还是没连上');
+  state.failFeed = false;
+  await click('#feedStaleNotice [data-retry-stale]');
+  await idle('#feedStaleNotice');
+  pass('同步连续失败：旧帖照常显示，上方写「下面是今天 几点同步的内容」和「重新同步」，恢复后提示消失');
+  await close();
+}
+
+// 第 11、13、18 项：付款页分块加载；复制按真实结果提示；小屏下单后露出付款动作，付款昵称不丢
+async function PayParts() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    failPayCodes: true,
+    afdian: { enabled: true, links: { ai_15d: 'https://afdian.com/a/test' } },
+    width: 360,
+    height: 760,
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => openAiSubSheet());
+  await visible('#aiSubSheet.open');
+  await visible('.ai-pay-method.afdian');
+  await has('#aiSubBody', '微信、支付宝收款码没加载出来');
+  assert.ok(!(await get('#aiSubBody').textContent()).includes('站长还没上传收款码'));
+  await capture('pay-parts');
+  await click('#refreshAiSubBtn');
+  await has('#toastText', '收款码没刷新成功');
+  state.failPayCodes = false;
+  state.payCodes = [{ id: 1, channel: 'wechat', amount: 8 }];
+  await click('[data-retry-pay-part=codes]');
+  await visible('.ai-pay-method.wechat');
+  assert.equal(await page.locator('[data-retry-pay-part]').count(), 0);
+  await click('#refreshAiSubBtn');
+  await has('#toastText', '订单与订阅状态已刷新');
+  pass('收款码没加载出来时爱发电照样能付，写明「没加载出来」可单独重试；全部成功才说「已刷新」');
+
+  await click('.ai-pay-method.wechat');
+  await visible('#aiActiveOrderPanel');
+  await page.waitForTimeout(600);
+  const shown = await page.evaluate(() => {
+    const view = document.querySelector('#aiSubBody').getBoundingClientRect();
+    const el = document.querySelector('#aiActiveOrderPanel [data-pay-primary]').getBoundingClientRect();
+    return el.top >= view.top && el.bottom <= view.bottom;
+  });
+  assert.ok(shown);
+  await fill('#aiPayerNoteInput', '小叶的微信');
+  await page.evaluate(() => renderAiSubBody());
+  assert.equal(await get('#aiPayerNoteInput').inputValue(), '小叶的微信');
+  pass('360×760 下单后付款动作完整露在屏幕里；重画页面后付款昵称还在');
+
+  await page.evaluate(() => { window.rejectCopy = true; });
+  await click('[data-copy-amount]');
+  await visible('.copy-fallback');
+  assert.equal(await get('.copy-fallback-input').inputValue(), '7.93');
+  assert.equal(await page.evaluate(() => window.fakeClipboard), undefined);
+  await page.evaluate(() => { window.rejectCopy = false; });
+  await click('[data-copy-amount]');
+  await has('#toastText', '已复制精确金额 7.93');
+  assert.equal(await page.evaluate(() => window.fakeClipboard), '7.93');
+  pass('复制金额：被拒时不说「已复制」，旁边摆出选好的金额；成功才提示已复制');
+
+  await click('#aiActiveOrderPanel [data-cancel-order]');
+  await idle('#aiActiveOrderPanel');
+  assert.equal(await page.evaluate(() => ui.ai.payerNote), null);
+  await click('.ai-pay-method.afdian');
+  await visible('[data-open-afdian]');
+  await page.evaluate(() => {
+    window.rejectCopy = true;
+    window.opened = [];
+    window.open = (url) => { window.opened.push(url); return null; };
+  });
+  await click('[data-open-afdian]');
+  await visible('.copy-fallback');
+  assert.equal(await get('.copy-fallback-input').inputValue(), '123456');
+  assert.equal(await page.evaluate(() => window.opened.length), 0);
+  await has('[data-open-afdian]', '我记下订单号了');
+  await click('[data-open-afdian]');
+  assert.equal(await page.evaluate(() => window.opened.length), 1);
+  pass('爱发电：订单号复制不了就先不跳走，把订单号摆出来；记下后再点才打开爱发电');
+  await close();
+}
+
+// 第 15、22 项：重新生成失败或中途停下都留着原来的回答；首字前停止的问题不带进下一轮
+async function AIKeep() {
+  const { page, click, fill, visible, idle, has, get, close } = await fixture();
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  const send = async (text, n) => {
+    await fill('#aiChatInput', text);
+    await click('#aiSendBtn');
+    await page.waitForFunction(n => mockAI.requests.length === n, n);
+  };
+  const asked = (i) => page.evaluate(i => mockAI.requests[i].messages.map(m => m.content), i);
+  await send('第一个问题', 1);
+  await click('#aiStopBtn');
+  await has('#aiChatBody', '接着提问不会带上这个问题');
+  await send('第二个问题', 2);
+  assert.deepEqual(await asked(1), ['第二个问题']);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('原来的回答', true); });
+  await idle('#aiStopBtn');
+  await has('#aiChatBody', '原来的回答');
+  pass('第一个字出来前停止：下一个问题单独发出，不连着没答的问题');
+
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 3);
+  assert.deepEqual(await asked(2), ['第二个问题']);
+  await page.evaluate(() => mockAI.headers(400));
+  await has('#toastText', '已保留原来的回答');
+  await has('#aiChatBody', '原来的回答');
+  assert.ok(!(await get('#aiChatBody').innerText()).includes('没有收到回复'));
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 4);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('新回答写到一半'); });
+  await has('#aiChatBody', '新回答写到一半');
+  await click('#aiChatSheet [data-close-sheet]');
+  await idle('#aiChatSheet.open');
+  await click('#openAiFishTopBtn');
+  await has('#aiChatBody', '原来的回答');
+  assert.ok(!(await get('#aiChatBody').innerText()).includes('新回答写到一半'));
+  const stored = await page.evaluate(() => localStorage.getItem(getAiSessionsKey()));
+  assert.ok(stored.includes('原来的回答') && !stored.includes('previous'));
+  await click('[data-ai-regen]');
+  await page.waitForFunction(() => mockAI.requests.length === 5);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('更好的回答', true); });
+  await idle('#aiStopBtn');
+  await has('#aiChatBody', '更好的回答');
+  assert.ok(!(await get('#aiChatBody').innerText()).includes('原来的回答'));
+  pass('重新生成：失败、写到一半离开再回来，都还是原来的回答；新回答完整收到才替换');
+  await close();
+}
+
+// 第 14 项：安卓、iPhone 安装包、网页各走各的更新路，iPhone 不给 APK，强制更新也有出口
+async function UpdatePlatform() {
+  const { page, get, click, visible, has, capture, close } = await fixture();
+  await visible('#feedList .post-card');
+  const platform = nativePlatform || 'web';
+  await page.evaluate(() => {
+    const rel = { latestVersion: '9.9.9', minVersion: '9.9.0', forceUpdate: true, notes: '测试更新' };
+    ui.latestRelease = rel;
+    window.opened = [];
+    window.open = (url) => { window.opened.push(url); return null; };
+    openUpdateModal(rel);
+  });
+  await visible('#updateModal');
+  const want = { android: '下载最新安卓安装包', ios: '去下载 iPhone 新版', web: '刷新到最新版' }[platform];
+  assert.equal((await get('#updateNowBtn').textContent()).trim(), want);
+  assert.ok(await get('#updateLaterBtn').isHidden());
+  await capture('update-' + platform);
+  if (platform === 'ios') {
+    await visible('#updateWebBtn');
+    await has('#updateModalHint', 'AltStore');
+    await click('#updateNowBtn');
+    const [url] = await page.evaluate(() => window.opened);
+    assert.match(url, /\/releases\/latest$/);
+    await visible('#updateModal');
+    await click('#updateWebBtn');
+    assert.equal(await page.evaluate(() => window.opened[1]), 'https://campus-wall-mobile.edgeone.dev/app.html');
+  } else {
+    assert.ok(await get('#updateWebBtn').isHidden());
+    if (platform === 'android') {
+      await click('#updateNowBtn');
+      assert.match(await page.evaluate(() => window.opened[0]), /\.apk$/);
+    }
+  }
+  pass(`${platform}：强制更新的按钮写「${want}」，走这个平台自己的更新方式`);
+  await close();
+}
+
+// 第 23 项：登录后回到原来那一步但不替你提交；换手机号 / 邮箱时昵称、年级不用重填
+async function LoginResume() {
+  const { page, state, get, click, fill, visible, idle, has, close } = await fixture({ guest: true });
+  await visible('#authSheet.open');
+  await fill('#authNickInput', '晚风');
+  await fill('#authCollegeInput', '八年级 · 3班');
+  await fill('#authPassInput', 'secret123');
+  await click('[data-auth-channel=email]');
+  assert.equal(await get('#authNickInput').inputValue(), '晚风');
+  assert.equal(await get('#authCollegeInput').inputValue(), '八年级 · 3班');
+  assert.equal(await get('#authPassInput').inputValue(), '');
+  pass('注册时换成邮箱：昵称和年级留着，密码不留');
+  await click('#authSkipBtn');
+  await idle('#authSheet.open');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#openComposeFab');
+  await visible('#authSheet.open');
+  await has('#authSheetBody', '登录后回到刚才的「发布校园动态」');
+  await click('[data-auth-channel=phone]');
+  await fill('#authAccountInput', '13800138000');
+  await fill('#authPassInput', 'abcdef');
+  await click('#authSubmitBtn');
+  await visible('#composeSheet.open');
+  assert.equal(state.writes.length, 0);
+  pass('游客点「+」：登录后直接回到发帖页，什么都不替你发');
+  await close();
+
+  const g = await fixture({ guest: true });
+  await g.visible('#authSheet.open');
+  await g.click('#authSkipBtn');
+  await g.idle('#authSheet.open');
+  await g.page.evaluate(() => hideForegroundBanner());
+  await g.click('#openAiFishTopBtn');
+  await g.visible('#aiChatSheet.open');
+  await g.fill('#aiChatInput', '帮我想个班会主题');
+  await g.click('#aiSendBtn');
+  await g.visible('#authSheet.open');
+  await g.click('[data-auth-channel=phone]');
+  await g.fill('#authAccountInput', '13800138000');
+  await g.fill('#authPassInput', 'abcdef');
+  await g.click('#authSubmitBtn');
+  await g.visible('#aiChatSheet.open');
+  assert.equal(await g.get('#aiChatInput').inputValue(), '帮我想个班会主题');
+  await g.page.waitForTimeout(300);
+  assert.equal(await g.page.evaluate(() => mockAI.requests.length), 0);
+  pass('在大肥鱼里没登录就发送：登录后退回对话，写好的问题还在输入框里，没有自动发出');
+  await g.close();
+}
+
+// 第 26 项：官网顶部和下载区是同一个版本号
+async function Landing() {
+  const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
+  const { page, state, get, close } = await fixture();
+  await page.goto(origin + '/index.html', { waitUntil: 'domcontentloaded' });
+  await page.waitForTimeout(300);
+  assert.equal(await get('#heroVersion').textContent(), 'v' + version);
+  assert.ok(!(await get('.hero-kicker').textContent()).includes('v2.9 '));
+  state.githubRelease = {
+    tag_name: 'v9.8.7',
+    assets: [{ name: 'CampusWall-Android.apk', size: 9000000, browser_download_url: 'https://github.com/x/CampusWall-Android.apk' }],
+  };
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForFunction(() => document.querySelector('#heroVersion')?.textContent === 'v9.8.7');
+  assert.ok((await get('#apkMeta').textContent()).startsWith('v9.8.7'));
+  pass('官网顶部的版本号和下载区一致：先写本次发布的版本，读到最新安装包后两处一起换');
+  await close();
+}
+
+// 第 17 项附带：分享链接指向的帖子打不开时说明原因
+async function DeepLinkMissing() {
+  const { page, has, close } = await fixture();
+  await page.goto(origin + '/app.html?from=share#no-such-post', { waitUntil: 'domcontentloaded' });
+  await has('#toastText', '这条分享的帖子打不开');
+  pass('分享链接的帖子已删除或仅好友可见：提示打不开的原因，不再停在首页没反应');
+  await close();
+}
+
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
 const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
 const run = async (test) => {
@@ -2436,6 +2851,16 @@ try {
   await run(Identity);
   await run(PayAccount);
   await run(MarketPrice);
+  await run(Contact);
+  await run(Drafts);
+  await run(SchoolPost);
+  await run(StaleFeed);
+  await run(PayParts);
+  await run(AIKeep);
+  await run(UpdatePlatform);
+  await run(LoginResume);
+  await run(Landing);
+  await run(DeepLinkMissing);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);
   assert.deepEqual(errors, []);

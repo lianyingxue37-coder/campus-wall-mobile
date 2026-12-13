@@ -19,6 +19,10 @@ const Feedback = window.CampusFeedback;
 const urlParams = new URLSearchParams(window.location.search);
 const IN_SHOWCASE = urlParams.get('showcase') === '1' || window.self !== window.top;
 const IS_CAPACITOR = Boolean(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+// 安装包装在哪个系统上：'android' | 'ios'；网页（包括 iPhone 加到主屏幕的）是 'web'。更新方式按它分开（审查第 14 项）
+const APP_PLATFORM = IS_CAPACITOR
+  ? (window.Capacitor.getPlatform ? window.Capacitor.getPlatform() : 'android')
+  : 'web';
 const IS_STANDALONE =
   (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
   window.navigator.standalone === true;
@@ -225,6 +229,10 @@ const ui = {
   cloudSyncingFirst: false,
   cloudSyncFailed: false,
   lastCloudSyncAt: 0,
+  cloudSyncFailStreak: 0,   // 连续同步失败次数，成功后归零
+  cloudSyncNoticeForced: false, // 手动刷新失败：不等第二次失败，马上说明列表是旧的
+  feedRetrying: false,
+  feedRetryFailed: false,
   latestRelease: null,
   swWaitingWorker: null,
   feedAnimateNext: true,
@@ -430,10 +438,12 @@ function getActiveUser() {
   };
 }
 
-function requireAuth(actionLabel) {
+// 没登录先去登录。登录后回到原来的页面，resume 再把原来那一步打开（比如发帖页），
+// 填好的内容都留着，但不会替你点发送 / 提交（审查第 23 项）。
+function requireAuth(actionLabel, resume = null) {
   if (IN_SHOWCASE) return true;
   if (getActiveUser()) return true;
-  openAuthSheet('login');
+  openAuthSheet('login', { resume: { label: actionLabel, run: typeof resume === 'function' ? resume : null } });
   notifyToast(`请先登录校园账号后再${actionLabel}`, 'blue');
   return false;
 }

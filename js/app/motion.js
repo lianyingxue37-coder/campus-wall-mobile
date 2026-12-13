@@ -483,6 +483,37 @@ async function copyPostText(post) {
   }
 }
 
+// 复制文字，返回是否真的复制成功：先试系统剪贴板，不行再用临时文本框。提示要按这个结果写（审查第 13 项）
+async function copyText(text) {
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {}
+  return copyWithTextarea(text);
+}
+
+// 复制不了时：在按钮所在那一块下面摆一个只读文本框，文字已选中，长按就能手动复制
+function showCopyFallback(anchor, text, label) {
+  document.querySelectorAll('.copy-fallback').forEach((el) => el.remove());
+  if (!anchor || !anchor.isConnected) {
+    notifyToast(`没能自动复制${label}：${text}`, 'orange');
+    return;
+  }
+  const host = anchor.closest('[data-copy-host]') || anchor.parentElement;
+  const box = document.createElement('div');
+  box.className = 'copy-fallback';
+  box.setAttribute('role', 'status');
+  box.innerHTML = `<span>没能自动复制${esc(label)}，长按下面的文字手动复制</span>
+    <input class="copy-fallback-input" readonly value="${esc(text)}" aria-label="${esc(label)}" />`;
+  host.after(box);
+  const input = box.querySelector('input');
+  input.focus({ preventScroll: true });
+  input.select();
+  box.scrollIntoView({ block: 'nearest' });
+}
+
 // 没有剪贴板权限或旧 WebView 时的兜底：临时文本框 + execCommand('copy')
 function copyWithTextarea(text) {
   const ta = document.createElement('textarea');

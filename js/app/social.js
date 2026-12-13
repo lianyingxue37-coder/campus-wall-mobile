@@ -32,8 +32,10 @@ function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBa
     if (peerUserId && !chat.peerId) chat.peerId = peerUserId;
     if (contextBadge) chat.contextBadge = contextBadge;
   }
+  // 开场白只填进输入框，用户自己改、自己点发送才发出（审查第 7 项）
   if (starterMsg) {
-    sendChatText(starterMsg, { chat, generated: true });
+    ui.chatDrafts = ui.chatDrafts || {};
+    ui.chatDrafts[chat.id] = starterMsg;
   }
   save();
   if (openNow) openChatSheet(chat.id);
@@ -54,7 +56,7 @@ function restoreMessageOutbox() {
 }
 
 function openChatWithUser(uid, contextBadge = '好友私聊') {
-  if (!requireAuth('发起私信')) return;
+  if (!requireAuth('发起私信', () => openChatWithUser(uid, contextBadge))) return;
   const me = getActiveUser();
   if (me && uid === me.id) {
     notifyToast('不能给自己发私信哦', 'orange');
@@ -87,6 +89,11 @@ function openChatSheet(chatId) {
 
   $('#chatSheetTitle').textContent = chat.peerName;
   renderChatMessages(chat, true);
+  const draft = ui.chatDrafts?.[chatId];
+  if (draft) {
+    $('#chatInput').value = draft;
+    delete ui.chatDrafts[chatId];
+  }
   openSheet('chatSheet');
 }
 
@@ -510,16 +517,14 @@ function handleForwardAndFriendClick(e) {
   const copyLinkBtn = e.target.closest('#copyForwardLinkBtn');
   if (copyLinkBtn && ui.forwardingPostId) {
     const link = publicPostUrl(ui.forwardingPostId);
-    const done = () => {
-      fx('like');
-      flipCopyButton(copyLinkBtn);
-    };
-    const fallback = () => {
-      if (copyWithTextarea(link)) done();
-      else notifyToast(`没能写入剪贴板，请手动复制：${link}`, 'orange');
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link).then(done, fallback);
-    else fallback();
+    copyText(link).then((ok) => {
+      if (ok) {
+        fx('like');
+        flipCopyButton(copyLinkBtn);
+      } else {
+        showCopyFallback(copyLinkBtn, link, '帖子链接');
+      }
+    });
     return true;
   }
 

@@ -183,16 +183,45 @@ function hideUpdatePill() {
   wrap.classList.add('hidden');
 }
 
+const ANDROID_APK_URL = 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk';
+const IOS_RELEASE_URL = 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest';
+const UPDATE_LINK_RE = /^https:\/\//i;
+
+// 三个平台各走各的更新路：安卓下 APK；iPhone 安装包去发布页下 IPA（不能给 APK，也不能热更新）；
+// 网页清缓存刷新。每条路都有能打开的地址，强制更新时不会卡在一个点不动的弹窗上。
+function updatePlan(rel) {
+  if (APP_PLATFORM === 'android') {
+    return { label: '下载最新安卓安装包', url: UPDATE_LINK_RE.test(rel?.apkUrl || '') ? rel.apkUrl : ANDROID_APK_URL };
+  }
+  if (APP_PLATFORM === 'ios') {
+    return {
+      label: '去下载 iPhone 新版',
+      url: UPDATE_LINK_RE.test(rel?.iosUrl || '') ? rel.iosUrl : IOS_RELEASE_URL,
+      hint: 'iPhone 安装包要用 AltStore、SideStore 等自签工具重新安装。装好之前，可以先用网页版。',
+      web: PUBLIC_APP_URL,
+    };
+  }
+  return { label: '刷新到最新版', url: '' };
+}
+
 function openUpdateModal(rel) {
   const modal = $('#updateModal');
   if (!modal || !rel) return;
   const isForce = Boolean(rel.forceUpdate && rel.minVersion && compareVersions(APP_VERSION, rel.minVersion) < 0);
+  const plan = updatePlan(rel);
   $('#updateModalTitle').textContent = `发现纸飞机 v${rel.latestVersion}`;
   $('#updateModalSub').textContent = `当前 v${APP_VERSION} → 最新 v${rel.latestVersion}`;
   $('#updateModalNotes').textContent = rel.notes || '包含交互动画打磨、网络加速优化与问题修复，推荐立即更新。';
+  const hint = $('#updateModalHint');
+  if (hint) {
+    hint.textContent = plan.hint || '';
+    hint.hidden = !plan.hint;
+  }
+  const webBtn = $('#updateWebBtn');
+  if (webBtn) webBtn.hidden = !plan.web;
   const laterBtn = $('#updateLaterBtn');
   if (laterBtn) laterBtn.style.display = isForce ? 'none' : '';
-  $('#updateNowBtn').textContent = IS_CAPACITOR ? '下载最新安卓安装包' : '立即热更新刷新';
+  $('#updateNowBtn').textContent = plan.label;
   modal.hidden = false;
   modal.classList.remove('hidden');
 }
@@ -226,14 +255,14 @@ function maybePromptUpdate(rel, manual = false) {
 
 async function applyAppUpdate() {
   const rel = ui.latestRelease;
-  if (IS_CAPACITOR) {
-    const targetUrl =
-      (rel && rel.apkUrl) ||
-      'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk';
-    closeUpdateModal();
+  const plan = updatePlan(rel);
+  if (plan.url) {
+    const isForce = Boolean(rel?.forceUpdate && rel.minVersion && compareVersions(APP_VERSION, rel.minVersion) < 0);
+    // 强制更新时弹窗留着：装好新版之前，回到应用还能再点一次
+    if (!isForce) closeUpdateModal();
     hideUpdatePill();
-    notifyToast('正在打开新版安装包下载…', 'blue');
-    window.open(targetUrl, '_blank', 'noopener');
+    notifyToast(APP_PLATFORM === 'ios' ? '正在打开 iPhone 新版的下载页…' : '正在打开新版安装包下载…', 'blue');
+    window.open(plan.url, '_blank', 'noopener');
     return;
   }
   // 网页版 / iPhone PWA：清理旧 Service Worker 缓存并秒切最新线上版本
@@ -253,6 +282,59 @@ async function applyAppUpdate() {
 }
 
 let feedRequest = 0;
+// 同步失败但手上有旧帖：列表照常显示；连续失败两次（或手动刷新失败）后，在列表上方写明
+// 这是几点同步的内容，并给「重新同步」；同步恢复后提示自己消失（审查第 25 项）。
+const FEED_SYNCED_AT_KEY = 'campus_wall_feed_synced_at_v1';
+
+function feedSyncedAt() {
+  if (ui.lastCloudSyncAt) return ui.lastCloudSyncAt;
+  try {
+    return Number(localStorage.getItem(FEED_SYNCED_AT_KEY)) || 0;
+  } catch {
+    return 0;
+  }
+}
+
+function syncedAtText(ts) {
+  if (!ts) return '之前';
+  const d = new Date(ts);
+  const dayStart = new Date();
+  dayStart.setHours(0, 0, 0, 0);
+  const clock = formatClockHHMM(ts);
+  if (ts >= dayStart.getTime()) return `今天 ${clock} `;
+  if (ts >= dayStart.getTime() - 86400000) return `昨天 ${clock} `;
+  return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${clock} `;
+}
+
+function renderFeedStaleNotice() {
+  const el = $('#feedStaleNotice');
+  if (!el) return;
+  const failing = ui.cloudSyncFailStreak > 0;
+  const show = !IN_SHOWCASE && appState.posts.length > 0 && failing
+    && (ui.cloudSyncFailStreak >= 2 || ui.cloudSyncNoticeForced);
+  el.hidden = !show;
+  if (!show) {
+    el.innerHTML = '';
+    return;
+  }
+  const reason = navigator.onLine === false ? '现在离线' : ui.feedRetryFailed ? '还是没连上校园墙' : '没连上校园墙';
+  el.innerHTML = `<span class="feed-stale-text">${reason}，下面是${syncedAtText(feedSyncedAt())}同步的内容</span>
+    <button type="button" class="feed-stale-retry lg-tactile" data-retry-stale ${ui.feedRetrying ? 'disabled' : ''}>${ui.feedRetrying ? '正在同步…' : '重新同步'}</button>`;
+}
+
+async function retryStaleFeed() {
+  if (ui.feedRetrying) return;
+  ui.feedRetrying = true;
+  ui.feedRetryFailed = false;
+  renderFeedStaleNotice();
+  if (Cloud?.resetRoutes) Cloud.resetRoutes();
+  const ok = await syncFromCloud(true);
+  ui.feedRetrying = false;
+  ui.feedRetryFailed = !ok;
+  if (!ok) ui.cloudSyncNoticeForced = true;
+  renderFeedStaleNotice();
+}
+
 async function syncFromCloud(silent = false) {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return false;
   const request = ++feedRequest;
@@ -267,6 +349,13 @@ async function syncFromCloud(silent = false) {
     ui.cloudSyncingFirst = false;
     ui.cloudSyncFailed = false;
     ui.lastCloudSyncAt = Date.now();
+    ui.cloudSyncFailStreak = 0;
+    ui.cloudSyncNoticeForced = false;
+    ui.feedRetryFailed = false;
+    try {
+      localStorage.setItem(FEED_SYNCED_AT_KEY, String(ui.lastCloudSyncAt));
+    } catch {}
+    renderFeedStaleNotice();
     const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
     const nextPosts = cloudPosts.map((cp) => {
       const old = prevMap.get(cp.id);
@@ -279,13 +368,16 @@ async function syncFromCloud(silent = false) {
     appState.posts = nextPosts;
     save();
     refreshCurrentTab();
-    tryOpenPendingDeepLink();
+    tryOpenPendingDeepLink({ afterSync: true });
     if (!silent) notifyToast('校园动态已同步', 'green');
     return true;
   } catch (err) {
     if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
     ui.cloudSyncingFirst = false;
     ui.cloudSyncFailed = true;
+    ui.cloudSyncFailStreak = (ui.cloudSyncFailStreak || 0) + 1;
+    if (!silent) ui.cloudSyncNoticeForced = true;
+    renderFeedStaleNotice();
     if (appState.posts.length === 0) refreshCurrentTab();
     if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
     return false;
@@ -298,4 +390,5 @@ function syncOfflineBanner() {
   const isOnline = navigator.onLine !== false;
   el.hidden = isOnline;
   el.classList.toggle('hidden', isOnline);
+  renderFeedStaleNotice();
 }

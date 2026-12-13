@@ -945,10 +945,11 @@ body.reduce-fx .hot-rank::after {
   white-space: nowrap;
 }
 .cta-chip.blue { background: var(--hig-blue); color: #fff; }
-.cta-chip.green { background: var(--hig-green); color: #fff; }
-.cta-chip.orange { background: var(--hig-orange); color: #fff; }
+/* 系统绿、系统橙上的白字只有 2.2:1，换成深一档（白字 5.4:1、5.2:1） */
+.cta-chip.green { background: #1d7a36; color: #fff; }
+.cta-chip.orange { background: #b25000; color: #fff; }
 .cta-chip.indigo { background: var(--hig-indigo); color: #fff; }
-.cta-chip.purple { background: var(--hig-purple); color: #fff; }
+.cta-chip.purple { background: #8e3cb8; color: #fff; }
 .cta-chip.muted {
   background: var(--hig-card);
   color: var(--hig-text-2);
@@ -6239,3 +6240,171 @@ body.theme-dark .anon-confirm-btn.reveal { color: #ff6961; }
 body.theme-dark .market-tile-price { color: #ff6961; }
 .market-tile-noimg span { font-size: 28px; line-height: 1; }
 .market-tile-noimg small { font-size: 12px; font-weight: 600; }
+
+/* ─── 审查第二批：草稿、学校提及、匿名帖留言联系 ─── */
+.draft-clear-btn {
+  border: none;
+  background: transparent;
+  color: #0066cc;
+  font-weight: 700;
+  min-height: 36px;
+  padding: 0 6px;
+  cursor: pointer;
+}
+body.theme-dark .draft-clear-btn { color: #4da3ff; }
+/* 草稿横幅原来系统蓝配浅蓝底 3.5:1，换成 4.8:1 */
+.draft-banner { color: #0066cc; }
+body.theme-dark .draft-banner { color: #4da3ff; }
+.draft-banner.warn { background: rgba(255, 149, 0, 0.12); color: #8a4600; }
+body.theme-dark .draft-banner.warn { color: #ffb340; }
+.draft-others {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  font-size: 12.5px;
+  color: var(--hig-text-2);
+}
+.draft-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--hig-border-strong);
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+/* 卡片上的小标签：系统紫 3.55:1、系统绿 2.0:1 太浅，换成 4.8:1 以上，字号不小于 11px */
+.anon-pill { font-size: 11px; color: #7a35a3; }
+body.theme-dark .anon-pill { color: #dcb0f5; }
+.x-vis-badge { font-size: 11px; color: #1d7a36; }
+body.theme-dark .x-vis-badge { color: #6fe08c; }
+.x-mention-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--hig-blue-soft);
+  color: #0066cc;
+}
+body.theme-dark .x-mention-badge { color: #4da3ff; }
+.post-card.just-posted { box-shadow: inset 0 0 0 2px #0066cc; transition: box-shadow 0.3s ease; }
+body.theme-dark .post-card.just-posted { box-shadow: inset 0 0 0 2px #4da3ff; }
+/* 同步失败、手上是旧帖时列表上方的说明 */
+.feed-stale-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 16px 10px;
+  padding: 4px 4px 4px 12px;
+  border-radius: 14px;
+  background: rgba(255, 149, 0, 0.12);
+  color: #8a4600;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.feed-stale-notice[hidden] { display: none; }
+body.theme-dark .feed-stale-notice { color: #ffb340; }
+.feed-stale-retry {
+  flex: none;
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: #0066cc;
+  font-weight: 700;
+  font-size: 14px;
+  cursor: pointer;
+}
+body.theme-dark .feed-stale-retry { color: #4da3ff; }
+.feed-stale-retry:disabled { color: var(--hig-text-3); cursor: default; }
+/* 订阅页：分块加载的说明、复制按钮、复制不了时的手动复制框 */
+.pay-part-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 2px 2px 2px 12px;
+  border-radius: 12px;
+  background: rgba(255, 149, 0, 0.12);
+  color: #8a4600;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+body.theme-dark .pay-part-note { color: #ffb340; }
+.pay-part-retry,
+.pay-copy-btn {
+  flex: none;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  color: #0066cc;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+body.theme-dark .pay-part-retry,
+body.theme-dark .pay-copy-btn { color: #4da3ff; }
+.copy-fallback {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 13px;
+  color: var(--hig-text-2);
+  text-align: left;
+}
+.copy-fallback-input {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hig-border-strong);
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  font-size: 16px;
+  font-variant-numeric: tabular-nums;
+  user-select: all;
+  -webkit-user-select: all;
+}
+.ai-order-code-box:has(.pay-copy-btn) { padding: 0 2px 0 14px; }
+/* 更新弹窗：iPhone 安装包的说明和「先用网页版」 */
+.update-modal-hint {
+  margin: -4px 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--hig-text-2);
+}
+.update-modal-hint[hidden],
+.update-web-btn[hidden] { display: none; }
+.update-web-btn {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  border: none;
+  background: transparent;
+  color: #0066cc;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+}
+body.theme-dark .update-web-btn { color: #4da3ff; }
+.draft-clear-hint { font-size: 13px; font-weight: 600; color: var(--hig-text-3); }
+.draft-clear-hint.on { color: #c4271c; }
+body.theme-dark .draft-clear-hint.on { color: #ff6961; }
+/* 左边说明文字长时，右边按钮不被挤窄、字不溢出 */
+.lost-row > div,
+.market-row > div { min-width: 0; }
+.lost-row > .cta-chip,
+.market-row > .cta-chip { flex: none; }

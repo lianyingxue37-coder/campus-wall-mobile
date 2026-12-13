@@ -180,6 +180,9 @@ function bindEvents() {
     if (!event.target.closest('[data-retry-feed]') || ui.cloudSyncingFirst) return;
     syncFromCloud(true);
   });
+  $('#feedStaleNotice')?.addEventListener('click', (event) => {
+    if (event.target.closest('[data-retry-stale]')) retryStaleFeed();
+  });
   $('#hubQuickPostBtn')?.addEventListener('click', () => openComposeSheet(ui.hubTab));
 
   $('#pulseStrip').addEventListener('click', (e) => {
@@ -237,6 +240,11 @@ function bindEvents() {
     renderHub();
   });
 
+  // 空收件箱里的「去「好友」找同学」：等同点上面的「好友」分页
+  $('#msgList').addEventListener('click', (e) => {
+    const go = e.target.closest('[data-goto-msgtab]');
+    if (go) $(`#msgSegment [data-msgtab="${go.dataset.gotoMsgtab}"]`)?.click();
+  });
   $('#msgSegment').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-msgtab]');
     if (!btn) return;
@@ -279,9 +287,13 @@ function bindEvents() {
     notifyToast('已清空当前会话', 'blue');
   });
   $('#openAiSubBtn')?.addEventListener('click', () => openAiSubSheet());
-  $('#refreshAiSubBtn')?.addEventListener('click', () => {
+  // 只有全部加载成功才说「已刷新」；有没刷新成功的，页面里那一块写着原因和「重试」
+  $('#refreshAiSubBtn')?.addEventListener('click', async () => {
     fx('refresh');
-    openAiSubSheet().then(() => notifyToast('订单与订阅状态已刷新', 'green'));
+    const failed = await openAiSubSheet();
+    if (!failed) return;
+    if (!failed.length) notifyToast('订单与订阅状态已刷新', 'green');
+    else notifyToast(`${failed.map((p) => PAY_PARTS[p].label).join('、')}没刷新成功，可以在页面里单独点「重试」`, 'orange');
   });
 
   $('#submitPostBtn').addEventListener('click', submitNewPost);
@@ -420,6 +432,8 @@ function bindEvents() {
       ui.compose.draftTags = ($('#composeTags') && $('#composeTags').value) || '';
       saveComposeDraft();
     }
+    // 投票选项、价格、地点这些字段也进草稿
+    if (e.target?.id?.startsWith('f_')) saveComposeDraft();
   });
 
   window.addEventListener('offline', () => {
@@ -628,6 +642,11 @@ function bindEvents() {
   $('#composeSheetBody').addEventListener('change', async (e) => {
     if (e.target?.id === 'f_negotiable') {
       syncPriceNegotiable();
+      saveComposeDraft();
+      return;
+    }
+    if (e.target?.id?.startsWith('f_')) {
+      saveComposeDraft();
       return;
     }
     if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {

@@ -20,16 +20,99 @@ const PAY_APPS = {
   alipay: { name: '支付宝', scheme: 'alipays://platformapi/startapp?saId=10000007' },
 };
 
+// ─── 订阅页的五块数据各自加载（审查第 11 项） ───────────────────────────────
+// 额度、套餐、收款码、订单记录、爱发电互不牵连：哪块失败只影响哪块，加载到的照常显示。
+// 「没配置」（请求成功但没有）和「没加载出来」（请求失败）分开说；失败时留着这个账号上次的数据，写明是几点的，并且每块都能单独重试。
+const PAY_PARTS = {
+  status: {
+    label: '额度',
+    // fetchAiStatus 出错时返回 null，这里当作失败
+    load: () => Cloud.fetchAiStatus().then((v) => {
+      if (!v) throw new Error('empty');
+      return v;
+    }),
+    apply: (v) => { ui.ai.status = v; },
+  },
+  plans: { label: '套餐', load: () => Cloud.fetchPayPlans(), apply: (v) => { if (v && v.length) ui.ai.plans = v; } },
+  codes: { label: '收款码', load: () => Cloud.fetchPayCodes(), apply: (v) => { ui.ai.codes = v || []; } },
+  orders: { label: '订单记录', load: () => Cloud.fetchMyPayOrders(), apply: (v) => { ui.ai.orders = v || []; } },
+  afdian: {
+    label: '爱发电',
+    load: () => (Cloud.fetchAfdianConfig ? Cloud.fetchAfdianConfig() : Promise.resolve(null)),
+    apply: (v) => { ui.ai.afdian = v; },
+  },
+};
+
+// { state: 'loading' | 'ok' | 'error', at: 上次成功的时间 }
+function payPart(part) {
+  return (ui.ai.load && ui.ai.load[part]) || { state: 'idle', at: 0 };
+}
+
+async function loadPayPart(part, epoch) {
+  try {
+    const value = await PAY_PARTS[part].load();
+    if (payStale(epoch)) return false;
+    PAY_PARTS[part].apply(value);
+    ui.ai.load[part] = { state: 'ok', at: Date.now() };
+    return true;
+  } catch {
+    if (payStale(epoch)) return false;
+    ui.ai.load[part] = { state: 'error', at: payPart(part).at };
+    return false;
+  }
+}
+
+// 返回没加载成功的部分（换了账号时返回 null）。每块回来就重画一次，不等最慢的那块。
+async function refreshAiSubData(parts = Object.keys(PAY_PARTS)) {
+  const epoch = ui.ai.payEpoch;
+  if (!ui.ai.load) ui.ai.load = {};
+  parts.forEach((p) => { ui.ai.load[p] = { state: 'loading', at: payPart(p).at }; });
+  renderAiSubBody();
+  const results = await Promise.all(parts.map((p) => loadPayPart(p, epoch).then((ok) => {
+    if (!payStale(epoch)) renderAiSubBody();
+    return ok;
+  })));
+  if (payStale(epoch)) return null;
+  return parts.filter((_, i) => !results[i]);
+}
+
+function payTimeText(ts) {
+  return ts ? `${formatClockHHMM(ts)} ` : '';
+}
+
+// 某块没加载出来时的一行说明 + 重试；有上次的数据就说「没更新，下面是几点的」
+function payPartNote(part, { stale = '', missing = '' } = {}) {
+  const st = payPart(part);
+  if (st.state !== 'error') return '';
+  const text = st.at && stale ? stale.replace('{time}', payTimeText(st.at)) : missing;
+  return `<div class="pay-part-note" role="status">
+      <span>${text}</span>
+      <button type="button" class="pay-part-retry lg-tactile" data-retry-pay-part="${part}">重试</button>
+    </div>`;
+}
+
 function payMethodRows(plan, hasWx, hasAli, afdianLink) {
   const price = formatMoney(plan.price_cny);
   const rows = [];
   if (hasWx) rows.push({ ch: 'wechat', mark: '微', title: `用微信付 ¥${price}`, sub: '扫收款码付款，付完点「我已付款」，站长核对后开通' });
   if (hasAli) rows.push({ ch: 'alipay', mark: '支', title: `用支付宝付 ¥${price}`, sub: '扫收款码付款，付完点「我已付款」，站长核对后开通' });
   if (afdianLink) rows.push({ ch: 'afdian', mark: '爱', title: `用爱发电付 ¥${price}`, tag: '自动开通', sub: '在爱发电里选微信或支付宝，付完几秒内自动开通' });
+  const codesState = payPart('codes').state;
+  const afdianState = payPart('afdian').state;
+  // 收款码和爱发电是两次请求：一边失败不影响另一边已经加载到的付款方式
+  const notes = `
+      ${payPartNote('codes', { stale: '微信、支付宝收款码没更新，下面是 {time}加载的', missing: '微信、支付宝收款码没加载出来' })}
+      ${payPartNote('afdian', { stale: '爱发电没更新，下面是 {time}加载的', missing: '爱发电付款方式没加载出来' })}`;
   if (!rows.length) {
-    return `<div class="ai-pay-empty">这个套餐暂时还不能付款：站长还没上传收款码，也没开通爱发电。过一阵再来看看。</div>`;
+    if (codesState === 'loading' || afdianState === 'loading') {
+      return `<div class="ai-pay-empty" role="status">正在加载付款方式…</div>`;
+    }
+    if (codesState === 'ok' && afdianState === 'ok') {
+      return `<div class="ai-pay-empty">这个套餐暂时还不能付款：站长还没上传收款码，也没开通爱发电。过一阵再来看看。</div>`;
+    }
+    return notes;
   }
-  return `
+  return `${notes}
     <div class="ai-pay-methods" role="group" aria-label="选择付款方式">
       ${rows
         .map(
@@ -122,6 +205,8 @@ function resetAiPayState() {
   clearAiCountdown();
   ui.ai.activeOrder = null;
   ui.ai.orders = [];
+  ui.ai.load = {};
+  ui.ai.payerNote = null;
   ui.ai.celebrate = null;
   ui.ai.afdianOpenedAt = 0;
   ui.ai.afdianSyncedAt = 0;
@@ -293,9 +378,14 @@ function renderAiSubBody() {
   const st = ui.ai.status;
   const me = getActiveUser();
   const ord = myActiveOrder();
+  const statusState = payPart('status').state;
 
   const statusLine = !me
     ? '请先登录校园账号后订阅'
+    : !st && statusState === 'loading'
+      ? '正在查询你的额度…'
+      : !st && statusState === 'error'
+        ? '额度暂时没查到，不影响下单'
     : st && st.is_official
       ? `你的官方账号已内置超大日额度（每日 ${formatTok(st.limit_tokens)}）`
       : st && st.is_sub && st.expires_at
@@ -330,6 +420,11 @@ function renderAiSubBody() {
     })
     .join('');
 
+  const plansNote = payPartNote('plans', {
+    stale: '套餐没更新，下面是 {time}加载的',
+    missing: '套餐没加载出来，下面是默认套餐，下单后以订单上的金额为准',
+  });
+  const payerNote = ord && ui.ai.payerNote && ui.ai.payerNote.orderId === String(ord.id) ? ui.ai.payerNote.text : '';
   const exactAmtStr = ord ? Number(ord.amount).toFixed(2) : '';
   const discountCents = ord
     ? Number(
@@ -345,7 +440,7 @@ function renderAiSubBody() {
           <div style="margin-top:8px">
             <span class="ai-order-code-box tabular-nums">
               <span>¥${formatMoney(ord.amount)} · 订单号 ${esc(ord.code)}</span>
-              <button type="button" class="x-text-btn" data-copy-order="${esc(ord.code)}" style="font-size:12px;color:var(--hig-blue);min-height:32px;min-width:44px;padding:0 8px">复制</button>
+              <button type="button" class="x-text-btn pay-copy-btn" data-copy-order="${esc(ord.code)}">复制订单号</button>
             </span>
           </div>
           <ol style="text-align:left;margin:10px 0 0;padding-left:20px;font-size:13px;line-height:1.6;color:var(--hig-text-2)">
@@ -354,8 +449,8 @@ function renderAiSubBody() {
             <li>付完回到这里，一般几秒内自动开通。</li>
           </ol>
           <div class="ai-countdown-pill tabular-nums" id="aiOrderCountdown"></div>
-          <button type="button" class="friend-mini-btn primary lg-tactile" style="height:44px;width:100%;margin-top:8px" data-open-afdian="${ord.id}">打开爱发电付款</button>
-          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：爱发电昵称，方便站长核对" style="margin:8px 0" />
+          <button type="button" class="friend-mini-btn primary lg-tactile" style="height:44px;width:100%;margin-top:8px" data-open-afdian="${ord.id}" data-pay-primary data-copy-host>${ui.ai.afdianManualCopy === String(ord.id) ? '我记下订单号了，打开爱发电' : '复制订单号并打开爱发电'}</button>
+          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：爱发电昵称，方便站长核对" style="margin:8px 0" value="${esc(payerNote)}" />
           <div style="display:flex;gap:8px">
             <button type="button" class="friend-mini-btn muted lg-tactile" style="height:38px;flex:1" data-cancel-order="${ord.id}">取消订单</button>
             <button type="button" class="friend-mini-btn soft lg-tactile" style="height:38px;flex:1.6" data-afdian-sync="${ord.id}">我已付款，查询到账</button>
@@ -395,7 +490,7 @@ function renderAiSubBody() {
                       ? `<span class="ai-discount-pill tabular-nums">随机立减 ¥${(discountCents / 100).toFixed(2)}</span>`
                       : ''
                   }
-                    <button type="button" class="x-text-btn" data-copy-amount="${exactAmtStr}" style="font-size:12px;color:var(--hig-blue);min-height:24px;padding:0 6px">复制金额</button>
+                    <button type="button" class="x-text-btn pay-copy-btn" data-copy-amount="${exactAmtStr}">复制金额</button>
                   </div>
                   <div class="ai-exact-warn">⚠️ 扫码后请输入 <strong>${exactAmtStr}</strong> 元，站长按这个金额核对到账</div>
                 </div>
@@ -404,24 +499,24 @@ function renderAiSubBody() {
                 <div style="margin-top:8px">
                   <span class="ai-order-code-box tabular-nums">
                     <span>实付 ¥${formatMoney(ord.amount)} · 订单号 ${esc(ord.code)}</span>
-                    <button type="button" class="x-text-btn" data-copy-order="${esc(ord.code)}" style="font-size:12px;color:var(--hig-blue);min-height:24px;padding:0 6px">复制</button>
+                    <button type="button" class="x-text-btn pay-copy-btn" data-copy-order="${esc(ord.code)}">复制订单号</button>
                   </span>
                 </div>
                 <div style="font-size:12px;color:var(--hig-text-2);margin-top:6px">付款时请务必在转账备注里填写订单号 <strong>${esc(ord.code)}</strong></div>
               `
         }
           <div class="ai-countdown-pill tabular-nums" id="aiOrderCountdown"></div>
-          ${ord.qr_image ? `<img class="ai-pay-qr" src="${esc(ord.qr_image)}" alt="${payApp.name}收款码，付 ¥${formatMoney(ord.amount)}" />` : ''}
+          ${ord.qr_image ? `<img class="ai-pay-qr" src="${esc(ord.qr_image)}" alt="${payApp.name}收款码，付 ¥${formatMoney(ord.amount)}" ${onPhone ? '' : 'data-pay-primary'} />` : ''}
           ${
           onPhone && ord.qr_image
-            ? `<div class="ai-pay-actions">
+            ? `<div class="ai-pay-actions" data-pay-primary>
                  <button type="button" class="friend-mini-btn soft lg-tactile" data-save-pay-qr>保存收款码</button>
                  <button type="button" class="friend-mini-btn soft lg-tactile" data-open-pay-app="${esc(ord.channel)}">打开${payApp.name}</button>
                </div>`
             : ''
         }
           <ol class="ai-pay-steps">${qrSteps.map((s) => `<li>${s}</li>`).join('')}</ol>
-          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的${payApp.name}昵称，方便站长核对" style="margin:8px 0" />
+          <input class="field-input" id="aiPayerNoteInput" maxlength="40" placeholder="选填：你的${payApp.name}昵称，方便站长核对" style="margin:8px 0" value="${esc(payerNote)}" />
           <div style="display:flex;gap:8px">
             <button type="button" class="friend-mini-btn muted lg-tactile" style="height:44px;flex:1" data-cancel-order="${ord.id}">取消订单</button>
             <button type="button" class="friend-mini-btn primary lg-tactile" style="height:44px;flex:1.6" data-claim-order="${ord.id}">我已付款，通知站长核对</button>
@@ -437,7 +532,16 @@ function renderAiSubBody() {
   };
 
   const myOrders = me ? (ui.ai.orders || []).filter((o) => !o.uid || o.uid === me.id) : [];
-  const ordersHtml = myOrders.length
+  const ordersState = payPart('orders').state;
+  const ordersNote = payPartNote('orders', {
+    stale: '订单记录没更新，下面是 {time}的记录',
+    missing: '订单记录没加载出来',
+  });
+  const ordersHtml = !myOrders.length && ordersState === 'loading'
+    ? `<div class="setting-row"><div class="setting-sub">正在加载订单记录…</div></div>`
+    : !myOrders.length && ordersState === 'error'
+      ? ''
+      : myOrders.length
     ? myOrders
         .map((o) => {
           const sb = statusBadge[o.status] || statusBadge.open;
@@ -478,6 +582,7 @@ function renderAiSubBody() {
             </div>
             <div style="font-size:12px;color:#0284c7;font-weight:700;margin-top:3px">※ 真实大语言模型驱动，非普通聊天机器人（仅纯净文字聊天）</div>
             <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:4px">${esc(statusLine)}</div>
+            ${payPartNote('status', { stale: '额度没更新，上面是 {time}查到的', missing: '点「重试」再查一次额度' })}
           </div>
         </div>
         <div class="ai-perks-grid">
@@ -488,45 +593,67 @@ function renderAiSubBody() {
         </div>
       </div>
 
+      ${plansNote}
       <div class="ai-plan-list">${plansHtml}</div>
       ${qrHtml}
 
       <div class="settings-group-title" style="margin-top:16px">我的订阅订单</div>
-      <div class="settings-group" style="margin-bottom:16px">${ordersHtml}</div>
+      ${ordersNote}
+      ${ordersHtml ? `<div class="settings-group" style="margin-bottom:16px">${ordersHtml}</div>` : ''}
     `;
 
   if (ord) startAiOrderCountdown();
   playOrderMotion(body, ui.ai.celebrate);
 }
 
+// 返回没加载成功的部分；没登录时返回 null
 async function openAiSubSheet() {
-  if (!requireAuth('订阅蓝色大肥鱼大模型')) return;
+  if (!requireAuth('订阅蓝色大肥鱼大模型', () => openAiSubSheet())) return null;
   ui.ai.celebrate = null;
   openSheet('aiSubSheet');
-  renderAiSubBody();
-  const epoch = ui.ai.payEpoch;
-  try {
-    const [st, plans, codes, orders, afdian] = await Promise.all([
-      Cloud.fetchAiStatus(),
-      Cloud.fetchPayPlans(),
-      Cloud.fetchPayCodes(),
-      Cloud.fetchMyPayOrders(),
-      Cloud.fetchAfdianConfig ? Cloud.fetchAfdianConfig().catch(() => null) : Promise.resolve(null),
-    ]);
-    if (payStale(epoch)) return;
-    if (st) ui.ai.status = st;
-    if (plans && plans.length) ui.ai.plans = plans;
-    ui.ai.codes = codes || [];
-    ui.ai.orders = orders || [];
-    ui.ai.afdian = afdian;
-    renderAiSubBody();
-  } catch {}
+  return refreshAiSubData();
+}
+
+// 下单后把真正要点的付款动作带到眼前（审查第 18 项）：付款卡片一屏放得下就整张露出来，
+// 放不下（360×760 这类小屏）就让「保存收款码 / 打开爱发电」这一步完整出现在屏幕中间。
+function revealPayAction() {
+  const panel = $('#aiActiveOrderPanel');
+  const scroller = $('#aiSubBody');
+  if (!panel || !scroller) return;
+  const behavior = REDUCE_MOTION_QUERY && REDUCE_MOTION_QUERY.matches ? 'auto' : 'smooth';
+  const action = panel.querySelector('[data-pay-primary]');
+  if (!action || panel.offsetHeight <= scroller.clientHeight - 24) {
+    panel.scrollIntoView({ behavior, block: 'start' });
+    return;
+  }
+  action.scrollIntoView({ behavior, block: 'center' });
+}
+
+// 付款昵称跟着这张订单走：重查订单、重画页面都留着；换订单或换账号才清掉（审查第 18 项）
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'aiPayerNoteInput') return;
+  const ord = myActiveOrder();
+  if (ord) ui.ai.payerNote = { orderId: String(ord.id), text: e.target.value };
+});
+
+// 复制订单号、金额：按剪贴板真实结果提示；复制不了就在旁边摆出选好的文字（审查第 13 项）
+async function copyPayText(button, text, label, okText) {
+  const ok = await copyText(text);
+  if (ok) {
+    fx('like');
+    notifyToast(okText, 'green');
+  } else {
+    fx('warn');
+    showCopyFallback(button, text, label);
+  }
+  return ok;
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：选套餐、下单、复制金额 / 订单号、我已付款、取消订单。返回 true 表示已处理。
 function handleAiPayClick(e) {
   const planCard = e.target.closest('[data-select-ai-plan]');
-  if (planCard && !e.target.closest('[data-create-order]')) {
+  // 套餐卡里的「重试」不算选套餐
+  if (planCard && !e.target.closest('[data-create-order], [data-retry-pay-part]')) {
     ui.ai.selectedPlanId = planCard.dataset.selectAiPlan;
     fx('tap');
     renderAiSubBody();
@@ -546,17 +673,20 @@ function handleAiPayClick(e) {
       .then((ord) => {
         // 下单途中退出或换了号：这张单属于上一个账号，不画出来
         if (payStale(epoch) || getActiveUser()?.id !== ownerId) return;
+        // 换了一张订单：上一张的付款昵称和「手动记订单号」状态不带过来
+        if (!ui.ai.payerNote || ui.ai.payerNote.orderId !== String(ord.id)) ui.ai.payerNote = null;
+        ui.ai.afdianManualCopy = '';
         ui.ai.activeOrder = { ...ord, ownerId };
         fx('notify');
         renderAiSubBody();
         // 收款码在套餐卡下面，手机上常在屏幕外：滚过去
-        const reduce = REDUCE_MOTION_QUERY && REDUCE_MOTION_QUERY.matches;
-        $('#aiActiveOrderPanel')?.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+        revealPayAction();
         Cloud.fetchMyPayOrders().then((list) => {
           if (payStale(epoch)) return;
           ui.ai.orders = list || [];
+          if (ui.ai.load) ui.ai.load.orders = { state: 'ok', at: Date.now() };
           renderAiSubBody();
-        });
+        }).catch(() => {});
       })
       .catch((err) => {
         if (payStale(epoch)) return;
@@ -581,11 +711,30 @@ function handleAiPayClick(e) {
     const url = new URL(link);
     url.searchParams.set('custom_order_id', ord.code);
     url.searchParams.set('remark', ord.code);
-    navigator.clipboard?.writeText(ord.code).catch(() => {});
+    // 先复制再跳走（同步复制，跳转前就知道成没成功）。复制不了就先不跳：把订单号摆出来，
+    // 记下后再点一次才打开爱发电，免得到了爱发电手上没有订单号（审查第 13 项）
+    const manual = ui.ai.afdianManualCopy === String(ord.id);
+    const copied = manual ? false : copyWithTextarea(ord.code);
+    if (!copied && !manual) {
+      ui.ai.afdianManualCopy = String(ord.id);
+      fx('warn');
+      openAfdianBtn.textContent = '我记下订单号了，打开爱发电';
+      showCopyFallback(openAfdianBtn, ord.code, '订单号');
+      return true;
+    }
     ui.ai.afdianOpenedAt = Date.now();
     fx('tap');
-    notifyToast(`已复制订单号 ${ord.code}，付款时粘贴到爱发电的留言里`, 'green');
+    if (copied) notifyToast(`已复制订单号 ${ord.code}，付款时粘贴到爱发电的留言里`, 'green');
     window.open(url.toString(), '_blank', 'noopener');
+    return true;
+  }
+  const retryPartBtn = e.target.closest('[data-retry-pay-part]');
+  if (retryPartBtn) {
+    const part = retryPartBtn.dataset.retryPayPart;
+    if (PAY_PARTS[part] && payPart(part).state !== 'loading') {
+      fx('tap');
+      refreshAiSubData([part]);
+    }
     return true;
   }
   const saveQrBtn = e.target.closest('[data-save-pay-qr]');
@@ -611,18 +760,14 @@ function handleAiPayClick(e) {
   const copyAmtBtn = e.target.closest('[data-copy-amount]');
   if (copyAmtBtn) {
     const amt = copyAmtBtn.dataset.copyAmount;
-    try { navigator.clipboard.writeText(amt); } catch {}
-    fx('like');
-    notifyToast(`已复制精确金额 ${amt}，扫码后请直接输入该金额`, 'green');
+    copyPayText(copyAmtBtn, amt, '金额', `已复制精确金额 ${amt}，扫码后请直接输入该金额`);
     return true;
   }
   const copyOrdBtn = e.target.closest('[data-copy-order]');
   if (copyOrdBtn) {
     const code = copyOrdBtn.dataset.copyOrder;
-    navigator.clipboard?.writeText(code).catch(() => {});
-    fx('like');
     const toAfdian = myActiveOrder()?.channel === 'afdian';
-    notifyToast(`已复制订单号 ${code}，请粘贴到${toAfdian ? '爱发电的留言' : '付款备注'}`, 'green');
+    copyPayText(copyOrdBtn, code, '订单号', `已复制订单号 ${code}，请粘贴到${toAfdian ? '爱发电的留言' : '付款备注'}`);
     return true;
   }
   const claimOrdBtn = e.target.closest('[data-claim-order]');
@@ -635,6 +780,7 @@ function handleAiPayClick(e) {
       .then(() => {
         if (payStale(epoch)) return null;
         ui.ai.activeOrder = null;
+        ui.ai.payerNote = null;
         clearAiCountdown();
         fx('send');
         notifyToast('已提交核单！站长确认到账后自动激活订阅', 'green');
@@ -662,6 +808,7 @@ function handleAiPayClick(e) {
         if (payStale(epoch)) return null;
         if (ui.ai.activeOrder && String(ui.ai.activeOrder.id) === String(oid)) {
           ui.ai.activeOrder = null;
+          ui.ai.payerNote = null;
           clearAiCountdown();
         }
         fx('switch');
