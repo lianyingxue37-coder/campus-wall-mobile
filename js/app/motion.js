@@ -788,6 +788,7 @@ function clearFieldError(input) {
 function bindMotion() {
   bindPostPeek();
   bindImageReveal();
+  bindMotionPack();
   if (typeof MutationObserver === 'function') {
     new MutationObserver(scheduleValueScan).observe(phoneScreen, { childList: true, subtree: true });
   }

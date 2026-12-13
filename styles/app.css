@@ -5358,3 +5358,677 @@ body.theme-dark .ai-rp-strip-actions .x-text-btn {
 .ai-rp-strip.paused {
   background: rgba(255, 149, 0, 0.1);
 }
+
+/* ═══ 动效包 v2.12.10（js/app/motion-pack.js）══════════════════════════════
+   参考 stringers（MIT）的思路重写；标注「改编自 DawnUI」的部分：
+   DawnUI：github.com/csuyincs-creator/dawnui，PolyForm Noncommercial 1.0.0
+   Required Notice: Copyright 2026 清晨方白晓 (Fang Baixiao in the morning)
+   每段最后都有「减弱动态 / 精简省电」时的写法。 */
+
+/* ─── 纸飞机下拉刷新 ─── */
+.ptr-plane-wrap {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  color: var(--hig-blue);
+}
+.ptr-plane {
+  /* 往下拉：往后退、机头抬起，像拉弓 */
+  transform: translateX(calc(var(--ptr-p, 0) * -6px)) rotate(calc(var(--ptr-p, 0) * -28deg));
+  transition: transform 0.12s ease-out;
+}
+.ptr-trail {
+  position: absolute;
+  right: 62%;
+  top: 58%;
+  width: calc(var(--ptr-p, 0) * 16px);
+  border-top: 2px dashed currentColor;
+  opacity: 0.45;
+}
+.ptr-indicator.is-ready .ptr-plane {
+  transform: translateX(-7px) rotate(-32deg) scale(1.1);
+}
+.ptr-indicator.is-ready .ptr-label {
+  color: var(--hig-text-1);
+}
+.ptr-indicator.is-launch .ptr-trail,
+.ptr-indicator.is-refreshing .ptr-trail,
+.ptr-indicator.is-done .ptr-trail,
+.ptr-indicator.is-failed .ptr-trail {
+  opacity: 0;
+}
+.ptr-indicator.is-launch .ptr-plane {
+  animation: ptrLaunch 0.36s cubic-bezier(0.5, 0, 0.75, 0) forwards;
+}
+@keyframes ptrLaunch {
+  from { transform: translateX(-7px) rotate(-32deg) scale(1.1); opacity: 1; }
+  to { transform: translate(44px, -22px) rotate(-6deg) scale(0.6); opacity: 0; }
+}
+/* 同步中：沿一圈虚线绕飞，机头朝前 */
+.ptr-indicator.is-refreshing .ptr-plane-wrap {
+  animation: ptrOrbit 1s linear infinite;
+}
+.ptr-indicator.is-refreshing .ptr-plane-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  border: 1.5px dashed currentColor;
+  border-radius: 50%;
+  opacity: 0.3;
+}
+.ptr-indicator.is-refreshing .ptr-plane {
+  transform: translateY(-9px) rotate(45deg) scale(0.62);
+  transition: none;
+}
+@keyframes ptrOrbit {
+  to { transform: rotate(360deg); }
+}
+.ptr-indicator.is-done .ptr-plane {
+  animation: ptrLand 0.46s cubic-bezier(0.2, 0.9, 0.3, 1.25) both;
+}
+@keyframes ptrLand {
+  from { transform: translate(-28px, -12px) rotate(-35deg) scale(0.6); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+.ptr-indicator.is-done .ptr-label {
+  color: var(--hig-text-1);
+}
+.ptr-indicator.is-failed .ptr-plane {
+  transform: rotate(20deg);
+  color: var(--hig-text-3);
+}
+
+/* ─── 推荐 / 好友下划线（改编自 DawnUI 粘滞标签栏） ─── */
+.x-feed-tabs {
+  position: relative;
+}
+.x-feed-tabs.has-ink .x-feed-tab.active::after {
+  display: none;
+}
+.x-feed-ink {
+  position: absolute;
+  bottom: 0;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--hig-blue);
+  pointer-events: none;
+}
+
+/* ─── 点赞光环、收藏火花、角标溅落（改编自 DawnUI 爱心迸发 / 星标闪耀 / 角标） ─── */
+.like-ring {
+  position: fixed;
+  width: 30px;
+  height: 30px;
+  margin: -15px 0 0 -15px;
+  border: 2px solid;
+  border-radius: 50%;
+  pointer-events: none;
+  z-index: 120;
+  animation: likeRing 0.55s ease-out forwards;
+}
+@keyframes likeRing {
+  from { transform: scale(0.5); opacity: 1; }
+  to { transform: scale(1.6); opacity: 0; }
+}
+.mp-bit {
+  position: fixed;
+  pointer-events: none;
+  z-index: 120;
+}
+.mp-ray {
+  width: 2px;
+  height: 7px;
+  margin: -3.5px 0 0 -1px;
+  border-radius: 1px;
+  transform-origin: 50% 50%;
+}
+.mp-drop {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--hig-red);
+}
+.dock-badge.mp-badge-ghost {
+  position: fixed;
+  right: auto;
+  margin: 0;
+  z-index: 120;
+  pointer-events: none;
+}
+
+/* ─── 墨滴换深色：只在这次换外观时关掉浏览器默认的淡入淡出，改由脚本按圆形裁切 ─── */
+html.mp-ink-flip::view-transition-old(root),
+html.mp-ink-flip::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+/* ─── 设置开关：滑动时滑块拉长一下；保存失败时弹回并左右抖（改编自 DawnUI 乐观开关） ─── */
+.ios-switch.mp-flip::after {
+  animation: mpKnobStretch 0.34s ease;
+}
+@keyframes mpKnobStretch {
+  40% { width: 32px; }
+}
+.ios-switch.mp-shake {
+  animation: mpSwitchShake 0.34s ease;
+}
+@keyframes mpSwitchShake {
+  20%, 60% { transform: translateX(-3px); }
+  40%, 80% { transform: translateX(3px); }
+}
+.setting-sub.mp-pending::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  vertical-align: -1px;
+  border: 1.5px solid var(--hig-divider);
+  border-top-color: var(--hig-blue);
+  border-radius: 50%;
+  animation: ptrSpin 0.8s linear infinite;
+}
+.setting-sub.mp-switch-err {
+  color: #c4271c;
+  margin-top: 4px;
+}
+body.theme-dark .setting-sub.mp-switch-err {
+  color: #ff6961;
+}
+
+/* ─── 发帖字数：超出部分在输入框后面标红（改编自 DawnUI 字数环） ─── */
+.compose-text-wrap {
+  position: relative;
+}
+.compose-text-wrap .field-textarea {
+  position: relative;
+  display: block;
+}
+.compose-mirror {
+  display: none;
+  position: absolute;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  color: transparent;
+  pointer-events: none;
+}
+.compose-text-wrap.has-over .compose-mirror {
+  display: block;
+}
+.compose-mirror mark {
+  color: transparent;
+  background: rgba(255, 59, 48, 0.2);
+  border-radius: 2px;
+  box-shadow: inset 0 -2px 0 #c4271c;
+}
+body.theme-dark .compose-mirror mark {
+  background: rgba(255, 105, 97, 0.26);
+  box-shadow: inset 0 -2px 0 #ff6961;
+}
+.compose-ring {
+  transition: transform 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.compose-meter.near .compose-ring,
+.compose-meter.over .compose-ring {
+  transform: scale(1.3);
+}
+.compose-meter.over {
+  color: #c4271c;
+}
+body.theme-dark .compose-meter.over {
+  color: #ff6961;
+}
+
+/* ─── 配图上传：箭头在云里往上飘，传完云朵填满打勾（改编自 DawnUI 云端上传） ─── */
+.upload-cloud {
+  position: relative;
+  display: none;
+  width: 22px;
+  height: 22px;
+  margin-right: 6px;
+  vertical-align: -6px;
+  color: var(--hig-blue);
+}
+#composeProgress[data-stage] .upload-cloud {
+  display: inline-block;
+}
+.upload-cloud svg {
+  position: absolute;
+}
+.uc-cloud {
+  left: 0;
+  top: 0;
+}
+.uc-cloud path {
+  transition: fill 0.35s;
+}
+.uc-arrow,
+.uc-ok {
+  left: 6px;
+  top: 9px;
+}
+.uc-ok {
+  color: #fff;
+  opacity: 0;
+}
+#composeProgress[data-stage="up"] .uc-arrow {
+  animation: ucRise 1s ease-out infinite;
+}
+#composeProgress[data-stage="done"] .uc-cloud path {
+  fill: currentColor;
+}
+#composeProgress[data-stage="done"] .uc-arrow {
+  opacity: 0;
+}
+#composeProgress[data-stage="done"] .uc-ok {
+  opacity: 1;
+  animation: ucPop 0.45s ease-out;
+}
+@keyframes ucRise {
+  0% { transform: translateY(4px); opacity: 0; }
+  30% { opacity: 1; }
+  100% { transform: translateY(-5px); opacity: 0; }
+}
+@keyframes ucPop {
+  0% { transform: scale(0.3); }
+  60% { transform: scale(1.2); }
+  100% { transform: scale(1); }
+}
+
+/* ─── 删帖碎屑 ─── */
+.mp-dust {
+  border-radius: 1.5px;
+}
+
+/* ─── 大肥鱼深度思考：输入栏上沿一道呼吸的极光（思路参考 stringers 聆听极光光弧） ─── */
+.ai-composer-shell {
+  position: relative;
+}
+.ai-composer-shell::before {
+  content: "";
+  position: absolute;
+  left: 12%;
+  right: 12%;
+  top: -7px;
+  height: 12px;
+  border-radius: 50%;
+  background: linear-gradient(90deg, rgba(90, 200, 250, 0), #5ac8fa 22%, #af52de 50%, #34c759 78%, rgba(52, 199, 89, 0));
+  background-size: 200% 100%;
+  filter: blur(7px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.4s ease;
+}
+.ai-composer-shell.ai-aurora::before {
+  opacity: 0.75;
+  animation: aiAurora 2.6s ease-in-out infinite;
+}
+@keyframes aiAurora {
+  0%, 100% { opacity: 0.35; transform: scaleX(0.82); background-position: 0% 0; }
+  50% { opacity: 0.9; transform: scaleX(1); background-position: 100% 0; }
+}
+
+/* ─── 聚光引导（改编自 DawnUI 聚光提示） ─── */
+.mp-spot {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+}
+.mp-spot-hole {
+  position: fixed;
+  box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+}
+.mp-spot-hole::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid rgba(255, 255, 255, 0.9);
+  border-radius: inherit;
+  opacity: 0;
+  animation: mpSpotPulse 1.4s ease-out 0.45s 2;
+}
+@keyframes mpSpotPulse {
+  0% { opacity: 0.9; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.25); }
+}
+.mp-spot-tip {
+  position: fixed;
+  width: min(300px, calc(100vw - 24px));
+  padding: 14px 16px 10px;
+  border-radius: 16px;
+  background: #ffffff;
+  color: #1c1c1e;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+}
+.mp-spot-tip::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: calc(var(--arrow-x, 50%) - 6px);
+  width: 12px;
+  height: 12px;
+  background: inherit;
+  transform: rotate(45deg);
+  border-radius: 2px;
+}
+.mp-spot-tip.above::before {
+  top: auto;
+  bottom: -6px;
+}
+.mp-spot-tip strong {
+  display: block;
+  font-size: 16px;
+  font-weight: 700;
+}
+.mp-spot-tip p {
+  margin: 4px 0 6px;
+  font-size: 15px;
+  line-height: 1.45;
+  color: #3a3a3c;
+}
+.mp-spot-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.mp-spot-actions button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 22px;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.mp-spot-later {
+  background: transparent;
+  color: #0066cc;
+}
+.mp-spot-go {
+  background: #0066cc;
+  color: #ffffff;
+}
+body.theme-dark .mp-spot-tip {
+  background: #2c2c2e;
+  color: #f5f5f7;
+}
+body.theme-dark .mp-spot-tip p {
+  color: #d1d1d6;
+}
+body.theme-dark .mp-spot-later {
+  color: #4da3ff;
+}
+
+/* ─── 订单步骤条：付款 → 核对到账 → 开通（改编自 DawnUI 步骤进度） ─── */
+.order-steps {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  width: 100%;
+  margin: 6px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.order-steps::before,
+.order-steps::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 16.667%;
+  width: 66.667%;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--hig-border-strong);
+}
+.order-steps::after {
+  background: var(--hig-blue);
+  transform: scaleX(var(--fill, 0));
+  transform-origin: left center;
+}
+.order-steps.advancing::after {
+  animation: orderFill 0.5s cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+@keyframes orderFill {
+  from { transform: scaleX(var(--fill-from, 0)); }
+  to { transform: scaleX(var(--fill, 0)); }
+}
+.order-steps li {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--hig-text-3);
+}
+.order-steps i {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--hig-card);
+  box-shadow: inset 0 0 0 2px var(--hig-border-strong);
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+}
+.order-steps li.done i {
+  background: var(--hig-blue);
+  box-shadow: none;
+  color: #fff;
+}
+.order-steps li.done i::after {
+  content: "✓";
+}
+.order-steps li.current i {
+  box-shadow: inset 0 0 0 2px var(--hig-blue), 0 0 0 4px var(--hig-blue-soft);
+}
+.order-steps li.current i::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--hig-blue);
+}
+.order-steps li.current span {
+  color: var(--hig-text-1);
+  font-weight: 700;
+}
+.order-steps li.done span {
+  color: var(--hig-text-2);
+}
+
+/* ─── 开通庆祝徽章（思路参考 stringers 3D 纪念徽章）：蓝色徽章翻转着落到位，一道高光扫过 ─── */
+.ai-paid-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 14px;
+  padding: 14px 16px;
+  border-radius: 20px;
+  background: var(--hig-blue-soft);
+  border: 0.5px solid rgba(0, 102, 204, 0.25);
+  scroll-margin-top: 12px;
+}
+.ai-paid-badge {
+  position: relative;
+  flex-shrink: 0;
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #5ab8ff, #0066cc 70%);
+  box-shadow: 0 8px 18px rgba(0, 102, 204, 0.35), inset 0 -3px 6px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  perspective: 400px;
+}
+.ai-paid-badge .title-badge-icon {
+  width: 30px;
+  height: 30px;
+  margin: 0;
+  filter: brightness(0) invert(1) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.25));
+}
+.ai-paid-badge .title-badge-icon svg {
+  width: 30px;
+  height: 30px;
+}
+.ai-paid-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, 0.55) 50%, transparent 65%);
+  transform: translateX(-120%);
+}
+.ai-paid-badge.flip-in {
+  animation: paidFlip 0.9s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+}
+.ai-paid-badge.flip-in::after {
+  animation: paidShine 0.8s ease-out 0.7s both;
+}
+@keyframes paidFlip {
+  0% { transform: rotateY(-200deg) scale(0.4); opacity: 0; }
+  60% { transform: rotateY(15deg) scale(1.08); opacity: 1; }
+  100% { transform: none; opacity: 1; }
+}
+@keyframes paidShine {
+  to { transform: translateX(120%); }
+}
+.ai-paid-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.ai-paid-text strong {
+  font-size: 17px;
+  color: var(--hig-text-1);
+}
+.ai-paid-text span {
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--hig-text-2);
+}
+
+/* 订单状态文字：系统橙 / 绿 / 红在白底上不到 4.5:1，浅色用加深的同色系，深色用系统色 */
+.order-status {
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.order-status.orange { color: #a35200; }
+.order-status.green { color: #1d7a36; }
+.order-status.red { color: #c4271c; }
+.order-status.muted { color: var(--hig-text-3); }
+body.theme-dark .order-status.orange { color: var(--hig-orange); }
+body.theme-dark .order-status.green { color: var(--hig-green); }
+body.theme-dark .order-status.red { color: #ff6961; }
+
+/* ─── 两选项投票天平（改编自 DawnUI 天平投票） ─── */
+.poll-balance {
+  display: flex;
+  justify-content: center;
+  margin: 0 0 6px;
+}
+.poll-balance svg {
+  overflow: visible;
+}
+.pb-post {
+  fill: none;
+  stroke: var(--hig-text-4);
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.pb-beam path {
+  fill: none;
+  stroke: var(--hig-text-2);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+.pb-piv {
+  fill: var(--hig-text-2);
+}
+.pb-sl {
+  fill: none;
+  stroke: var(--hig-text-4);
+  stroke-width: 0.8;
+}
+.pb-dish {
+  fill: var(--hig-text-4);
+  opacity: 0.55;
+}
+.pb-stk rect,
+.pb-drop {
+  fill: var(--hig-blue);
+}
+.pb-lab {
+  font-size: 11px;
+  fill: var(--hig-text-3);
+}
+
+/* ─── 帖子原地展开：裁切框从卡片展开 / 缩回期间，详情页固定在最终位置，首页不往左推 ─── */
+.ios-sheet.l2-page.card-morph {
+  transform: none !important;
+  transition: none !important;
+  visibility: visible !important;
+}
+#phoneScreen.card-morph .app-stage.lg-depth-stage {
+  transform: none !important;
+  filter: none !important;
+  transition: none !important;
+}
+
+/* ─── 动效包：减弱动态 / 精简省电时直接到最终状态 ─── */
+@media (prefers-reduced-motion: reduce) {
+  .ptr-plane,
+  .ptr-plane-wrap,
+  .x-feed-ink {
+    animation: none !important;
+    transition: none !important;
+  }
+  .like-ring,
+  .mp-bit,
+  .mp-badge-ghost {
+    display: none !important;
+  }
+  .ios-switch.mp-flip::after,
+  .ios-switch.mp-shake,
+  .uc-arrow,
+  .uc-ok,
+  .ai-composer-shell.ai-aurora::before,
+  .mp-spot-hole::after,
+  .order-steps.advancing::after,
+  .ai-paid-badge.flip-in,
+  .ai-paid-badge.flip-in::after {
+    animation: none !important;
+  }
+  .compose-ring {
+    transition: none !important;
+  }
+}
+body.reduce-fx .ptr-plane,
+body.reduce-fx .ptr-plane-wrap,
+body.reduce-fx .x-feed-ink,
+body.reduce-fx .uc-arrow,
+body.reduce-fx .uc-ok,
+body.reduce-fx .compose-ring,
+body.reduce-fx .ai-composer-shell.ai-aurora::before,
+body.reduce-fx .mp-spot-hole::after,
+body.reduce-fx .order-steps.advancing::after,
+body.reduce-fx .ai-paid-badge.flip-in,
+body.reduce-fx .ai-paid-badge.flip-in::after {
+  animation: none !important;
+  transition: none !important;
+}

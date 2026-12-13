@@ -75,18 +75,19 @@ function applyPreferences() {
   requestAnimationFrame(() => LG.syncTabs());
 }
 
-function setTheme(nextTheme, silent = false) {
-  appState.preferences.theme = nextTheme === 'dark' ? 'dark' : 'light';
-  save();
-  applyPreferences();
-  if (ui.activeTab === 'profile') renderProfile();
-  if (!silent) {
-    notifyToast(appState.preferences.theme === 'dark' ? '已切换深空暗黑外观' : '已切换霜白浅色外观', 'blue');
-  }
+// originEl：点的那个按钮。给了就让新外观从它的位置漫开（motion-pack.js），整屏颜色一变就是反馈，不再弹提示
+function setTheme(nextTheme, originEl = null) {
+  inkThemeFlip(originEl, () => {
+    appState.preferences.theme = nextTheme === 'dark' ? 'dark' : 'light';
+    save();
+    applyPreferences();
+    if (ui.activeTab === 'profile') renderProfile();
+    if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+  });
 }
 
-function toggleTheme() {
-  setTheme(appState.preferences.theme === 'dark' ? 'light' : 'dark');
+function toggleTheme(originEl = null) {
+  setTheme(appState.preferences.theme === 'dark' ? 'light' : 'dark', originEl);
 }
 
 function toggleGlassTier() {
@@ -149,11 +150,11 @@ function updateUnreadBadge() {
   const badge = $('#msgBadge');
   if (badge) {
     const value = total > 99 ? '99+' : String(total);
-    if (badge.textContent !== value && total && motionAllowed() && badge.animate) {
-      playMotion(badge, [{ transform: 'scale(.82)' }, { transform: 'scale(1.15)' }, { transform: 'scale(1)' }], {
-        duration: 300, easing: springEasing('snappy'),
-      });
-    }
+    const prev = Number(badge.dataset.count || 0);
+    badge.dataset.count = String(total);
+    // 来得越多弹得越大；全部读完时角标啪地散成几滴（动效包，改编自 DawnUI 角标 Badge）
+    if (total > prev) badgeGrow(badge, total - prev);
+    else if (!total && prev && !badge.classList.contains('hidden')) badgePopAway(badge);
     badge.textContent = value;
     badge.setAttribute('aria-label', `${total} 条未读消息`);
     badge.classList.toggle('hidden', total === 0);
@@ -217,6 +218,8 @@ function closeAllSheets(clearBackdrop = true, fromPopState = false) {
   }
   phoneScreen.classList.remove('l2-swiping');
   document.querySelectorAll('.ios-sheet.open').forEach((s) => {
+    // 关掉详情回到列表：从卡片展开的就缩回卡片（motion-pack.js）
+    if (clearBackdrop && s.id === 'detailSheet') collapseDetailToCard(s);
     s.classList.remove('open', 'dragging', 'swiping');
     s.style.transform = '';
   });
@@ -449,7 +452,8 @@ function bindPullToRefresh() {
         pullDist = 78 * (1 - Math.exp(-dy / 165));
         scrollViewport.style.transform = `translate3d(0, ${pullDist.toFixed(1)}px, 0)`;
         ptrIndicator.classList.add('active');
-        const ready = pullDist > 48;
+        ptrShowProgress(pullDist);
+        const ready = pullDist > PTR_READY_DIST;
         if (ready && !passedThreshold) {
           passedThreshold = true;
           fx('refresh');
@@ -466,10 +470,12 @@ function bindPullToRefresh() {
     if (!pulling) return;
     pulling = false;
     scrollViewport.classList.remove('pulling');
-    if (pullDist > 48) {
-      // 悬停在刷新高度展示加载反馈，完成后弹簧回弹
+    if (pullDist > PTR_READY_DIST) {
+      // 悬停在刷新高度：纸飞机飞出去、绕圈，同步完落回来，结果写在指示器上，成功不再另弹提示
       scrollViewport.style.transform = 'translate3d(0, 44px, 0)';
-      ptrLabel.textContent = '正在同步最新动态...';
+      ptrLabel.textContent = '正在同步最新动态…';
+      const startedAt = Date.now();
+      ptrLaunch();
       (async () => {
         let synced = true;
         if (Cloud && Cloud.getConfig().enabled && !IN_SHOWCASE) {
@@ -478,18 +484,15 @@ function bindPullToRefresh() {
         } else {
           await new Promise((r) => setTimeout(r, 320));
         }
-        scrollViewport.style.transform = '';
         refreshCurrentTab();
-        ptrIndicator.classList.remove('active');
-        if (synced) {
-          notifyToast('校园动态已是最新', 'green');
-        } else {
-          notifyToast('网络波动，请稍后重试刷新', 'orange');
-        }
+        await ptrLand(synced, startedAt);
+        scrollViewport.style.transform = '';
+        ptrReset();
+        if (!synced) notifyToast('网络波动，没刷新成功，过一会儿再下拉试试', 'orange');
       })();
     } else {
       scrollViewport.style.transform = '';
-      ptrIndicator.classList.remove('active');
+      ptrReset();
     }
     pullDist = 0;
   };
@@ -521,7 +524,7 @@ function handleShellClick(e) {
     return true;
   }
   if (e.target.closest('[data-toggle-theme]')) {
-    toggleTheme();
+    toggleTheme(e.target.closest('[data-toggle-theme]'));
     return true;
   }
 

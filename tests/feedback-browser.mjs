@@ -146,6 +146,7 @@ async function fixture({
   guest = false,
   reduced = false,
   native = nativePlatform,
+  tips = false,
   width = 390,
   height = 844,
   ...initial
@@ -171,8 +172,10 @@ async function fixture({
     access_token: 'local-test-only',
   };
   await page.addInitScript(
-    ({ guest, session, native }) => {
+    ({ guest, session, native, tips }) => {
       if (!guest) localStorage.setItem('campus_wall_auth_session_v2', JSON.stringify(session));
+      // 一次性的新功能引导会盖住界面，只有专门测它时才打开
+      if (!tips) localStorage.setItem('campus.tip.roleplay.v1', '1');
       if (native)
         window.Capacitor = {
           isNativePlatform: () => true,
@@ -259,7 +262,7 @@ async function fixture({
         });
       };
     },
-    { guest, session, native },
+    { guest, session, native, tips },
   );
   await ctx.route('**/*', async route => {
     const req = route.request();
@@ -1065,6 +1068,422 @@ async function AIScenes() {
   pass('大肥鱼场景：发出去带上要求，气泡只显示场景和原文，发完退出场景，重新生成不丢要求');
   await close();
 }
+// 动效包（js/app/motion-pack.js）：只核对状态和最终位置，动画本身看截图（CAMPUS_SCREENSHOTS=目录）
+async function MotionPack() {
+  const { page, click, visible, has, get, fill, close, capture } = await fixture({});
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  const cdp = await page.context().newCDPSession(page);
+  const ptrHas = (cls) => page.evaluate((c) => document.querySelector('#ptrIndicator').classList.contains(c), cls);
+
+  // 下拉刷新：拉过刷新线换文字，松手起飞、绕圈，同步完落回并写「已是最新」，成功不再弹提示条
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 200 }] });
+  for (let d = 20; d <= 240; d += 20) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: 200 + d }] });
+    await sleep(16);
+  }
+  assert.equal(await ptrHas('is-ready'), true);
+  await has('#ptrLabel', '松手立即刷新');
+  assert.ok(Number(await page.evaluate(() => getComputedStyle(document.querySelector('#ptrIndicator')).getPropertyValue('--ptr-p'))) >= 1);
+  await capture('ptr-1-ready');
+  const toastsBefore = await page.evaluate(() => document.querySelector('#toastText')?.textContent || '');
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  assert.equal(await ptrHas('is-launch'), true);
+  await page.waitForFunction(() => document.querySelector('#ptrIndicator').classList.contains('is-refreshing'));
+  await page.evaluate(() => hideForegroundBanner());
+  await capture('ptr-2-refreshing');
+  await has('#ptrLabel', '已是最新');
+  assert.equal(await ptrHas('is-done'), true);
+  await page.evaluate(() => hideForegroundBanner());
+  await capture('ptr-3-done');
+  await page.waitForFunction(() => !document.querySelector('#ptrIndicator').classList.contains('active'));
+  assert.equal(await get('#scrollViewport').evaluate((el) => el.style.transform), '');
+  const toastNow = await page.evaluate(() => document.querySelector('#toastText')?.textContent || '');
+  assert.ok(!/已是最新/.test(toastNow) || toastNow === toastsBefore);
+  pass('下拉刷新：纸飞机拉弓、起飞、绕圈、落回，结果写在指示器上，成功不再弹提示');
+
+  // 推荐 / 好友：只有一条下划线，切换后停在新标签正下方
+  const inkCenter = () => page.evaluate(() => {
+    const ink = document.querySelector('.x-feed-ink').getBoundingClientRect();
+    const tab = document.querySelector('.x-feed-tab.active').getBoundingClientRect();
+    return { ink: ink.left + ink.width / 2, tab: tab.left + tab.width / 2, width: ink.width };
+  });
+  let c = await inkCenter();
+  assert.ok(Math.abs(c.ink - c.tab) < 2 && Math.abs(c.width - 52) < 1);
+  await click('[data-feed-scope=friends]');
+  await sleep(160);
+  const mid = await inkCenter();
+  assert.ok(mid.width > 60, '切换途中下划线被拉长');
+  await sleep(700);
+  c = await inkCenter();
+  assert.ok(Math.abs(c.ink - c.tab) < 2 && Math.abs(c.width - 52) < 1);
+  await click('[data-feed-scope=all]');
+  await sleep(800);
+  c = await inkCenter();
+  assert.ok(Math.abs(c.ink - c.tab) < 2);
+  pass('推荐 / 好友：下划线先拉长再收回，停在新标签正下方');
+
+  // 点赞：一圈光环 + 8 颗粒子；抱抱：按钮蹲跳；收藏：图标旋入 + 5 道火花
+  const hugId = await page.evaluate(() => document.querySelector('#feedList .post-card [data-action=hug]').dataset.id);
+  const firstCard = `#feedList .post-card[data-post-id="${hugId}"]`;
+  await click(`${firstCard} [data-action=like]`);
+  assert.equal(await page.locator('.like-ring').count(), 1);
+  assert.equal(await page.locator('.heart-spark').count(), 8);
+  await capture('like-burst');
+  await sleep(700);
+  assert.equal(await page.locator('.like-ring, .heart-spark').count(), 0);
+  await click(`${firstCard} [data-action=hug]`);
+  assert.ok(await page.evaluate((sel) => document.querySelector(sel).getAnimations().some((a) => a.effect.getKeyframes().length === 4), `${firstCard} [data-action=hug]`));
+  await sleep(600);
+  await click(`${firstCard} [data-action=bookmark]`);
+  await sleep(160);
+  assert.equal(await page.locator('.mp-ray').count(), 5);
+  assert.ok(await page.evaluate((sel) => document.querySelector(sel).getAnimations().length > 0, `${firstCard} [data-action=bookmark] svg`));
+  await capture('bookmark-spark');
+  await sleep(800);
+  assert.equal(await page.locator('.mp-bit').count(), 0);
+  pass('点赞光环粒子、抱抱蹲跳、收藏旋入火花，播完都清理干净');
+
+  // 消息角标：来新消息时弹大一点；全部读完时角标立刻藏起，替身原地缩没并溅出 5 滴
+  await page.evaluate(() => { appState.chats[0].unread = (appState.chats[0].unread || 0) + 3; updateUnreadBadge(); });
+  assert.ok(await page.evaluate(() => document.querySelector('#msgBadge').getAnimations().length > 0));
+  await sleep(500);
+  await page.evaluate(() => {
+    window.__realNotifs = buildAllNotifications;
+    buildAllNotifications = () => [];
+    appState.chats.forEach((c) => { c.unread = 0; });
+    updateUnreadBadge();
+  });
+  assert.equal(await page.evaluate(() => document.querySelector('#msgBadge').classList.contains('hidden')), true);
+  assert.equal(await page.locator('.mp-badge-ghost').count(), 1);
+  assert.equal(await page.locator('.mp-drop').count(), 5);
+  await sleep(1000);
+  assert.equal(await page.locator('.mp-badge-ghost, .mp-drop').count(), 0);
+  await page.evaluate(() => { buildAllNotifications = window.__realNotifs; });
+  pass('消息角标：新消息弹大，读完啪地散开，替身和水滴播完就删');
+
+  // 减弱动态：这些一次性元素都不出现，状态照常变
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await click(`${firstCard} [data-action=like]`);
+  await click(`${firstCard} [data-action=like]`);
+  assert.equal(await page.locator('.like-ring, .heart-spark, .mp-bit').count(), 0);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  pass('减弱动态时点赞不放光环粒子');
+
+  // 墨滴换深色：走页面过渡，新外观从按钮位置漫开；减弱动态时直接换；都不再弹「已切换」提示
+  await page.evaluate(() => {
+    window.__vt = 0;
+    const real = document.startViewTransition?.bind(document);
+    if (real) document.startViewTransition = (cb) => { window.__vt++; return real(cb); };
+  });
+  const dark = () => page.evaluate(() => document.body.classList.contains('theme-dark'));
+  const wasDark = await dark();
+  await click('.x-orb[data-toggle-theme]');
+  await page.waitForFunction((was) => document.body.classList.contains('theme-dark') !== was, wasDark);
+  if (await page.evaluate(() => typeof document.startViewTransition === 'function')) {
+    assert.equal(await page.evaluate(() => window.__vt), 1);
+  }
+  await sleep(700);
+  assert.equal(await page.evaluate(() => document.documentElement.classList.contains('mp-ink-flip')), false);
+  assert.ok(!/已切换.*外观/.test(await page.evaluate(() => document.querySelector('#toastText')?.textContent || '')));
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await click('.x-orb[data-toggle-theme]');
+  assert.equal(await dark(), wasDark);
+  assert.ok(await page.evaluate(() => window.__vt) <= 1);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  pass('墨滴换深色：从按钮处漫开，减弱动态时直接换，不再弹提示');
+
+  // 设置开关：整页重画后滑块照样有一段滑动；申请系统通知慢了才显示「正在申请」，被拒就弹回并写明原因
+  await page.evaluate(() => openSettingsSheet());
+  await visible('#settingsSheet.open');
+  await sleep(400);
+  await click('#prefHapticSwitch');
+  assert.ok(await page.evaluate(() => document.querySelector('#prefHapticSwitch').classList.contains('mp-flip')));
+  await click('#prefHapticSwitch');
+  await page.evaluate(() => {
+    appState.preferences.bgSystemNotify = false;
+    alertState.permissionState = 'default';
+    window.__realAsk = requestSystemNotificationPermission;
+    requestSystemNotificationPermission = () => new Promise((r) => setTimeout(() => { alertState.permissionState = 'denied'; r(false); }, 700));
+    renderSettingsSheet();
+  });
+  const bg = '#prefBgSysNotifySwitch';
+  await click(bg);
+  assert.ok(await page.evaluate((s) => document.querySelector(s).classList.contains('on'), bg), '点下去立刻拨到开');
+  await sleep(120);
+  assert.equal(await page.locator('.setting-sub.mp-pending').count(), 0, '0.3 秒内不显示正在申请');
+  await sleep(300);
+  await has('.setting-sub.mp-pending', '正在向系统申请通知权限');
+  await capture('switch-pending');
+  await page.waitForSelector('.mp-switch-err');
+  await has('.mp-switch-err', '没给通知权限');
+  assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains('on'), bg), false);
+  assert.equal(await page.evaluate(() => appState.preferences.bgSystemNotify), false);
+  await capture('switch-rollback');
+  await page.evaluate(() => {
+    requestSystemNotificationPermission = () => new Promise((r) => setTimeout(() => { alertState.permissionState = 'granted'; r(true); }, 80));
+  });
+  await click(bg);
+  await sleep(400);
+  assert.equal(await page.evaluate((s) => document.querySelector(s).classList.contains('on'), bg), true);
+  assert.equal(await page.evaluate(() => appState.preferences.bgSystemNotify), true);
+  assert.equal(await page.locator('.mp-switch-err, .setting-sub.mp-pending').count(), 0);
+  await page.evaluate(() => { requestSystemNotificationPermission = window.__realAsk; });
+  pass('设置开关：滑块补上滑动；申请通知慢了才说「正在申请」，被拒弹回并写明去哪里允许，允许了就保持打开');
+  await page.evaluate(() => goBackOneLevel());
+  await sleep(500);
+
+  // 发帖字数：超出部分在输入框后标红；配图上传：云朵里箭头上飘，传完打勾
+  await click('#openComposeFab');
+  await visible('#composeText');
+  await fill('#composeText', '字'.repeat(790));
+  assert.equal(await page.evaluate(() => document.querySelector('.compose-text-wrap').classList.contains('has-over')), false);
+  await fill('#composeText', `  ${'字'.repeat(800)}超出的五个字`);
+  await has('#composeCount', '已超出 6 字，删掉标红的部分');
+  assert.equal(await page.evaluate(() => document.querySelector('.compose-mirror mark').textContent), '超出的五个字');
+  const align = await page.evaluate(() => {
+    const ta = document.querySelector('#composeText'), m = document.querySelector('.compose-mirror');
+    return { tw: ta.clientWidth, mw: m.clientWidth, th: ta.scrollHeight, mh: m.scrollHeight };
+  });
+  assert.ok(Math.abs(align.tw - align.mw) < 1 && Math.abs(align.th - align.mh) < 3, JSON.stringify(align));
+  await page.evaluate(() => { const ta = document.querySelector('#composeText'); ta.scrollTop = ta.scrollHeight; ta.dispatchEvent(new Event('scroll')); });
+  assert.ok(await page.evaluate(() => Math.abs(document.querySelector('.compose-mirror').scrollTop - document.querySelector('#composeText').scrollTop) < 1));
+  await capture('compose-over');
+  await fill('#composeText', '今天食堂的糖醋里脊回来了');
+  assert.equal(await page.evaluate(() => document.querySelector('.compose-text-wrap').classList.contains('has-over')), false);
+  await page.evaluate(() => showUploadProgress(30, 100));
+  assert.equal(await page.evaluate(() => document.querySelector('#composeProgress').dataset.stage), 'up');
+  assert.ok(await page.evaluate(() => document.querySelector('.upload-cloud').offsetWidth > 0));
+  await page.evaluate(() => showUploadProgress(100, 100));
+  assert.equal(await page.evaluate(() => document.querySelector('#composeProgress').dataset.stage), 'done');
+  await capture('upload-cloud');
+  await page.evaluate(() => setComposeProgress(''));
+  assert.equal(await page.evaluate(() => document.querySelector('#composeProgress').dataset.stage), undefined);
+  pass('发帖：超出部分标红且和输入框对齐、跟着滚动；上传云朵上飘再打勾');
+  await page.evaluate(() => { ui.compose.draftText = ''; closeAllSheets(); });
+  await sleep(500);
+
+  // 删帖碎成粒子：卡片淡出，撒出碎屑，空位收拢；播完碎屑清掉
+  const dissolving = page.evaluate((id) => dissolvePostCard(id), ownId);
+  await sleep(60);
+  assert.equal(await page.locator('.mp-dust').count(), 36);
+  await capture('delete-dust');
+  await dissolving;
+  assert.equal(await page.evaluate((id) => document.querySelector(`#feedList .post-card[data-post-id="${id}"]`).offsetHeight <= 1, ownId), true);
+  await sleep(500);
+  assert.equal(await page.locator('.mp-dust').count(), 0);
+  pass('删帖：卡片碎成粒子飘散、空位收拢，碎屑播完清掉');
+
+  // 帖子原地展开：从卡片点进详情，裁切框从卡片展开；点返回缩回卡片；从别处打开照常滑入
+  const cardSel = `#feedList .post-card[data-post-id="${hugId}"]`;
+  const morphing = () => page.evaluate(() => document.querySelector('#detailSheet').classList.contains('card-morph') || phoneScreen.classList.contains('card-morph'));
+  const clipAnim = () => page.evaluate(() => document.querySelector('#detailSheet').getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.clipPath)));
+  await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), cardSel);
+  await page.evaluate(() => hideForegroundBanner());
+  await click(`${cardSel} .post-body`);
+  await visible('#detailSheet.open');
+  assert.equal(await clipAnim(), true, '从卡片展开');
+  await sleep(140);
+  await capture('card-expand');
+  await sleep(500);
+  assert.equal(await morphing(), false);
+  await click('#detailSheet [data-close-sheet]');
+  assert.equal(await morphing(), true, '缩回卡片');
+  await sleep(140);
+  await capture('card-collapse');
+  await sleep(500);
+  assert.equal(await page.evaluate(() => ui.activeSheet), null);
+  assert.equal(await morphing(), false);
+  await page.evaluate((id) => openDetailSheet(id), hugId);
+  await visible('#detailSheet.open');
+  assert.equal(await clipAnim(), false, '别处打开照常滑入');
+  await page.evaluate(() => goBackOneLevel());
+  await sleep(500);
+  assert.equal(await morphing(), false);
+  pass('帖子原地展开：从卡片展开、返回缩回卡片，别处打开照常滑入');
+
+  // 两选项投票天平：投票前水平、托盘空；投完砝码落下、横梁按票数倾斜后停住
+  const balanceId = await page.evaluate(() => document.querySelector('#feedList .poll-balance')?.dataset.balance);
+  assert.ok(balanceId, '两个选项的投票有天平');
+  const bal = `#feedList .poll-balance[data-balance="${balanceId}"]`;
+  assert.equal(await page.evaluate((s) => document.querySelector(s).dataset.voted, bal), '0');
+  assert.match(await page.evaluate((s) => document.querySelector(`${s} .pb-beam`).getAttribute('transform'), bal), /rotate\(0\.000 /);
+  assert.equal(await page.locator(`${bal} .pb-stk rect`).count(), 0);
+  await page.evaluate(() => hideForegroundBanner());
+  await click(`#feedList [data-action=vote][data-id="${balanceId}"]`);
+  await page.waitForFunction((s) => document.querySelector(s)?.dataset.voted === '1', bal);
+  await sleep(120);
+  await capture('poll-balance-drop');
+  await sleep(2400);
+  const settled = await page.evaluate((s) => {
+    const el = document.querySelector(s);
+    const votes = el.dataset.votes.split(',').map(Number);
+    const goal = 0.3 * Math.tanh((votes[1] - votes[0]) / 4.5) * 180 / Math.PI;
+    const shown = Number(/rotate\((-?[\d.]+)/.exec(el.querySelector('.pb-beam').getAttribute('transform'))[1]);
+    return { goal, shown, stacks: el.querySelectorAll('.pb-stk rect').length, drops: el.querySelectorAll('.pb-drop').length };
+  }, bal);
+  assert.ok(Math.abs(settled.goal - settled.shown) < 0.05 && settled.goal !== 0, JSON.stringify(settled));
+  assert.ok(settled.stacks > 0 && settled.drops === 0, JSON.stringify(settled));
+  await capture('poll-balance');
+  pass('两选项投票天平：投票前不露结果，投完砝码落下、横梁按票数倾斜停住');
+
+  // 大肥鱼：深度思考时输入栏上沿亮极光；第一段字到达时圆点气泡撑开成回复气泡
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await page.evaluate(() => { ui.ai.deepThink = true; });
+  await fill('#aiChatInput', '讲讲牛顿第一定律');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  assert.equal(await page.evaluate(() => document.querySelector('.ai-composer-shell').classList.contains('ai-aurora')), true);
+  await capture('ai-aurora');
+  await page.evaluate(() => mockAI.headers(200));
+  await page.waitForFunction(() => document.querySelector('#aiChatBody .ai-typing-wave'));
+  await page.evaluate(() => mockAI.write('物体在不受外力时，会保持静止或匀速直线运动。'));
+  await has('#aiChatBody', '保持静止');
+  assert.ok(await page.evaluate(() => {
+    const bubbles = document.querySelectorAll('#aiChatBody .ai-msg-row.assistant .ai-msg-bubble');
+    return bubbles[bubbles.length - 1].getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.clipPath));
+  }), '气泡用裁切撑开');
+  await page.evaluate(() => mockAI.write('', true));
+  await page.waitForFunction(() => !ui.ai.sending);
+  assert.equal(await page.evaluate(() => document.querySelector('.ai-composer-shell').classList.contains('ai-aurora')), false);
+  pass('大肥鱼：深度思考亮极光、回完熄灭，第一段字到达时气泡弹性撑开');
+  await close();
+
+  // 角色扮演聚光引导：第一次打开大肥鱼时出现一次；点「知道了」关掉，下次不再出现
+  {
+    const t = await fixture({ tips: true });
+    await t.visible('#feedList .post-card');
+    await t.page.evaluate(() => hideForegroundBanner());
+    await t.click('#openAiFishTopBtn');
+    await t.visible('.mp-spot-tip');
+    await t.has('.mp-spot-tip', '新功能：角色扮演');
+    assert.equal(await t.page.evaluate(() => document.activeElement.className), 'mp-spot-go');
+    const fit = await t.page.evaluate(() => {
+      const h = document.querySelector('.mp-spot-hole').getBoundingClientRect();
+      const b = document.querySelector('[data-ai-roleplay-open]').getBoundingClientRect();
+      return h.left <= b.left && h.right >= b.right && h.top <= b.top && h.bottom >= b.bottom;
+    });
+    assert.ok(fit, '亮圈套住角色扮演按钮');
+    for (const sel of ['.mp-spot-go', '.mp-spot-later']) {
+      const box = await t.get(sel).boundingBox();
+      assert.ok(box.height >= 43.5 && box.width >= 43.5, `${sel} 可点区域 ${box.width}×${box.height}`);
+    }
+    await t.capture('roleplay-spotlight');
+    await t.click('.mp-spot-later');
+    await t.idle('.mp-spot');
+    assert.equal(await t.page.evaluate(() => localStorage.getItem('campus.tip.roleplay.v1')), '1');
+    await t.page.evaluate(() => goBackOneLevel());
+    await t.idle('#aiChatSheet.open');
+    await t.page.evaluate(() => hideForegroundBanner());
+    await t.click('#openAiFishTopBtn');
+    await t.visible('#aiChatSheet.open');
+    await sleep(1200);
+    assert.equal(await t.page.locator('.mp-spot').count(), 0);
+    // 清掉记录再来一次：这次点亮圈里的按钮，直接打开角色扮演
+    await t.page.evaluate(() => { localStorage.removeItem('campus.tip.roleplay.v1'); goBackOneLevel(); });
+    await t.idle('#aiChatSheet.open');
+    await t.page.evaluate(() => hideForegroundBanner());
+    await t.click('#openAiFishTopBtn');
+    await t.visible('.mp-spot-hole');
+    const hole = await t.get('.mp-spot-hole').boundingBox();
+    await t.page.mouse.click(hole.x + hole.width / 2, hole.y + hole.height / 2);
+    await t.idle('.mp-spot');
+    await t.visible('#aiChatSheet.ai-rp-editing');
+    pass('角色扮演聚光引导：只出现一次，亮圈套住按钮，点亮圈直接打开，按钮够大');
+    await t.close();
+  }
+
+  // 系统「减弱动态效果」打开时：每个效果都直接到最终状态，文字和功能照常
+  {
+    const t = await fixture({ reduced: true, tips: true });
+    await t.visible('#feedList .post-card');
+    await t.page.evaluate(() => hideForegroundBanner());
+    const anyMotion = () => t.page.evaluate(() =>
+      document.querySelectorAll('.like-ring, .heart-spark, .mp-bit, .mp-badge-ghost').length +
+      // 全局减弱规则会把原有动画压到 0.01 毫秒，只算真正看得见的
+      document.getAnimations().filter((a) => a.playState === 'running' && Number(a.effect?.getTiming().duration) > 50).length);
+    // 下拉刷新：文字照常变化，纸飞机不动
+    const cdp = await t.page.context().newCDPSession(t.page);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 195, y: 200 }] });
+    for (let d = 20; d <= 240; d += 20) {
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: 195, y: 200 + d }] });
+      await sleep(16);
+    }
+    await t.has('#ptrLabel', '松手立即刷新');
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    await t.has('#ptrLabel', '已是最新');
+    assert.equal(await t.page.evaluate(() => getComputedStyle(document.querySelector('.ptr-plane-wrap')).animationName), 'none');
+    await t.page.waitForFunction(() => !document.querySelector('#ptrIndicator').classList.contains('active'));
+    // 点赞、收藏、投票、从卡片进详情：状态照常变，不放粒子、不裁切、天平直接停在结果
+    const pid = await t.page.evaluate(() => document.querySelector('#feedList .post-card [data-action=hug]').dataset.id);
+    const card = `#feedList .post-card[data-post-id="${pid}"]`;
+    await t.click(`${card} [data-action=like]`);
+    assert.equal(await t.get(`${card} [data-action=like]`).getAttribute('aria-pressed'), 'true');
+    await t.click(`${card} [data-action=bookmark]`);
+    assert.equal(await anyMotion(), 0);
+    const pollId = await t.page.evaluate(() => document.querySelector('#feedList .poll-balance').dataset.balance);
+    await t.click(`#feedList [data-action=vote][data-id="${pollId}"]`);
+    await t.page.waitForFunction((id) => document.querySelector(`#feedList .poll-balance[data-balance="${id}"]`)?.dataset.voted === '1', pollId);
+    assert.equal(await t.page.locator('.pb-drop').count(), 0);
+    assert.doesNotMatch(await t.page.evaluate((id) => document.querySelector(`#feedList .poll-balance[data-balance="${id}"] .pb-beam`).getAttribute('transform'), pollId), /rotate\(0\.000 /);
+    await t.click(`${card} .post-body`);
+    await t.visible('#detailSheet.open');
+    assert.equal(await t.page.evaluate(() => document.querySelector('#detailSheet').getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.clipPath))), false);
+    await t.page.evaluate(() => goBackOneLevel());
+    await t.idle('#detailSheet.open');
+    // 聚光引导照样出现（是说明，不是动画），只是不做光圈收拢
+    await t.page.evaluate(() => hideForegroundBanner());
+    await t.click('#openAiFishTopBtn');
+    await t.visible('.mp-spot-tip');
+    assert.equal(await t.page.evaluate(() => document.querySelector('.mp-spot-hole').getAnimations().filter((a) => Number(a.effect?.getTiming().duration) > 50).length), 0);
+    await t.click('.mp-spot-later');
+    await t.idle('.mp-spot');
+    pass('减弱动态效果：刷新、点赞、收藏、投票、进详情、引导都直接到最终状态，文字和功能照常');
+    await t.close();
+  }
+
+  // 订单步骤条：付款 → 核对到账 → 开通，往前走时连线填过去；到账时套餐页顶部翻出开通徽章，不再弹提示
+  {
+    const t = await fixture({
+      payCodes: [{ id: 1, channel: 'wechat', amount: 20 }],
+      orders: [{
+        id: 21, code: '654321', plan_id: 'ai_30d', plan_name: '月卡', amount: 20, channel: 'wechat',
+        status: 'open', claimed_at: null, created_at: new Date().toISOString(),
+      }],
+    });
+    await t.visible('#feedList .post-card');
+    await t.page.evaluate(() => openAiSubSheet());
+    await t.visible('#aiSubSheet.open');
+    const bar = '.order-steps[data-order="21"]';
+    await t.page.waitForSelector(bar);
+    assert.equal(await t.get(bar).getAttribute('data-step'), '1');
+    await t.has(`${bar} li[aria-current=step]`, '付款');
+    t.state.orders[0].claimed_at = new Date().toISOString();
+    await t.page.evaluate(async () => { ui.ai.orders = await Cloud.fetchMyPayOrders(); renderAiSubBody(); });
+    assert.equal(await t.get(bar).getAttribute('data-step'), '2');
+    await t.has(`${bar} li[aria-current=step]`, '核对到账');
+    assert.equal(await t.page.evaluate((s) => document.querySelector(s).classList.contains('advancing'), bar), true);
+    await sleep(600);
+    await t.capture('order-steps');
+    await t.page.evaluate(() => { ui.ai.activeOrder = { plan_name: '月卡' }; return celebrateAiOrderPaid(); });
+    await t.has('.ai-paid-card', '月卡已开通');
+    assert.ok(!/已到账/.test(await t.page.evaluate(() => document.querySelector('#toastText')?.textContent || '')));
+    await sleep(900);
+    await t.capture('paid-badge');
+    await t.page.evaluate(() => renderAiSubBody());
+    assert.equal(await t.page.locator('.ai-paid-badge.flip-in').count(), 0, '徽章只翻一次');
+    await t.page.evaluate(() => goBackOneLevel());
+    await sleep(400);
+    await t.page.evaluate(() => openAiSubSheet());
+    await t.visible('#aiSubSheet.open');
+    assert.equal(await t.page.locator('.ai-paid-card').count(), 0, '再打开套餐页时不再显示');
+    pass('订单步骤条往前填、开通徽章原地翻出一次，套餐页里不再弹提示');
+    await t.close();
+  }
+}
+
 async function Swipe() {
   // 网页：从左边缘右滑、浏览器后退，都只退一级，不会退出页面（这段测的是浏览器历史，安装包模式下也按网页跑）
   {
@@ -1536,6 +1955,7 @@ try {
   await run(Ledger);
   await run(Small);
   await run(Swipe);
+  await run(MotionPack);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);
   assert.deepEqual(errors, []);

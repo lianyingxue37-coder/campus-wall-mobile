@@ -668,6 +668,9 @@ async function openAiChatSheet() {
   renderAiChatBody();
   openSheet('aiChatSheet');
   fx('tap');
+  const openedAt = Date.now();
+  // 角色扮演聚光引导只出现一次，等抽屉滑上来、按钮状态查清再看要不要弹（motion-pack.js）
+  setTimeout(() => maybeSpotlightRoleplay(openedAt), 900);
   refreshRoleplayStatus().catch(() => {});
   await refreshAiStatus();
 }
@@ -682,6 +685,8 @@ function showAiProgress(label = '') {
   $('#aiSendBtn').hidden = Boolean(label);
   $('#aiSendBtn').disabled = Boolean(label);
   $('#aiClearChatBtn').disabled = Boolean(label);
+  // 深度思考期间，输入栏上沿亮起一道呼吸的极光（思路参考 stringers 聆听极光光弧）；文字状态照常显示
+  $('.ai-composer-shell')?.classList.toggle('ai-aurora', Boolean(label && activeAiRequest?.deepThink));
 }
 
 function ownsAiRequest(request) {
@@ -757,7 +762,8 @@ async function streamAiReply(request) {
   const replyIdx = ui.ai.messages.length - 1;
   const updateReply = (fullText) => {
     if (!ownsAiRequest(request) || !fullText) return;
-    if (!reply.content) {
+    const first = !reply.content;
+    if (first) {
       showAiProgress('正在生成');
       fx('send');
       flyPaperPlane($('#aiStopBtn'));
@@ -767,7 +773,10 @@ async function streamAiReply(request) {
     if (!bubble) return;
     const body = $('#aiChatBody');
     const follow = body.scrollHeight - body.scrollTop - body.clientHeight < 64;
-    bubble.innerHTML = `${formatAiTextHtml(fullText)}<span class="ai-stream-caret"></span>`;
+    const paint = () => { bubble.innerHTML = `${formatAiTextHtml(fullText)}<span class="ai-stream-caret"></span>`; };
+    // 第一段字到达：圆点气泡弹性撑开成回复气泡（motion-pack.js）
+    if (first) growAiBubble(bubble, paint);
+    else paint();
     if (follow) body.scrollTop = body.scrollHeight;
   };
   try {

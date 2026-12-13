@@ -160,8 +160,11 @@ function renderStructuredModule(post) {
           `;
       })
       .join('');
+    // 两个选项时上面多一架天平（motion-pack.js），只是装饰，结果仍以按钮上的文字为准
+    const balanceHtml = m.options.length === 2 ? pollBalanceHtml(post.id, m.options, hasVoted, m.votedOptionId) : '';
     return `
         <div class="structured-box">
+          ${balanceHtml}
           <div class="poll-list">${optsHtml}</div>
           <div class="poll-foot tabular-nums">
             <span>共 <span data-roll="votes:${esc(post.id)}">${totalVotes}</span> 人参与投票</span>

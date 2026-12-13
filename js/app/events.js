@@ -11,7 +11,7 @@ function bindShowcaseBridge() {
     const msg = e.data;
     if (!msg || msg.source !== 'campus-landing') return;
     if (msg.cmd === 'theme') {
-      setTheme(msg.value, true);
+      setTheme(msg.value);
     } else if (msg.cmd === 'tab') {
       closeAllSheets();
       switchTab(msg.value);
@@ -125,6 +125,7 @@ function bindEvents() {
     if (!btn) return;
     ui.feedScope = btn.dataset.feedScope;
     $('#xFeedTabs').querySelectorAll('.x-feed-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    syncFeedInk(true);
     if (ui.feedScope === 'friends' && getActiveUser() && !IN_SHOWCASE) {
       syncSocialData();
     }
@@ -631,8 +632,14 @@ function bindEvents() {
 
   // 应用内的点击统一在这里分发：按 PHONE_CLICK_HANDLERS 的顺序逐个尝试，返回 true 即停止。
   phoneScreen.addEventListener('click', (e) => {
+    // 开关被点后所在页面多半整页重画，记下原来的状态，重画完让滑块补一段滑动（motion-pack.js）
+    const sw = e.target.closest('.ios-switch[id]');
+    const swWasOn = sw ? sw.classList.contains('on') : false;
     for (const handleClick of PHONE_CLICK_HANDLERS) {
-      if (handleClick(e)) return;
+      if (handleClick(e)) {
+        if (sw) replaySwitchFlip(sw.id, swWasOn);
+        return;
+      }
     }
   });
 

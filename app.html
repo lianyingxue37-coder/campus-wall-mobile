@@ -13,9 +13,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.9" />
-  <link rel="stylesheet" href="styles/app.css?v=2.12.9" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.12.9" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.10" />
+  <link rel="stylesheet" href="styles/app.css?v=2.12.10" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.12.10" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -68,7 +68,10 @@
 
       <!-- 下拉刷新原生弹性指示器 -->
       <div class="ptr-indicator" id="ptrIndicator" aria-hidden="true">
-        <span class="ptr-spinner"></span>
+        <span class="ptr-plane-wrap">
+          <span class="ptr-trail"></span>
+          <svg class="ptr-plane" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 2 11 13"/><path d="M22 2 15 22 11 13 2 9 22 2z"/></svg>
+        </span>
         <span class="ptr-label" id="ptrLabel">下拉刷新校园动态</span>
       </div>
 
@@ -312,6 +315,11 @@
         </div>
       </div>
       <div id="composeProgress" hidden>
+        <span class="upload-cloud" aria-hidden="true">
+          <svg class="uc-cloud" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          <svg class="uc-arrow" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5M5 11l7-7 7 7"/></svg>
+          <svg class="uc-ok" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+        </span>
         <span id="composeProgressLabel" role="status"></span>
         <progress id="composeProgressBar" aria-label="图片上传进度" max="100"></progress>
       </div>
@@ -600,35 +608,36 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.12.9"></script>
-  <script src="js/config.js?v=2.12.9"></script>
-  <script src="js/feedback.js?v=2.12.9"></script>
-  <script src="js/moderation.js?v=2.12.9"></script>
-  <script src="js/supabase-client.js?v=2.12.9"></script>
-  <script src="js/data.js?v=2.12.9"></script>
-  <script src="js/confirmation.js?v=2.12.9"></script>
+  <script src="glass/liquid-glass.js?v=2.12.10"></script>
+  <script src="js/config.js?v=2.12.10"></script>
+  <script src="js/feedback.js?v=2.12.10"></script>
+  <script src="js/moderation.js?v=2.12.10"></script>
+  <script src="js/supabase-client.js?v=2.12.10"></script>
+  <script src="js/data.js?v=2.12.10"></script>
+  <script src="js/confirmation.js?v=2.12.10"></script>
   <!-- 主应用：按顺序加载，共享同一个全局作用域（说明见 js/app/core.js 顶部），main.js 必须最后 -->
-  <script src="js/app/core.js?v=2.12.9"></script>
-  <script src="js/app/shell.js?v=2.12.9"></script>
-  <script src="js/app/motion.js?v=2.12.9"></script>
-  <script src="js/app/navigation.js?v=2.12.9"></script>
-  <script src="js/app/live-list.js?v=2.12.9"></script>
-  <script src="js/app/notifications.js?v=2.12.9"></script>
-  <script src="js/app/feed.js?v=2.12.9"></script>
-  <script src="js/app/tabs.js?v=2.12.9"></script>
-  <script src="js/app/compose.js?v=2.12.9"></script>
-  <script src="js/app/posts.js?v=2.12.9"></script>
-  <script src="js/app/social.js?v=2.12.9"></script>
-  <script src="js/vendor/qrcode-generator.js?v=2.12.9"></script>
-  <script src="js/app/share-card.js?v=2.12.9"></script>
-  <script src="js/app/account.js?v=2.12.9"></script>
-  <script src="js/app/settings.js?v=2.12.9"></script>
-  <script src="js/app/ai-chat.js?v=2.12.9"></script>
-  <script src="js/app/ai-subscription.js?v=2.12.9"></script>
-  <script src="js/app/alerts.js?v=2.12.9"></script>
-  <script src="js/app/sync.js?v=2.12.9"></script>
-  <script src="js/app/game.js?v=2.12.9"></script>
-  <script src="js/app/events.js?v=2.12.9"></script>
-  <script src="js/app/main.js?v=2.12.9"></script>
+  <script src="js/app/core.js?v=2.12.10"></script>
+  <script src="js/app/shell.js?v=2.12.10"></script>
+  <script src="js/app/motion.js?v=2.12.10"></script>
+  <script src="js/app/motion-pack.js?v=2.12.10"></script>
+  <script src="js/app/navigation.js?v=2.12.10"></script>
+  <script src="js/app/live-list.js?v=2.12.10"></script>
+  <script src="js/app/notifications.js?v=2.12.10"></script>
+  <script src="js/app/feed.js?v=2.12.10"></script>
+  <script src="js/app/tabs.js?v=2.12.10"></script>
+  <script src="js/app/compose.js?v=2.12.10"></script>
+  <script src="js/app/posts.js?v=2.12.10"></script>
+  <script src="js/app/social.js?v=2.12.10"></script>
+  <script src="js/vendor/qrcode-generator.js?v=2.12.10"></script>
+  <script src="js/app/share-card.js?v=2.12.10"></script>
+  <script src="js/app/account.js?v=2.12.10"></script>
+  <script src="js/app/settings.js?v=2.12.10"></script>
+  <script src="js/app/ai-chat.js?v=2.12.10"></script>
+  <script src="js/app/ai-subscription.js?v=2.12.10"></script>
+  <script src="js/app/alerts.js?v=2.12.10"></script>
+  <script src="js/app/sync.js?v=2.12.10"></script>
+  <script src="js/app/game.js?v=2.12.10"></script>
+  <script src="js/app/events.js?v=2.12.10"></script>
+  <script src="js/app/main.js?v=2.12.10"></script>
 </body>
 </html>

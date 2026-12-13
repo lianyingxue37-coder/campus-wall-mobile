@@ -475,6 +475,24 @@ function handleSettingsClick(e) {
   return false;
 }
 
+// 打开「后台系统通知」要先拿到系统权限：开关先拨过去，拿到了才算打开；
+// 被拒就弹回，并在这一行写清去哪里允许（以前会停在「开」，实际却收不到通知）
+let bgNotifyAsking = false;
+async function askBgNotifyPermission(btn) {
+  if (bgNotifyAsking) return;
+  bgNotifyAsking = true;
+  const ok = await optimisticSwitch(btn, '正在向系统申请通知权限…', () => requestSystemNotificationPermission(true));
+  bgNotifyAsking = false;
+  appState.preferences.bgSystemNotify = ok;
+  save();
+  if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+  if (ok) return;
+  let reason = '浏览器没给通知权限：点地址栏左侧的网站设置，把「通知」改成允许，再拨一次这个开关';
+  if (alertState.permissionState === 'unsupported') reason = '这个浏览器不支持系统通知，装安卓版后可以打开';
+  else if (getCapacitorLocalNotifications()) reason = '系统没给通知权限：到手机「设置 → 应用 → 纸飞机 → 通知」里允许，再拨一次这个开关';
+  switchRollback('prefBgSysNotifySwitch', reason);
+}
+
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：个性化偏好：主题色、动效、震动、音效、消息提醒、联系开发者、重置。返回 true 表示已处理。
 function handlePreferenceClick(e) {
   // 个性化主题强调色、震动、音效与通知偏好设置
@@ -562,12 +580,12 @@ function handlePreferenceClick(e) {
   }
   if (e.target.closest('#prefBgSysNotifySwitch')) {
     const nextOn = appState.preferences.bgSystemNotify === false;
-    appState.preferences.bgSystemNotify = nextOn;
-    save();
     fx('switch');
     if (nextOn && alertState.permissionState !== 'granted') {
-      requestSystemNotificationPermission(false);
+      askBgNotifyPermission(e.target.closest('#prefBgSysNotifySwitch'));
     } else {
+      appState.preferences.bgSystemNotify = nextOn;
+      save();
       renderSettingsSheet();
     }
     return true;
@@ -616,8 +634,7 @@ function handlePreferenceClick(e) {
 
   if (e.target.closest('#prefThemeSwitch')) {
     fx('switch');
-    toggleTheme();
-    if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+    toggleTheme(e.target.closest('#prefThemeSwitch'));
     return true;
   }
   if (e.target.closest('#prefTierSwitch')) {

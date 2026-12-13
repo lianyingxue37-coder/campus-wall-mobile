@@ -117,10 +117,15 @@ function payChannelLabel(channel) {
 }
 
 async function celebrateAiOrderPaid() {
+  const planName = ui.ai.activeOrder?.plan_name || '';
   ui.ai.activeOrder = null;
   clearAiCountdown();
   fx('like');
-  notifyToast('🎉 已到账！每日 100 万 tok + 3 会话 + 专属蓝标称号已开通', 'green');
+  // 正看着套餐页：在页面顶部原地翻出一枚开通徽章（motion-pack.js）；不在套餐页才弹提示
+  ui.ai.celebrate = { planName, played: false };
+  if (ui.activeSheet !== 'aiSubSheet') {
+    notifyToast('🎉 已到账！每日 100 万 tok + 3 会话 + 专属蓝标称号已开通', 'green');
+  }
   const me = getActiveUser();
   const [st] = await Promise.all([
     Cloud.fetchAiStatus().catch(() => null),
@@ -412,11 +417,12 @@ function renderAiSubBody() {
               <div class="setting-row" style="align-items:flex-start;flex-direction:column;gap:5px">
                 <div style="width:100%;display:flex;justify-content:space-between;align-items:center;gap:8px">
                   <strong style="font-size:13.5px">${esc(o.plan_name || o.plan_id)} · ¥${formatMoney(o.amount)}</strong>
-                  <span class="tabular-nums" style="font-size:11.5px;font-weight:700;color:var(--hig-${sb.cls === 'muted' ? 'text-4' : sb.cls})">${stText}</span>
+                  <span class="tabular-nums order-status ${sb.cls}">${stText}</span>
                 </div>
                 <div style="font-size:11.8px;color:var(--hig-text-3)" class="tabular-nums">
                   订单号 ${esc(o.code)} · ${payChannelLabel(o.channel)} · ${D.formatRelativeTime(new Date(o.created_at).getTime())}
                 </div>
+                ${o.status === 'open' ? orderStepsHtml(o) : ''}
                 ${o.reason ? `<div style="font-size:11.8px;color:var(--hig-text-2)">说明：${esc(o.reason)}</div>` : ''}
                 ${
                 o.status === 'open' && !o.claimed_at
@@ -432,6 +438,7 @@ function renderAiSubBody() {
     : `<div class="setting-row"><div class="setting-sub">暂无订阅订单记录</div></div>`;
 
   body.innerHTML = `
+      ${paidBadgeHtml(ui.ai.celebrate)}
       <div class="ai-welcome-box ai-sub-hero" style="padding:18px;margin-bottom:14px">
         <div style="display:flex;align-items:center;gap:12px;text-align:left">
           <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" style="width:52px;height:52px;margin:0;flex-shrink:0" />
@@ -460,10 +467,12 @@ function renderAiSubBody() {
     `;
 
   if (ord) startAiOrderCountdown();
+  playOrderMotion(body, ui.ai.celebrate);
 }
 
 async function openAiSubSheet() {
   if (!requireAuth('订阅蓝色大肥鱼大模型')) return;
+  ui.ai.celebrate = null;
   openSheet('aiSubSheet');
   renderAiSubBody();
   try {

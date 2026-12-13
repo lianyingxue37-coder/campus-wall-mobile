@@ -48,6 +48,7 @@ function resetToGuest({ closeSheets = true } = {}) {
   ui.ai.status = null;
   ui.ai.roleplay = null;
   ui.ai.rpEditor = null;
+  ui.ai.celebrate = null;
   ui.ai.deepThink = false;
   $('#aiChatInput').value = '';
   $('#chatInput').value = '';

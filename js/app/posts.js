@@ -6,7 +6,8 @@
 'use strict';
 
 // ─── SHEET 2：帖子详情、评论回复与本人删除/他人举报 ────────
-function openDetailSheet(postId, highlightCommentId = '') {
+// sourceCard：从列表里点的那张卡片，给了就从它的位置展开（motion-pack.js）
+function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
   ui.detailPostId = postId;
@@ -18,6 +19,7 @@ function openDetailSheet(postId, highlightCommentId = '') {
   }
   renderDetailSheet(post, highlightCommentId);
   openSheet('detailSheet');
+  expandDetailFromCard($('#detailSheet'), sourceCard);
   if (highlightCommentId) {
     setTimeout(() => {
       const targetCmt = document.querySelector(`[data-comment-row="${CSS.escape ? CSS.escape(highlightCommentId) : highlightCommentId}"]`);
@@ -206,7 +208,11 @@ function animatePostLike(postId, fallbackButton, action = 'like') {
   if (!motionAllowed()) return;
   const button = reactionButton(action, postId, fallbackButton);
   if (!button) return;
-  spawnHeartSparks(button, action === 'hug' ? '#AF52DE' : '#FF2D55');
+  if (action === 'hug') {
+    hugHop(button);
+    return;
+  }
+  spawnHeartSparks(button, '#FF2D55');
   button.classList.remove('like-pop');
   void button.offsetWidth;
   button.classList.add('like-pop');
@@ -359,6 +365,7 @@ async function handleAction(action, postId, targetEl) {
     fx(post.bookmarked ? 'like' : 'tap');
     save();
     refreshCurrentTab();
+    if (post.bookmarked) bookmarkSpark(reactionButton('bookmark', postId, targetEl));
     notifyToast(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
     return;
   }
@@ -369,7 +376,10 @@ async function handleAction(action, postId, targetEl) {
     fx(post.meta.hugged ? 'like' : 'tap');
     save();
     refreshCurrentTab();
-    if (post.meta.hugged) notifyToast('已向树洞送出隔空抱抱', 'purple');
+    if (post.meta.hugged) {
+      animatePostLike(postId, targetEl, 'hug');
+      notifyToast('已向树洞送出隔空抱抱', 'purple');
+    }
     return;
   }
 
@@ -485,7 +495,7 @@ async function handleAction(action, postId, targetEl) {
   }
 
   if (action === 'detail') {
-    openDetailSheet(postId);
+    openDetailSheet(postId, '', targetEl?.closest?.('.post-card[data-post-id]') || null);
   }
 }
 
@@ -622,7 +632,13 @@ async function confirmRemoval(post, comment = null) {
       if (latest) latest.comments = latest.comments.filter((c) => c.id !== comment.id);
     } else {
       appState.posts = appState.posts.filter((p) => p.id !== post.id);
-      if (ui.activeSheet === 'detailSheet' && ui.detailPostId === post.id) closeAllSheets();
+      if (ui.activeSheet === 'detailSheet' && ui.detailPostId === post.id) {
+        // 帖子要碎掉了，详情页照常滑走，不再缩回那张卡片
+        delete $('#detailSheet').dataset.fromCard;
+        closeAllSheets();
+      }
+      // 列表里那张卡片碎成粒子飘走、空位收拢，再重画列表（motion-pack.js）
+      await dissolvePostCard(post.id);
     }
     save();
     refreshCurrentTab();

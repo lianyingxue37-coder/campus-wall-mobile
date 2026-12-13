@@ -57,7 +57,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.12.9';
+const APP_VERSION = '2.12.10';
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
@@ -165,17 +165,28 @@ function spawnTapGlow(el, clientX, clientY) {
   setTimeout(() => glow.remove(), 520);
 }
 
+// 点赞：一圈光环扩散，8 颗粒子均匀散开、远近交错（改编自 DawnUI 爱心迸发 Heart Burst）
+// DawnUI · PolyForm Noncommercial 1.0.0 · https://polyformproject.org/licenses/noncommercial/1.0.0
+// Required Notice: Copyright 2026 清晨方白晓 (Fang Baixiao in the morning)
 function spawnHeartSparks(anchorEl, color = '#FF2D55') {
   if (!anchorEl || !anchorEl.getBoundingClientRect || !motionAllowed()) return;
-  const rect = anchorEl.getBoundingClientRect();
+  const icon = anchorEl.querySelector('svg') || anchorEl;
+  const rect = icon.getBoundingClientRect();
   const cx = rect.left + rect.width / 2;
   const cy = rect.top + rect.height / 2;
-  const colors = [color, '#FF6482', '#FF9F0A', '#007AFF', '#AF52DE', '#30D158'];
-  for (let i = 0; i < 6; i++) {
+  const ring = document.createElement('span');
+  ring.className = 'like-ring';
+  ring.style.left = `${cx}px`;
+  ring.style.top = `${cy}px`;
+  ring.style.borderColor = color;
+  document.body.appendChild(ring);
+  setTimeout(() => ring.remove(), 560);
+  const colors = [color, '#FF6482', '#FF9F0A', color, '#AF52DE', '#FF6482', '#FF9F0A', color];
+  for (let i = 0; i < 8; i++) {
     const dot = document.createElement('span');
     dot.className = 'heart-spark';
-    const angle = (Math.PI * 2 * i) / 6 + (Math.random() * 0.4 - 0.2);
-    const dist = 20 + Math.random() * 14;
+    const angle = (Math.PI * 2 * i) / 8 - Math.PI / 2;
+    const dist = i % 2 ? 18 : 26;
     dot.style.left = `${cx}px`;
     dot.style.top = `${cy}px`;
     dot.style.background = colors[i % colors.length];
@@ -235,6 +246,7 @@ const ui = {
     scenario: '',
     roleplay: null, // 角色扮演权限 { allowed, until, reason }，null 表示还没查到
     rpEditor: null, // 正在写人设：{ sessionId, name, persona, locked }
+    celebrate: null, // 刚到账：套餐页顶部翻出开通徽章 { planName, played }
     status: null,
     plans: [],
     codes: [],

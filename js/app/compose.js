@@ -248,7 +248,10 @@ function renderComposeForm(preserveFields = true) {
     }
 
       <div class="field-card">
-        <textarea class="field-textarea" id="composeText" aria-label="动态正文" aria-describedby="composeCount" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
+        <div class="compose-text-wrap">
+          <div class="compose-mirror" aria-hidden="true"></div>
+          <textarea class="field-textarea" id="composeText" aria-label="动态正文" aria-describedby="composeCount" placeholder="${placeholders[t] || '分享此刻的校园新鲜事...'}">${esc(ui.compose.draftText || '')}</textarea>
+        </div>
         <div class="compose-meter"><span class="compose-ring" aria-hidden="true"></span><span class="tabular-nums" id="composeCount"></span></div>
       </div>
 
@@ -345,8 +348,9 @@ function updateComposeMeter() {
   meter.classList.toggle('near', room >= 0 && room <= 80);
   meter.classList.toggle('over', room < 0);
   input.setAttribute('aria-invalid', String(room < 0));
-  $('#composeCount').textContent = room < 0 ? `已超出 ${-room} 字`
+  $('#composeCount').textContent = room < 0 ? `已超出 ${-room} 字，删掉标红的部分`
     : room <= 80 ? `还可输入 ${room} 字` : `${length} / ${limit}`;
+  markComposeOverflow(input, limit, room);
 }
 
 function setComposeProgress(label = '', percent = null, failed = false) {
@@ -354,6 +358,7 @@ function setComposeProgress(label = '', percent = null, failed = false) {
   const bar = $('#composeProgressBar');
   const button = $('#submitPostBtn');
   banner.hidden = !label;
+  delete banner.dataset.stage;
   banner.classList.toggle('failed', failed);
   $('#composeProgressLabel').textContent = label;
   bar.hidden = failed;
@@ -366,6 +371,8 @@ function setComposeProgress(label = '', percent = null, failed = false) {
 function showUploadProgress(loaded, total) {
   const percent = Math.floor(100 * loaded / total);
   setComposeProgress(percent < 100 ? `正在上传图片 · ${percent}%` : '图片已传输，等待确认', percent);
+  // 上传中云朵里的箭头往上飘，传完云朵填满、打勾（motion-pack.js 的样式）
+  $('#composeProgress').dataset.stage = percent < 100 ? 'up' : 'done';
 }
 
 let publishingPost = false;
