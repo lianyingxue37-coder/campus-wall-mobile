@@ -672,19 +672,20 @@ function springBalance(el, from, velocity, goal) {
 }
 
 // ─── 帖子原地展开（思路参考 stringers 共享元素卡片展开） ───
-// 从列表里点卡片进详情：详情页直接放在最终位置，用裁切框从卡片的位置和大小展开到全屏，背后的首页先不往左推。
-// 点返回 / 系统返回时缩回卡片原位；手指侧滑返回照常滑出，不打断手势。从通知、私信等别处进来照常滑入。
-const DETAIL_CARD_RADIUS = 16;
+// 从列表里点卡片进详情：详情页先整体下移，让详情里那张帖子卡片的顶边对齐列表里的卡片，裁切框只露出这张卡片；
+// 然后裁切框展开到全屏、详情页上移归位，看上去是卡片本身长成了整页。背后的首页这时不往左推。
+// 点返回 / 系统返回时反过来缩回卡片，落定后淡出、露出列表。展开中途按返回，从当时的样子直接缩回去。
+// 手指侧滑返回照常滑出、跟手；从通知、私信等别处进来照常滑入。
+// 只在开头和结尾各淡入淡出一小段：中途半透明会透出底下的首页，看起来像晕开的一团。
+const MORPH_EASE = 'cubic-bezier(.4,0,.2,1)';
+const MORPH_OPEN_MS = 420;
+const MORPH_CLOSE_MS = 360;
+const MORPH_FULL = { clipPath: 'inset(0px 0px 0px 0px round 0px)', transform: 'translateY(0px)' };
+let detailMorph = null; // 正在播的展开 / 缩回：{ sheet, anim }
 
 function detailSourceCard(postId) {
   return [...document.querySelectorAll(`.post-card[data-post-id="${CSS.escape(postId)}"]`)]
     .find((el) => !el.closest('.ios-sheet, .post-peek-layer')) || null;
-}
-
-function cardClipIn(card, sheet) {
-  const c = card.getBoundingClientRect();
-  const s = sheet.getBoundingClientRect();
-  return `inset(${(c.top - s.top).toFixed(1)}px ${(s.right - c.right).toFixed(1)}px ${(s.bottom - c.bottom).toFixed(1)}px ${(c.left - s.left).toFixed(1)}px round ${DETAIL_CARD_RADIUS}px)`;
 }
 
 function cardOnScreen(card) {
@@ -692,22 +693,80 @@ function cardOnScreen(card) {
   return Boolean(r && r.height && r.bottom > 40 && r.top < innerHeight - 40);
 }
 
+const insetPx = (n) => `${Math.max(0, n).toFixed(1)}px`;
+
+// 详情页「停在卡片上」时的裁切框和位移。量的时候详情页必须在最终位置（card-morph 下没有位移）
+function detailCardFrame(sheet, card) {
+  const c = card.getBoundingClientRect();
+  const s = sheet.getBoundingClientRect();
+  const inner = sheet.querySelector('#detailSheetBody .post-card');
+  const d = inner?.getBoundingClientRect();
+  // 详情里的卡片已经滚出视野（看评论看到下面了）：不对齐内容，只把裁切框收到卡片的位置
+  if (!d || !d.height || d.top < s.top || d.top > s.bottom - 80) {
+    return {
+      clipPath: `inset(${insetPx(c.top - s.top)} ${insetPx(s.right - c.right)} ${insetPx(s.bottom - c.bottom)} ${insetPx(c.left - s.left)} round 16px)`,
+      transform: 'translateY(0px)',
+    };
+  }
+  // 横向贴详情卡片自己的边，纵向取列表卡片的高度；位移把它挪到列表卡片那里
+  const radius = parseFloat(getComputedStyle(inner).borderTopLeftRadius) || 16;
+  return {
+    clipPath: `inset(${insetPx(d.top - s.top)} ${insetPx(s.right - d.right)} ${insetPx(s.bottom - d.top - c.height)} ${insetPx(d.left - s.left)} round ${radius}px)`,
+    transform: `translateY(${(c.top - d.top).toFixed(1)}px)`,
+  };
+}
+
+// 撤掉 card-morph 时不带过渡，直接到「打开」或「关闭」的最终位置。
+// 带着过渡撤的话：缩回之后，已经关掉的详情页会以原样重新出现、再向右滑出一次；展开之后首页也会在底下再推一次。
+function endCardMorph(sheet) {
+  const stage = $('#appStage');
+  sheet.style.transition = 'none';
+  if (stage) stage.style.transition = 'none';
+  sheet.classList.remove('card-morph');
+  phoneScreen.classList.remove('card-morph');
+  void sheet.offsetWidth;
+  sheet.style.transition = '';
+  if (stage) stage.style.transition = '';
+}
+
+function stopDetailMorph() {
+  if (!detailMorph) return;
+  const { sheet, anim } = detailMorph;
+  detailMorph = null;
+  anim.cancel();
+  endCardMorph(sheet);
+}
+
+// 侧滑返回开始跟手时调用：展开还没播完就直接到位，不和手指抢位置
+function settleDetailMorph() {
+  if (detailMorph) detailMorph.anim.finish();
+}
+
+function playDetailMorph(sheet, frames, duration) {
+  const anim = sheet.animate(frames, { duration, fill: 'forwards' });
+  const run = { sheet, anim };
+  detailMorph = run;
+  anim.finished.then(() => {
+    if (detailMorph !== run) return; // 已经被新的展开 / 缩回接替
+    detailMorph = null;
+    endCardMorph(sheet);
+    anim.cancel(); // 先到最终位置再撤动画，最后一帧不会闪回
+  }, () => {});
+}
+
 function expandDetailFromCard(sheet, card) {
   if (!sheet) return;
+  stopDetailMorph();
   sheet.dataset.fromCard = card?.dataset?.postId || '';
   if (!card || !card.isConnected || !motionAllowed() || !cardOnScreen(card)) return;
   phoneScreen.classList.add('card-morph');
   sheet.classList.add('card-morph');
-  const from = cardClipIn(card, sheet);
-  const done = () => {
-    sheet.classList.remove('card-morph');
-    phoneScreen.classList.remove('card-morph');
-  };
-  const anim = sheet.animate([
-    { clipPath: from },
-    { clipPath: 'inset(0px 0px 0px 0px round 0px)' },
-  ], { duration: 440, easing: 'cubic-bezier(.2,.9,.25,1)' });
-  anim.finished.then(done, done);
+  const from = detailCardFrame(sheet, card);
+  playDetailMorph(sheet, [
+    { ...from, opacity: 0, easing: MORPH_EASE },
+    { opacity: 1, offset: 0.16 },
+    { ...MORPH_FULL, opacity: 1 },
+  ], MORPH_OPEN_MS);
 }
 
 // closeAllSheets 关详情页时先调用：能缩回卡片就缩回，返回 true；否则照常滑出
@@ -715,25 +774,32 @@ function collapseDetailToCard(sheet) {
   const id = sheet.dataset.fromCard;
   delete sheet.dataset.fromCard;
   // 有内联位移说明是手指侧滑拖出来的，照原样滑走
-  if (!id || !motionAllowed() || sheet.style.transform) return false;
-  phoneScreen.classList.add('card-morph');
-  const card = detailSourceCard(id);
-  if (!card || !cardOnScreen(card)) {
-    phoneScreen.classList.remove('card-morph');
+  if (!id || !motionAllowed() || sheet.style.transform) {
+    stopDetailMorph();
     return false;
   }
+  // 展开还没播完：记下当时的样子，从那里缩回
+  let now = null;
+  if (detailMorph && detailMorph.sheet === sheet) {
+    const cs = getComputedStyle(sheet);
+    now = { clipPath: cs.clipPath, transform: cs.transform, opacity: cs.opacity };
+    detailMorph.anim.cancel();
+    detailMorph = null;
+  }
+  // 先让首页回到原位再量卡片位置（打开详情时首页往左推了）
+  phoneScreen.classList.add('card-morph');
   sheet.classList.add('card-morph');
-  const to = cardClipIn(card, sheet);
-  const done = () => {
-    sheet.classList.remove('card-morph');
-    phoneScreen.classList.remove('card-morph');
-  };
-  const anim = sheet.animate([
-    { clipPath: 'inset(0px 0px 0px 0px round 0px)', opacity: 1 },
-    { clipPath: to, opacity: 1, offset: 0.82 },
-    { clipPath: to, opacity: 0 },
-  ], { duration: 400, easing: 'cubic-bezier(.3,0,.2,1)' });
-  anim.finished.then(done, done);
+  const card = detailSourceCard(id);
+  if (!card || !cardOnScreen(card)) {
+    endCardMorph(sheet);
+    return false;
+  }
+  const to = detailCardFrame(sheet, card);
+  playDetailMorph(sheet, [
+    { ...(now || MORPH_FULL), opacity: now ? Number(now.opacity) : 1, easing: MORPH_EASE },
+    { opacity: 1, offset: 0.8 },
+    { ...to, opacity: 0 },
+  ], MORPH_CLOSE_MS);
   return true;
 }
 

@@ -1280,27 +1280,69 @@ async function MotionPack() {
   const clipAnim = () => page.evaluate(() => document.querySelector('#detailSheet').getAnimations().some((a) => a.effect.getKeyframes().some((k) => k.clipPath)));
   await page.evaluate((s) => document.querySelector(s).scrollIntoView({ block: 'center' }), cardSel);
   await page.evaluate(() => hideForegroundBanner());
+  // 详情页现在的位移、透明度、可见性，以及身上还在跑的动画 / 过渡
+  const sheetNow = () => page.evaluate(() => {
+    const sh = document.querySelector('#detailSheet');
+    const cs = getComputedStyle(sh);
+    return { dy: new DOMMatrix(cs.transform).m42, dx: new DOMMatrix(cs.transform).m41, opacity: Number(cs.opacity), visibility: cs.visibility, running: sh.getAnimations().length };
+  });
+  const clickBack = () => page.evaluate(() => document.querySelector('#detailSheet [data-close-sheet]').click());
   await click(`${cardSel} .post-body`);
   await visible('#detailSheet.open');
   assert.equal(await clipAnim(), true, '从卡片展开');
+  // 展开开头：详情页整体下移，让详情里的帖子卡片顶边对齐列表卡片
+  const cardTop = await page.evaluate((s) => document.querySelector(s).getBoundingClientRect().top, cardSel);
+  const detailTop = await page.evaluate(() => document.querySelector('#detailSheetBody .post-card').getBoundingClientRect().top);
+  assert.ok(Math.abs(detailTop - cardTop) < 40, `展开时详情卡片贴着列表卡片：${detailTop} / ${cardTop}`);
   await sleep(140);
   await capture('card-expand');
   await sleep(500);
   assert.equal(await morphing(), false);
+  assert.deepEqual(await sheetNow(), { dy: 0, dx: 0, opacity: 1, visibility: 'visible', running: 0 });
   await click('#detailSheet [data-close-sheet]');
   assert.equal(await morphing(), true, '缩回卡片');
   await sleep(140);
   await capture('card-collapse');
-  await sleep(500);
+  await sleep(320);
+  // 缩回播完：直接藏好，不能再以原样出现、向右滑出一次（v2.12.10 的问题）
   assert.equal(await page.evaluate(() => ui.activeSheet), null);
   assert.equal(await morphing(), false);
+  const closed = await sheetNow();
+  assert.equal(closed.visibility, 'hidden');
+  assert.equal(closed.running, 0, '缩回后没有再播滑出');
+  // 展开到一半就返回：从当时的位置缩回去，不先跳回全屏
+  await page.evaluate((s) => document.querySelector(s).click(), `${cardSel} .post-body`);
+  await sleep(120);
+  const midOpen = await sheetNow();
+  assert.ok(midOpen.dy > 8, '还在展开');
+  await clickBack();
+  const midBack = await sheetNow();
+  assert.ok(Math.abs(midBack.dy - midOpen.dy) < 30, `从当时的位置缩回：${midOpen.dy} → ${midBack.dy}`);
+  await sleep(460);
+  assert.equal((await sheetNow()).visibility, 'hidden');
+  assert.equal(await morphing(), false);
+  // 展开途中侧滑返回：直接到位，跟着手指走
+  await page.evaluate((s) => document.querySelector(s).click(), `${cardSel} .post-body`);
+  await sleep(90);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 6, y: 420 }] });
+  for (let x = 24; x <= 120; x += 24) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: 422 }] });
+    await sleep(16);
+  }
+  const swiping = await sheetNow();
+  assert.ok(swiping.dx > 80 && swiping.dy === 0, `侧滑跟手：${swiping.dx}`);
+  assert.equal(await morphing(), false);
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  await sleep(500);
+  await page.evaluate(() => goBackOneLevel());
+  await sleep(500);
   await page.evaluate((id) => openDetailSheet(id), hugId);
   await visible('#detailSheet.open');
   assert.equal(await clipAnim(), false, '别处打开照常滑入');
   await page.evaluate(() => goBackOneLevel());
   await sleep(500);
   assert.equal(await morphing(), false);
-  pass('帖子原地展开：从卡片展开、返回缩回卡片，别处打开照常滑入');
+  pass('帖子原地展开：卡片对齐着展开、缩回后不再滑出、中途返回从当时位置缩回、侧滑跟手，别处打开照常滑入');
 
   // 两选项投票天平：投票前水平、托盘空；投完砝码落下、横梁按票数倾斜后停住
   const balanceId = await page.evaluate(() => document.querySelector('#feedList .poll-balance')?.dataset.balance);

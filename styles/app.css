@@ -5978,15 +5978,18 @@ body.theme-dark .order-status.red { color: #ff6961; }
   fill: var(--hig-text-3);
 }
 
-/* ─── 帖子原地展开：裁切框从卡片展开 / 缩回期间，详情页固定在最终位置，首页不往左推 ─── */
-.ios-sheet.l2-page.card-morph {
-  transform: none !important;
+/* ─── 帖子原地展开：裁切框从卡片展开 / 缩回期间，详情页固定在最终位置，首页不往左推 ───
+   位移由 motion-pack.js 的动画给（详情卡片对齐列表卡片），所以这里的 transform 不能加 !important，
+   否则会压过动画；用 id 选择器保证比 .open / 关闭时的位置优先。 */
+#detailSheet.card-morph {
+  transform: none;
   transition: none !important;
   visibility: visible !important;
 }
 #phoneScreen.card-morph .app-stage.lg-depth-stage {
   transform: none !important;
   filter: none !important;
+  border-radius: 0 !important;
   transition: none !important;
 }
 

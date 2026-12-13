@@ -322,6 +322,7 @@ function bindL2EdgeSwipeBack() {
       if (curX <= 8) return;
       lockedHorizontal = true;
       if (sheetEl) {
+        settleDetailMorph(); // 帖子还在从卡片展开：直接到位再跟手（motion-pack.js）
         sheetEl.classList.add('swiping');
         phoneScreen.classList.add('l2-swiping');
       } else {
