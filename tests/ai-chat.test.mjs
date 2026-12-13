@@ -12,6 +12,7 @@ const env = {
 function mockChat(t, upstream, options = {}) {
   const reservations = [];
   const settlements = [];
+  const releases = [];
   const background = [];
   const upstreamBodies = [];
   const roleplayChecks = [];
@@ -21,12 +22,18 @@ function mockChat(t, upstream, options = {}) {
       if (options.roleplayStatus instanceof Error) throw options.roleplayStatus;
       return Response.json(options.roleplayStatus || { allowed: false, reason: 'need_month_card' });
     }
-    if (url.endsWith('/campus_ai_reserve')) {
+    if (url.endsWith('/campus_ai_release_attempt')) {
+      releases.push(JSON.parse(init.body));
+      return Response.json({ ok: true, released: true });
+    }
+    if (url.endsWith('/campus_ai_reserve_attempt') || url.endsWith('/campus_ai_reserve')) {
       reservations.push(JSON.parse(init.body));
+      if (options.reserve) return options.reserve(url);
       return Response.json({ ok: true, remaining_tokens: 40000, limit_tokens: 100000 });
     }
     if (url.endsWith('/campus_ai_settle')) {
       settlements.push(JSON.parse(init.body));
+      if (options.settle) return options.settle(settlements.length);
       return Response.json({ ok: true, spent_tokens: settlements.at(-1).p_tokens });
     }
     assert.equal(url, 'https://api.deepseek.com/chat/completions');
@@ -37,14 +44,14 @@ function mockChat(t, upstream, options = {}) {
     method: 'POST',
     headers: { apikey: 'local', authorization: 'Bearer local' },
     body: JSON.stringify({
-      requestId: REQUEST_ID,
+      requestId: options.noRequestId ? undefined : REQUEST_ID,
       messages: options.messages || [{ role: 'user', content: '你好' }],
       ...(options.roleplay ? { roleplay: options.roleplay } : {}),
     }),
     signal: options.signal,
   });
-  const response = onRequest({ request, env, waitUntil: (promise) => background.push(promise) });
-  return { response, reservations, settlements, background, upstreamBodies, roleplayChecks };
+  const response = onRequest({ request, env, waitUntil: options.waitUntil || ((promise) => background.push(promise)) });
+  return { response, reservations, settlements, releases, background, upstreamBodies, roleplayChecks };
 }
 
 const okStream = () => new Response('data: {"choices":[{"delta":{"content":"喵"}}]}\n\ndata: {"usage":{"total_tokens":900}}\n\ndata: [DONE]\n\n');
@@ -154,4 +161,105 @@ test('aborting before any output settles at zero', async (t) => {
   await assert.rejects(result, { name: 'AbortError' });
   await Promise.all(background);
   assert.deepEqual(settlements.map(({ p_tokens }) => p_tokens), [0]);
+});
+
+for (const [description, reserve, status] of [
+  ['connection interrupted', () => { throw new TypeError('offline'); }, 502],
+  ['unreadable success', () => Response.json({}), 502],
+  ['gateway timeout', () => new Response(null, { status: 504 }), 503],
+]) {
+  test('uncertain reserve releases only the server attempt: ' + description, async (t) => {
+    const x = mockChat(t, okStream, { reserve });
+    assert.equal((await x.response).status, status);
+    await Promise.all(x.background);
+    assert.equal(x.reservations.length, 1);
+    assert.equal(x.settlements.length, 0);
+    assert.equal(x.upstreamBodies.length, 0);
+    assert.match(x.reservations[0].p_attempt, /^[0-9a-f-]{36}$/);
+    assert.notEqual(x.reservations[0].p_attempt, REQUEST_ID);
+    assert.deepEqual(x.releases, [{
+      p_id: REQUEST_ID, p_secret: env.CAMPUS_AI_LEDGER_SECRET, p_attempt: x.reservations[0].p_attempt,
+    }]);
+  });
+}
+
+test('a duplicate request never releases another attempt', async (t) => {
+  const x = mockChat(t, okStream, { reserve: () => Response.json({ ok: false, reason: 'duplicate_request' }) });
+  assert.equal((await x.response).status, 409);
+  assert.equal(x.releases.length + x.settlements.length + x.upstreamBodies.length, 0);
+});
+
+test('legacy DB fallback is limited to an explicit missing RPC and does not release an ambiguous request', async (t) => {
+  const x = mockChat(t, okStream, {
+    reserve: (url) => url.endsWith('_attempt') ? Response.json({ code: 'PGRST202' }, { status: 404 })
+      : new Response(null, { status: 502 }),
+  });
+  assert.equal((await x.response).status, 503);
+  assert.equal(x.reservations.length, 2);
+  assert.ok(x.reservations[0].p_attempt);
+  assert.equal(x.reservations[1].p_attempt, undefined);
+  assert.equal(x.releases.length + x.settlements.length, 0);
+});
+
+test('a legacy ledger with a missing attempt RPC can still reserve and settle exactly once', async (t) => {
+  const x = mockChat(t, okStream, {
+    reserve: (url) => url.endsWith('_attempt') ? Response.json({ code: 'PGRST202' }, { status: 404 })
+      : Response.json({ ok: true }),
+  });
+  const response = await x.response;
+  assert.equal(response.status, 200);
+  await response.text();
+  await Promise.all(x.background);
+  assert.equal(x.reservations.length, 2);
+  const { p_attempt, ...original } = x.reservations[0];
+  assert.ok(p_attempt);
+  assert.deepEqual(x.reservations[1], original);
+  assert.equal(x.upstreamBodies.length, 1);
+  assert.equal(x.releases.length, 0);
+  assert.deepEqual(x.settlements.map((s) => s.p_tokens), [900]);
+});
+
+test('a generic 404 never triggers a second reservation or a model call', async (t) => {
+  const x = mockChat(t, okStream, { reserve: () => new Response('not found', { status: 404 }) });
+  assert.equal((await x.response).status, 503);
+  assert.equal(x.reservations.length, 1);
+  assert.ok(x.reservations[0].p_attempt);
+  assert.equal(x.releases.length + x.settlements.length + x.upstreamBodies.length, 0);
+});
+
+test('without UUID generation the edge only uses a supplied request ID on the legacy ledger', async (t) => {
+  t.mock.method(globalThis.crypto, 'randomUUID', () => undefined);
+  const x = mockChat(t, okStream);
+  assert.match(await (await x.response).text(), /"spent_tokens":900/);
+  assert.equal(x.reservations.length, 1);
+  assert.equal(x.reservations[0].p_id, REQUEST_ID);
+  assert.equal(x.reservations[0].p_attempt, undefined);
+  const y = mockChat(t, okStream, { noRequestId: true });
+  assert.equal((await y.response).status, 503);
+  assert.equal(y.reservations.length + y.upstreamBodies.length, 0);
+});
+
+test('abort during quota check returns all tokens without starting the model', async (t) => {
+  const controller = new AbortController();
+  const x = mockChat(t, okStream, {
+    signal: controller.signal,
+    reserve: () => { controller.abort(); return Response.json({ ok: true }); },
+    waitUntil: () => { throw new Error('closed'); },
+  });
+  assert.equal((await x.response).status, 499);
+  assert.equal(x.upstreamBodies.length, 0);
+  assert.deepEqual(x.settlements.map((s) => s.p_tokens), [0]);
+});
+
+test('retries an incomplete settlement with the same amount and handles a fragmented usage event', async (t) => {
+  const bytes = new TextEncoder().encode('data: {"choices":[{"delta":{"content":"你好"}}]}\n\ndata: {"usage":{"total_tokens":188}}');
+  const x = mockChat(t, () => new Response(new ReadableStream({
+    start(c) {
+      for (const b of bytes) c.enqueue(Uint8Array.of(b));
+      c.close();
+    },
+  })), { settle: (n) => n === 1 ? Response.json({}) : Response.json({ ok: true, spent_tokens: 188 }) });
+  assert.match(await (await x.response).text(), /"spent_tokens":188/);
+  assert.deepEqual(x.settlements.map((s) => s.p_tokens), [188, 188]);
+  assert.equal(x.background.length, 1);
 });

@@ -13,6 +13,7 @@ const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBh
 const AFDIAN_API = 'https://afdian.com/api/open/';
 const TRADE_NO = /^[0-9A-Za-z_-]{6,64}$/;
 let lastPullAt = 0;
+let pulling = false;
 
 function timeoutSignal(ms) {
   if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(ms);
@@ -109,6 +110,7 @@ async function callAfdian(env, path, params) {
   });
   const data = await res.json().catch(() => null);
   if (!res.ok || !data || data.ec !== 200) throw new Error(`afdian ${path} failed: ${data ? data.ec : res.status}`);
+  if (path === 'query-order' && !Array.isArray(data.data?.list)) throw new Error('invalid afdian order list');
   return data.data || {};
 }
 
@@ -172,18 +174,21 @@ export async function onRequest(context) {
       result.ok = result.afdian && result.ledger;
       return jsonResp(request, 200, result);
     }
-    const now = Date.now();
-    if (now - lastPullAt < 5000) return jsonResp(request, 200, { ok: true, skipped: 'cooldown' });
-    lastPullAt = now;
+    // 同一实例的并发补查只执行一次。失败不能占用成功冷却窗口，避免重试时误报已查过。
+    if (pulling || Date.now() - lastPullAt < 5000) return jsonResp(request, 200, { ok: true, skipped: 'cooldown' });
+    pulling = true;
     try {
       const data = await callAfdian(env, 'query-order', { page: 1 });
-      const orders = (Array.isArray(data.list) ? data.list : [])
+      const orders = data.list
         .map(pickOrder)
         .filter((o) => o.status === 2 && TRADE_NO.test(o.out_trade_no));
       if (orders.length) await recordOrders(env, orders);
+      lastPullAt = Date.now();
       return jsonResp(request, 200, { ok: true });
     } catch {
       return jsonResp(request, 502, { ok: false, error: 'upstream_failed' });
+    } finally {
+      pulling = false;
     }
   }
 
@@ -194,7 +199,7 @@ export async function onRequest(context) {
   if (!isConfigured(env)) return afdianReply(request, 500, 'not configured');
   try {
     const data = await callAfdian(env, 'query-order', { out_trade_no: tradeNo });
-    const order = (Array.isArray(data.list) ? data.list : []).map(pickOrder).find((o) => o.out_trade_no === tradeNo);
+    const order = data.list.map(pickOrder).find((o) => o.out_trade_no === tradeNo);
     if (!order || order.status !== 2) return afdianReply(request, 200, 'ignored');
     await recordOrders(env, [order]);
     return afdianReply(request, 200, '');
