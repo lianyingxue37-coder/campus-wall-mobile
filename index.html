@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
   <link rel="stylesheet" href="glass/liquid-glass.css?v=2.13.0" />
-  <link rel="stylesheet" href="styles/landing.css?v=2.13.0" />
+  <link rel="stylesheet" href="styles/landing.css?v=2.13.1" />
 </head>
 <body class="landing">
   <!-- 顶部悬浮液态玻璃导航岛（网站根本交互） -->
@@ -52,9 +52,9 @@
           </span>
           <span>主打服务 · 子华 × 三彩 × 一初 × 四初</span>
         </div>
-        <span class="hero-kicker"><span class="kicker-dot"></span><span id="heroVersion" class="tabular-nums">v2.13.0</span> · 四校联校全覆盖（子华/三彩/一初/四初） / 「蓝色大肥鱼」DeepSeek 大模型 / X 风格交互</span>
+        <span class="hero-kicker"><span class="kicker-dot"></span><span id="heroVersion" class="tabular-nums">v2.13.1</span> · 四校联校全覆盖（子华/三彩/一初/四初） / 「蓝色大肥鱼」DeepSeek 大模型 / X 风格交互</span>
         <h1 class="hero-title">一只纸飞机，<br />飞跃巩义四校。</h1>
-        <p class="hero-sub">专为<strong>巩义市子华初级中学</strong>、<strong>三彩实验学校</strong>、<strong>第一初级中学</strong>与<strong>第四初级中学</strong>打造的联校校园墙（也欢迎周边同学一起交流）。表白传纸条、匿名树洞、失物、闲置、拼车与投票，右侧是真实运行的应用 —— 直接上手点。</p>
+        <p class="hero-sub">专为<strong>巩义市子华初级中学</strong>、<strong>三彩实验学校</strong>、<strong>第一初级中学</strong>与<strong>第四初级中学</strong>打造的联校校园墙（也欢迎周边同学一起交流）。右侧为等比例轻量化动态演示，点击左侧章节或下方任意功能卡片即可直达专属演示。</p>
         <div class="hero-ctas">
           <a class="btn-primary lg-tactile" href="#download">免费下载</a>
           <a class="btn-ghost lg-tactile" href="app.html" target="_blank" rel="noopener">在浏览器中打开 ›</a>
@@ -87,7 +87,9 @@
                 </span>
               </div>
               <div class="device-island" aria-hidden="true"></div>
-              <iframe class="device-app" id="demoFrame" src="app.html?showcase=1" title="纸飞机校园墙实时演示" loading="eager"></iframe>
+              <div class="demo-viewport" id="demoViewport" aria-hidden="true">
+                <div class="demo-stage-390" id="demoStage"></div>
+              </div>
               <div class="device-home" aria-hidden="true"></div>
             </div>
           </div>
@@ -143,17 +145,17 @@
     <section class="section" id="features">
       <div class="section-head reveal">
         <h2>校园里的每一件小事，<br />都有它的位置。</h2>
-        <p>七种结构化帖子形态，每一种都为真实校园场景而生。</p>
+        <p>八大核心场景与智能体体验 —— 点击任意卡片即可跳转到上方播放专属演示。</p>
       </div>
       <div class="feature-grid">
-        <article class="feature-card reveal" data-demo-jump="confess"><span class="f-emoji">💘</span><h3>表白墙</h3><p>捞人特征卡 + 心动氛围，匿名或实名都体面。</p></article>
-        <article class="feature-card reveal" data-demo-jump="secret"><span class="f-emoji">🌙</span><h3>匿名树洞</h3><p>以「匿名同学」发布，可以送出一次「隔空抱抱」。</p></article>
-        <article class="feature-card reveal" data-demo-jump="lost"><span class="f-emoji">🔍</span><h3>失物招领</h3><p>寻物 / 招领双状态，发布者可一键标记已找回。</p></article>
-        <article class="feature-card reveal" data-demo-jump="market"><span class="f-emoji">🛍️</span><h3>闲置集市</h3><p>双列瀑布流，带商品上下文直达私信，已出自动置灰。</p></article>
-        <article class="feature-card reveal" data-demo-jump="carpool"><span class="f-emoji">🚗</span><h3>拼车搭子</h3><p>实时余座点阵，上车即自动建立私信会话。</p></article>
-        <article class="feature-card reveal" data-demo-jump="poll"><span class="f-emoji">📊</span><h3>校园投票</h3><p>点选即展开弹性进度条，结果实时可见。</p></article>
-        <article class="feature-card reveal"><img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" width="38" height="38" style="border-radius:50%;object-fit:cover;margin-bottom:8px;border:1.5px solid rgba(56,189,248,0.5)" /><h3>蓝色大肥鱼（大模型）</h3><p>DeepSeek 大语言模型驱动（非普通聊天机器人），纯粹文字陪伴与校园答疑。</p></article>
-        <article class="feature-card reveal"><span class="f-emoji">🔔</span><h3>X 风格交互与好友圈</h3><p>好友 1V1 私信、可直达原帖的通知流、自定义头像、震动微音效与边缘右滑返回。</p></article>
+        <article class="feature-card reveal" data-demo-jump="confess"><span class="f-emoji">💘</span><h3>表白墙</h3><p>捞人特征卡 + 心动氛围，匿名或实名都体面。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="secret"><span class="f-emoji">🌙</span><h3>匿名树洞</h3><p>以「匿名同学」发布，可以送出一次「隔空抱抱」。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="lost"><span class="f-emoji">🔍</span><h3>失物招领</h3><p>寻物 / 招领双状态，发布者可一键标记已找回。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="market"><span class="f-emoji">🛍️</span><h3>闲置集市</h3><p>双列瀑布流，带商品上下文直达私信，已出自动置灰。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="carpool"><span class="f-emoji">🚗</span><h3>拼车搭子</h3><p>实时余座点阵，上车即自动建立私信会话。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="poll"><span class="f-emoji">📊</span><h3>校园投票</h3><p>点选即展开弹性进度条，结果实时可见。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="ai"><img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" width="38" height="38" style="border-radius:50%;object-fit:cover;margin-bottom:8px;border:1.5px solid rgba(56,189,248,0.5)" /><h3>蓝色大肥鱼（大模型）</h3><p>DeepSeek 大语言模型驱动（非普通聊天机器人），纯粹文字陪伴与校园答疑。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
+        <article class="feature-card reveal" data-demo-jump="social"><span class="f-emoji">🔔</span><h3>X 风格交互与好友圈</h3><p>好友 1V1 私信、可直达原帖的通知流、自定义头像、震动微音效与边缘右滑返回。</p><span class="feature-demo-link">查看专属演示 ›</span></article>
       </div>
 
       <div class="trust-row reveal">
@@ -313,6 +315,6 @@
   </footer>
 
   <script src="glass/liquid-glass.js?v=2.13.0"></script>
-  <script src="js/landing.js?v=2.13.0"></script>
+  <script src="js/landing.js?v=2.13.1"></script>
 </body>
 </html>
