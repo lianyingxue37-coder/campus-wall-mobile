@@ -461,7 +461,7 @@ function renderProfile() {
       </div>
 
       ${accountCardHtml}
-      ${me && !IN_SHOWCASE ? '<div id="inviteProfile"></div>' : ''}
+      ${me && !IN_SHOWCASE ? '<div id="checkinCard"></div><div id="inviteProfile"></div>' : ''}
 
       <div class="settings-group-title">快捷偏好</div>
       <div class="settings-group">
@@ -560,7 +560,10 @@ function renderProfile() {
       </div>
     `;
 
-  if (me && !IN_SHOWCASE) CampusInvites.mount();
+  if (me && !IN_SHOWCASE) {
+    mountCheckinCard();
+    CampusInvites.mount();
+  }
   LG.bindTabs($('#profileWrap'));
   requestAnimationFrame(() => LG.syncTabGroup($('#profileTabs')));
 }

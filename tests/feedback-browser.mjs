@@ -373,6 +373,33 @@ async function fixture({
         if (item) item.active = v.p_active;
         return respond(item ? { ok: true, active: v.p_active } : { ok: false, state: 'not_found' });
       }
+      // 签到：state.checkin 是 campus_checkin_status 的返回；没有就当数据库还没加签到
+      if (name === 'campus_checkin_status') {
+        if (!state.checkin) return missing();
+        if (state.checkinStatusFail) return respond({ message: '模拟失败' }, 503);
+        return respond(state.checkin);
+      }
+      if (name === 'campus_checkin') {
+        state.checkinCalls = (state.checkinCalls || 0) + 1;
+        await sleep(state.delay);
+        if (state.checkinFail) return respond({ message: '模拟断网' }, 503);
+        const c = state.checkin;
+        if (c.checked_today) return respond({ ...c, ok: true, already: true });
+        const streak = c.streak + 1;
+        const reward = streak % 7 === 0 ? 30 : 10;
+        const unlocked = streak === 7 ? ['sunshine_7d'] : streak === 21 ? ['paperplane_star'] : [];
+        Object.assign(c, { streak, points: c.points + reward, checked_today: true, next_reward: (streak + 1) % 7 === 0 ? 30 : 10 });
+        return respond({ ...c, ok: true, already: false, reward, unlocked });
+      }
+      if (name === 'campus_points_redeem_ai') {
+        state.pointRedeems = [...(state.pointRedeems || []), v];
+        await sleep(state.delay);
+        if (state.pointRedeemFail) return respond({ message: '模拟断网' }, 503);
+        const c = state.checkin;
+        if (c.points < 80) return respond({ ok: false, state: 'not_enough', points: c.points, need: 80 - c.points });
+        c.points -= 80;
+        return respond({ ok: true, again: false, points: c.points, expires_at: '2026-12-15T16:00:00Z' });
+      }
       // 禁言：state.mute 是 campus_my_mute 的返回；state.modLog 有值才算数据库加了禁言和溯源
       if (name === 'campus_my_mute') {
         state.muteChecks = (state.muteChecks || 0) + 1;
@@ -3339,6 +3366,79 @@ async function ModerationAdmin() {
   await old.close();
 }
 
+// v2.13 每日签到：「我的」页小卡片 + 订阅页积分兑换
+async function Checkin() {
+  const base = { points: 60, streak: 6, checked_today: false, next_reward: 30, ai_day_cost: 80,
+    titles: { sunshine_7d: false, paperplane_star: false } };
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({ checkin: { ...base } });
+  await visible('#feedList .post-card');
+  await click('[data-tab=profile]');
+  await has('#checkinCard', '已连签 6 天 · 60 积分');
+  await has('#checkinCard .checkin-btn', '签到 +30');
+  await page.evaluate(() => document.querySelector('#checkinCard').scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await capture('checkin-ready');
+  await click('#checkinCard [data-checkin=go]');
+  await has('#checkinCard .checkin-note', '签到成功 +30，已连签 7 天。解锁了「晨光」称号，可以在「头像与资料」里装配');
+  await has('#checkinTitle', '今天已签到');
+  await has('#checkinCard', '已连签 7 天 · 90 积分');
+  await has('#checkinCard .checkin-next', '明天 +10');
+  assert.equal(await page.locator('#checkinCard button').count(), 0, '签过之后不再给按钮');
+  await page.evaluate(() => document.querySelector('#checkinCard').scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+  await capture('checkin-done');
+  await page.evaluate(() => renderProfile());
+  await has('#checkinTitle', '今天已签到');
+  assert.equal(state.checkinCalls, 1);
+  assert.match(await page.evaluate(() => renderTitleBadge('sunshine_7d')), /晨光 · 连签 7 天/);
+  assert.match(await page.evaluate(() => renderTitleBadge('paperplane_star')), /纸飞机之星 · 连签 21 天/);
+  pass('签到：「我的」页写明连签天数和积分，第 7 天按钮写 +30；签完写明解锁的称号，按钮换成「明天 +10」');
+
+  await page.evaluate(() => openAiSubSheet());
+  await has('.points-box', '你有 90 积分');
+  state.pointRedeemFail = true;
+  await click('#pointsRedeemBtn');
+  await has('#pointsNote', '没确认兑换结果，再点一次就行，不会重复扣积分');
+  state.pointRedeemFail = false;
+  await click('#pointsRedeemBtn');
+  await has('#pointsNote', '已开通到12月16日，还剩 10 积分');
+  assert.equal(state.pointRedeems.length, 2);
+  assert.equal(state.pointRedeems[0].p_request, state.pointRedeems[1].p_request, '没确认结果前重点用同一个编号');
+  assert.equal(await get('#pointsRedeemBtn').isDisabled(), true, '只剩 10 积分');
+  await capture('checkin-points');
+  pass('积分兑换：80 积分换 1 天；断网后再点用同一个请求编号，服务端不会扣两次；兑换后写明开通到哪天');
+  await close();
+
+  const poor = await fixture({ checkin: { ...base, points: 30, streak: 2, next_reward: 10 }, checkinFail: true });
+  await poor.visible('#feedList .post-card');
+  await poor.page.evaluate(() => openAiSubSheet());
+  await poor.has('#pointsNote', '还差 50 积分。每天签到 +10，连签第 7 天 +30');
+  assert.equal(await poor.get('#pointsRedeemBtn').isDisabled(), true);
+  await poor.page.evaluate(() => closeAllSheets());
+  await poor.click('[data-tab=profile]');
+  await poor.click('#checkinCard [data-checkin=go]');
+  await poor.has('#checkinCard .checkin-note', '没签上，网络恢复后再点一次，不会重复加分');
+  assert.equal(await poor.page.locator('#checkinCard .checkin-note .redeem-mark').count(), 1, '报错不只靠颜色');
+  assert.equal(await poor.get('#checkinCard [data-checkin=go]').isDisabled(), false, '可以再点');
+  pass('积分不够时按钮不可用并写明还差多少；签到失败写明可以再点、不会重复加分');
+  await poor.close();
+
+  const calm = await fixture({ checkin: { ...base }, reduced: true });
+  await calm.visible('#feedList .post-card');
+  await calm.click('[data-tab=profile]');
+  await calm.click('#checkinCard [data-checkin=go]');
+  await calm.has('#checkinTitle', '今天已签到');
+  assert.equal(await calm.page.locator('.mp-ray').count(), 0, '减弱动态效果时不放星光');
+  await calm.close();
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.click('[data-tab=profile]');
+  await old.page.waitForTimeout(400);
+  assert.equal(await old.page.locator('#checkinCard .checkin-card').count(), 0);
+  await old.page.evaluate(() => openAiSubSheet());
+  await old.visible('#redeemInput');
+  assert.equal(await old.page.locator('.points-box').count(), 0);
+  pass('减弱动态效果时签到不放星光；数据库还没加签到时「我的」页和订阅页都不出现');
+  await old.close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -3411,6 +3511,7 @@ try {
   await run(Redeem);
   if (!nativePlatform) await run(RedeemAdmin);
   await run(Mute);
+  await run(Checkin);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(DeepLinkMissing);

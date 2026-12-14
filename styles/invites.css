@@ -493,3 +493,61 @@
 .redeem-row.is-off .redeem-row-main code { text-decoration: line-through; color: var(--flight-sub); }
 .redeem-empty { color: var(--flight-sub); font-size: 14px; }
 #redeemMore { margin: 12px auto 0; display: flex; }
+
+/* 每日签到（js/app/checkin.js）：「我的」页账号卡下面一条，标志性元素只有那颗金色星 */
+#checkinCard:empty { display: none; }
+.checkin-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  margin: 12px 0 0;
+  padding: 12px 12px 12px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--flight-rule);
+  background: var(--flight-paper);
+  color: var(--flight-ink);
+}
+.checkin-icon {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  background: var(--flight-warm);
+  color: #e08a00;
+}
+.theme-dark .checkin-icon { color: #ffc24d; }
+.checkin-card.is-done .checkin-icon { background: #fff7d6; color: #f5a300; }
+.theme-dark .checkin-card.is-done .checkin-icon { background: #4a3a12; color: #ffd060; }
+.checkin-text { display: grid; gap: 2px; min-width: 0; }
+.checkin-text b { font-size: 15px; font-weight: 700; }
+.checkin-text p { margin: 0; font-size: 13px; color: var(--flight-sub); line-height: 1.45; }
+.checkin-streak { display: inline-block; }
+.checkin-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 16px;
+  border: none;
+  border-radius: 14px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  background: var(--flight-deep);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.checkin-btn:disabled { background: var(--flight-soft); color: var(--flight-sub); cursor: default; }
+.checkin-btn.is-quiet { background: var(--flight-soft); color: var(--flight-blue); }
+.checkin-btn:focus-visible { outline: 3px solid var(--flight-blue); outline-offset: 3px; }
+.checkin-next { font-size: 13px; font-weight: 650; color: var(--flight-sub); padding-right: 4px; }
+.checkin-note { grid-column: 1 / -1; margin: 0; font-size: 13px; line-height: 1.5; color: #12703a; font-weight: 600; }
+.theme-dark .checkin-note { color: #7ee2a3; }
+.checkin-note.is-error { color: #b3261e; }
+.theme-dark .checkin-note.is-error { color: #ffb4ab; }
+.checkin-card[aria-busy="true"] .checkin-text p { color: var(--flight-sub); }
+
+/* 订阅页积分兑换：和兑换码同一套 */
+.points-box .flight-cta { width: 100%; }
+.points-box .flight-cta:disabled { color: var(--flight-sub); background: var(--flight-soft); opacity: 1; }

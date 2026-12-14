@@ -84,11 +84,14 @@ async function submitRedeem() {
   }
   r.note = note;
   if (ui.activeSheet === 'aiSubSheet') renderAiSubBody();
-  if (!paid) return;
-  // 开通后：额度、蓝标称号、「我的」页一起刷新
+  if (paid) await refreshAfterAiGrant(sameOwner);
+}
+
+// 开通后：额度、蓝标称号、「我的」页一起刷新（兑换码、积分兑换、签到解锁称号共用）
+async function refreshAfterAiGrant(sameOwner, parts = ['status']) {
   const me = getActiveUser();
   await Promise.all([
-    refreshAiSubData(['status']),
+    parts.length ? refreshAiSubData(parts) : null,
     me && Cloud.fetchProfile ? Cloud.fetchProfile(me.id).catch(() => null) : null,
     syncSocialData(true).catch(() => null),
   ]);

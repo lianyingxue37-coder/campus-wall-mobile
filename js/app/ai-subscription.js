@@ -33,6 +33,8 @@ const PAY_PARTS = {
     }),
     apply: (v) => { ui.ai.status = v; },
   },
+  // 签到积分（checkin.js）：结果存在 checkinState 里，这里不用另外保存
+  points: { label: '积分', load: loadCheckinStatus, apply: () => {} },
   wallet: {
     label: '卡包',
     load: loadTrialWallet,
@@ -611,6 +613,7 @@ function renderAiSubBody() {
 
       ${me ? renderTrialWallet() : ''}
       ${me ? renderRedeemBox() : ''}
+      ${me ? renderPointsBox() : ''}
       ${plansNote}
       <div class="ai-plan-list">${plansHtml}</div>
       ${qrHtml}
