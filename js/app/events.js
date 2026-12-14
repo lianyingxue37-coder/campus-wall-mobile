@@ -45,6 +45,23 @@ function bindShowcaseBridge() {
         if (target) target.votes += 1;
         refreshCurrentTab();
       }
+    } else if (msg.cmd === 'ai') {
+      closeAllSheets();
+      if (typeof openAiChatSheet === 'function') {
+        openAiChatSheet();
+      }
+    } else if (msg.cmd === 'social') {
+      closeAllSheets();
+      ui.msgTab = msg.value || 'chats';
+      switchTab('messages');
+      const seg = $('#msgSegment');
+      if (seg) {
+        seg.querySelectorAll('.lg-tab').forEach((b) => {
+          b.classList.toggle('active', b.dataset.msgtab === ui.msgTab);
+        });
+        LG.syncTabGroup(seg);
+      }
+      renderMessages();
     }
   });
 }

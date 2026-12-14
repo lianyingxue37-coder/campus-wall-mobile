@@ -40,15 +40,25 @@ function init() {
 
   LG.init({
     host: phoneScreen,
-    tier: resolveGlassTier(),
+    tier: IN_SHOWCASE ? 'lite' : resolveGlassTier(),
   });
 
   applyPreferences();
+  if (IN_SHOWCASE) {
+    // 官网等比例演示快速通道：跳过云端同步、通知与全部交互监听，仅渲染真实界面并响应演示桥指令
+    renderPulseAndCategories();
+    renderFeed();
+    updateUnreadBadge();
+    scrollViewport.addEventListener('scroll', onViewportScroll, { passive: true });
+    bindShowcaseBridge();
+    return;
+  }
+
   restoreMessageOutbox();
   syncOfflineBanner();
   renderPulseAndCategories();
   hydrateCachedAnnouncement();
-  if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled && appState.posts.length === 0) {
+  if (Cloud && Cloud.getConfig().enabled && appState.posts.length === 0) {
     ui.cloudSyncingFirst = true;
   }
   renderFeed();

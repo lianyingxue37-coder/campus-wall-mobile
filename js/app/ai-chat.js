@@ -665,12 +665,26 @@ function renderAiMessages(body, msgs, prefix = '') {
 async function openAiChatSheet() {
   if (ui.activeSheet === 'aiChatSheet') return;
   ui.ai.rpEditor = null;
-  loadAiHistory();
+  if (IN_SHOWCASE) {
+    if (!ui.ai.messages || !ui.ai.messages.length) {
+      ui.ai.messages = [
+        { role: 'user', content: '明天初三数学二次函数压轴题总丢分，帮我总结 3 个必考套路！' },
+        {
+          role: 'assistant',
+          content:
+            '别慌！考前盯紧这 3 招：\n1. **先画草图**：先标出顶点、对称轴和与坐标轴交点；\n2. **面积最值**：直接用「铅垂高 × 水平宽 ÷ 2」建二次函数求最值；\n3. **存在性问题**：分类设点坐标列方程，稳稳把步骤分拿满！',
+        },
+      ];
+    }
+  } else {
+    loadAiHistory();
+  }
   renderAiScenarioRow();
   renderAiStatusStrip();
   renderAiSessionBar();
   renderAiChatBody();
   openSheet('aiChatSheet');
+  if (IN_SHOWCASE) return;
   fx('tap');
   const openedAt = Date.now();
   // 角色扮演聚光引导只出现一次，等抽屉滑上来、按钮状态查清再看要不要弹（motion-pack.js）

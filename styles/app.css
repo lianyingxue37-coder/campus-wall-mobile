@@ -52,6 +52,11 @@ body.is-native-app,
 body.is-web-fullscreen {
   background: var(--hig-canvas);
 }
+body.in-showcase {
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
 body.in-showcase .app-shell,
 body.is-native-app .app-shell,
 body.is-web-fullscreen .app-shell {

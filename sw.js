@@ -3,15 +3,15 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.13.1';
+const CACHE_NAME = 'campus-wall-v2.13.2';
 const ASSETS = [
   './manifest.webmanifest',
   './admin-manifest.webmanifest',
   './glass/liquid-glass.css?v=2.13.0',
   './glass/liquid-glass.js?v=2.13.0',
-  './styles/app.css?v=2.13.0',
+  './styles/app.css?v=2.13.2',
   './styles/confirmation.css?v=2.13.0',
-  './styles/landing.css?v=2.13.1',
+  './styles/landing.css?v=2.13.2',
   './styles/admin.css?v=2.13.0',
   './js/config.js?v=2.13.0',
   './js/feedback.js?v=2.13.0',
@@ -35,14 +35,14 @@ const ASSETS = [
   './js/app/share-card.js?v=2.13.0',
   './js/app/account.js?v=2.13.0',
   './js/app/settings.js?v=2.13.0',
-  './js/app/ai-chat.js?v=2.13.0',
+  './js/app/ai-chat.js?v=2.13.2',
   './js/app/ai-subscription.js?v=2.13.0',
   './js/app/alerts.js?v=2.13.0',
   './js/app/sync.js?v=2.13.0',
   './js/app/game.js?v=2.13.0',
-  './js/app/events.js?v=2.13.0',
-  './js/app/main.js?v=2.13.0',
-  './js/landing.js?v=2.13.1',
+  './js/app/events.js?v=2.13.2',
+  './js/app/main.js?v=2.13.2',
+  './js/landing.js?v=2.13.2',
   './js/admin.js?v=2.13.0',
   './icons/icon-180.png',
   './icons/icon-192.png',
