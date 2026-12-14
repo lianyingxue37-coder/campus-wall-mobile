@@ -1530,6 +1530,8 @@ async function MotionPack() {
   await sleep(500);
 
   // 删帖碎成粒子：卡片淡出，撒出碎屑，空位收拢；播完碎屑清掉
+  // 粒子只在卡片露在屏幕上时播。先把这条帖子滚进屏幕，不靠前面步骤碰巧留下的滚动位置
+  await page.evaluate((id) => document.querySelector(`#feedList .post-card[data-post-id="${id}"]`).scrollIntoView({ block: 'center' }), ownId);
   const dissolving = page.evaluate((id) => dissolvePostCard(id), ownId);
   await sleep(60);
   assert.equal(await page.locator('.mp-dust').count(), 36);
@@ -3098,6 +3100,57 @@ async function ComposeScope() {
   await close();
 }
 
+// 首页吸顶栏：停着时贴在最顶上；往下滑时也贴着最顶上，上方不能露出帖子。
+// 测试浏览器没有刘海，用 --safe-top 模拟 47px 的状态栏
+async function StickyHead() {
+  const { page, visible, capture, close } = await fixture({ posts: schoolPosts() });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.target?.classList?.contains('tab-view')).map((a) => a.finished)));
+  const measure = () => page.evaluate(() => {
+    const head = document.querySelector('.x-sticky-head');
+    const box = head.getBoundingClientRect();
+    const vp = scrollViewport.getBoundingClientRect();
+    let leaks = 0;
+    for (let y = Math.ceil(vp.top) + 1; y < box.bottom; y += 3) {
+      for (const x of [vp.left + 30, vp.left + vp.width / 2, vp.right - 30]) {
+        if (document.elementFromPoint(x, y)?.closest('.post-card, #feedList')) leaks++;
+      }
+    }
+    return { gap: Math.round(box.top - vp.top), pad: parseFloat(getComputedStyle(head).paddingTop), leaks };
+  });
+  for (const notch of [0, 47]) {
+    await page.evaluate((n) => document.documentElement.style.setProperty('--safe-top', `${n}px`), notch);
+    await page.evaluate(() => { scrollViewport.scrollTop = 0; });
+    await sleep(80);
+    const rest = await measure();
+    assert.equal(rest.gap, 0, `停着时吸顶栏离顶上 ${rest.gap}px（状态栏 ${notch}px）`);
+    assert.ok(rest.pad >= Math.max(10, notch), `吸顶栏要让出状态栏（状态栏 ${notch}px）`);
+    await page.evaluate(() => { scrollViewport.scrollTop = 900; });
+    await sleep(80);
+    const moved = await measure();
+    assert.equal(moved.gap, 0, `滑动后吸顶栏离顶上 ${moved.gap}px（状态栏 ${notch}px）`);
+    assert.equal(moved.leaks, 0, `滑动后吸顶栏上方露出帖子（状态栏 ${notch}px）`);
+    if (notch) await capture('sticky-head-notch');
+  }
+  // 别的标签页（集市等）没有吸顶栏，内容照常让出状态栏
+  await page.evaluate(() => switchTab('hub'));
+  const hubPad = await page.evaluate(() => parseFloat(getComputedStyle(scrollViewport).paddingTop));
+  assert.ok(hubPad >= 47 + 10, `集市页内容要让出状态栏，现在只有 ${hubPad}px`);
+  await page.evaluate(() => switchTab('feed'));
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.target?.classList?.contains('tab-view')).map((a) => a.finished)));
+  assert.equal((await measure()).gap, 0);
+  await close();
+  // 减少动画时切页没有位移入场，吸顶栏照样贴顶
+  const reduced = await fixture({ posts: schoolPosts(), reduced: true });
+  await reduced.visible('#feedList .post-card');
+  await reduced.page.evaluate(() => { hideForegroundBanner(); scrollViewport.scrollTop = 900; });
+  await sleep(80);
+  assert.equal(await reduced.page.evaluate(() => Math.round(document.querySelector('.x-sticky-head').getBoundingClientRect().top - scrollViewport.getBoundingClientRect().top)), 0, '减少动画时吸顶栏也要贴顶');
+  pass('首页吸顶栏：停着和往下滑时都贴着最顶上，上方不露帖子，刘海屏也让出状态栏；切到别的页再回来照样贴顶');
+  await reduced.close();
+}
+
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
 const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
 const run = async (test) => {
@@ -3142,6 +3195,7 @@ try {
   await run(RetryCooldown);
   await run(SearchScope);
   await run(ComposeScope);
+  await run(StickyHead);
   await run(DeepLinkMissing);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);

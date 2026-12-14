@@ -141,6 +141,8 @@ function switchTab(tabName, { fromHistory = false } = {}) {
   const activeView = $(`#view-${tabName}`);
   if (activeView) topbarTitle.textContent = activeView.dataset.title || '校园墙';
 
+  // 首页的吸顶栏自己让出状态栏，滚动区不再留顶部空白（否则吸顶时停在空白下沿，上面露出帖子）
+  scrollViewport.classList.toggle('feed-tab', tabName === 'feed');
   scrollViewport.scrollTop = 0;
   floatingTopbar.classList.remove('visible');
   updateBackToTop(0);

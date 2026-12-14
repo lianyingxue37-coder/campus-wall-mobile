@@ -6651,3 +6651,17 @@ body.theme-dark #submitPostBtn[data-mode="anon"]:not(:disabled) { color: #dcb0f5
 .feed-stale-notice.recovered .feed-stale-text { display: inline-flex; align-items: center; gap: 6px; }
 .feed-stale-notice.recovered svg { flex: none; }
 body.theme-dark .feed-stale-notice.recovered { color: #6fe08c; background: rgba(52, 199, 89, 0.16); }
+
+/* ── 首页吸顶栏贴到最顶上 ──
+   滚动区顶部的空白是给集市、消息等页面让出状态栏的（它们上面浮着悬浮顶栏）。首页的吸顶栏自己
+   已经让出了状态栏，再叠这段空白，吸顶时就停在空白下沿：普通屏幕留 14px、刘海屏约 57px，
+   往下滑时帖子从缝里露出来。首页去掉这段空白，吸顶栏停在最顶上。--safe-top 平时就是系统安全区，
+   测试里改它来模拟刘海屏 */
+:root { --safe-top: env(safe-area-inset-top, 0px); }
+.scroll-viewport { padding-top: max(14px, calc(var(--safe-top) + 10px)); }
+.scroll-viewport.feed-tab { padding-top: 0; }
+.x-sticky-head { top: 0; padding-top: max(10px, var(--safe-top)); }
+/* 减少动画时，切换页面不做上移入场：位移留在祖先上会让吸顶栏跟着错位 */
+@media (prefers-reduced-motion: reduce) {
+  .tab-view { animation: none; }
+}
