@@ -8,7 +8,12 @@
 
 // ─── 应用内原生悬浮液态轻提示（Toast，非灵动岛） ───────────
 let toastTimer = 0;
-function notifyToast(text, tone = 'green') {
+// 能恢复的操作（取消收藏、拉黑、全部已读）在提示条里给「撤销」：多停一会儿（5 秒），
+// 手指按着、鼠标停在上面或键盘选中按钮时不收起
+let toastUndo = null;
+const TOAST_MS = 2300;
+const TOAST_UNDO_MS = 5000;
+function notifyToast(text, tone = 'green', { undo = null, undoLabel = '撤销' } = {}) {
   const colorMap = {
     green: '#30D158',
     blue: '#0A84FF',
@@ -18,11 +23,101 @@ function notifyToast(text, tone = 'green') {
   };
   toastDot.style.background = colorMap[tone] || colorMap.green;
   toastText.textContent = text;
+  toastUndo = typeof undo === 'function' ? undo : null;
+  const action = $('#toastAction');
+  if (action) {
+    action.hidden = !toastUndo;
+    action.textContent = undoLabel;
+  }
+  appToast.inert = false;
   appToast.classList.add('show');
+  scheduleToastHide(toastUndo ? TOAST_UNDO_MS : TOAST_MS);
+}
+
+function scheduleToastHide(ms) {
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    appToast.classList.remove('show');
-  }, 2300);
+  toastTimer = setTimeout(hideToast, ms);
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastUndo = null;
+  // 收起后按钮还在淡出的提示条里，不能再被键盘或读屏选到
+  if (appToast.contains(document.activeElement)) document.activeElement.blur();
+  appToast.inert = true;
+  appToast.classList.remove('show');
+}
+
+// 点「撤销」：先收起提示条，再把操作退回去；点提示条别处只是收起
+function handleToastClick(e) {
+  if (e.target.closest('#toastAction')) {
+    const undo = toastUndo;
+    hideToast();
+    if (undo) undo();
+    return;
+  }
+  hideToast();
+}
+
+// ─── 写在出错地方的报错 ───────────────────────────────────
+// 保存、举报、拉黑这类失败不再用顶部提示条（几秒就没了，也离按钮远），而是在出错的地方下面
+// 留一条红字：说清哪里错了、怎么办。role=alert 让读屏立刻念；按钮用 aria-describedby 指向它。
+// anchor 是报错要跟在后面的元素；下次再点或重新打开页面时清掉
+const INLINE_ERROR_ICON = '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M12 7v6M12 17h.01"/></svg>';
+let inlineErrorSeq = 0;
+
+function describedBy(el, id, on) {
+  if (!el) return;
+  const ids = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter((x) => x && x !== id);
+  if (on) ids.push(id);
+  if (ids.length) el.setAttribute('aria-describedby', ids.join(' '));
+  else el.removeAttribute('aria-describedby');
+}
+
+function showInlineError(anchor, message, button = null) {
+  if (!anchor) return null;
+  let box = anchor.nextElementSibling?.classList.contains('inline-error') ? anchor.nextElementSibling : null;
+  if (!box) {
+    box = document.createElement('div');
+    box.className = 'inline-error';
+    box.id = `inlineError${++inlineErrorSeq}`;
+    box.setAttribute('role', 'alert');
+    anchor.after(box);
+  }
+  box.innerHTML = `${INLINE_ERROR_ICON}<span>${esc(message)}</span>`;
+  box.hidden = false;
+  if (button) {
+    describedBy(button, box.id, true);
+    box.dataset.for = button.id || '';
+    shakeElement(button);
+  }
+  fx('warn');
+  return box;
+}
+
+function clearInlineError(anchor) {
+  const box = anchor?.nextElementSibling;
+  if (!box?.classList.contains('inline-error')) return;
+  box.hidden = true;
+  if (box.dataset.for) describedBy(document.getElementById(box.dataset.for), box.id, false);
+}
+
+// 二级页的保存键在标题栏右上角，报错挂在标题栏正下方
+function showSheetError(sheetId, message) {
+  const sheet = $(`#${sheetId}`);
+  return showInlineError(sheet?.querySelector(':scope > .sheet-header'), message, sheet?.querySelector('.sheet-title-bar .sheet-text-btn:not(.cancel)'));
+}
+
+function clearSheetError(sheetId) {
+  clearInlineError($(`#${sheetId}`)?.querySelector(':scope > .sheet-header'));
+}
+
+function pauseToast() {
+  if (toastUndo) clearTimeout(toastTimer);
+}
+
+function resumeToast() {
+  if (toastUndo && appToast.classList.contains('show')) scheduleToastHide(2000);
 }
 
 function isMobileDevice() {
@@ -143,6 +238,8 @@ function switchTab(tabName, { fromHistory = false } = {}) {
 
   // 首页的吸顶栏自己让出状态栏，滚动区不再留顶部空白（否则吸顶时停在空白下沿，上面露出帖子）
   scrollViewport.classList.toggle('feed-tab', tabName === 'feed');
+  // 在没显示的页面里画的长帖量不出高度，切过去再量一次
+  queueClampCheck();
   scrollViewport.scrollTop = 0;
   floatingTopbar.classList.remove('visible');
   updateBackToTop(0);
@@ -209,6 +306,7 @@ function openSheet(sheetId) {
   closeAllSheets(false);
   const el = $(`#${sheetId}`);
   if (!el) return;
+  clearSheetError(sheetId);
   ui.activeSheet = sheetId;
   sheetBackdrop.classList.add('open');
   el.classList.add('open');

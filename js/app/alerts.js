@@ -13,6 +13,8 @@ const alertState = {
   seenNotifIds: new Set(),
   bannerTimer: 0,
   activeTarget: null,
+  // 横幅还在时又来私信，合并成一条：{ senders: [uid…], count }
+  chatGroup: null,
   nativeChannelReady: false,
   permissionState: 'default', // 'granted' | 'denied' | 'default' | 'unsupported'
   nextNotifId: 1001,
@@ -137,13 +139,15 @@ async function requestSystemNotificationPermission(silent = false) {
 function hideForegroundBanner() {
   const el = $('#msgAlertBanner');
   if (el) el.classList.remove('show');
+  alertState.chatGroup = null;
   if (alertState.bannerTimer) {
     clearTimeout(alertState.bannerTimer);
     alertState.bannerTimer = 0;
   }
 }
 
-function showForegroundBanner({ title, body, tag = '刚刚', avatarText = '✈', avatarUrl = '', avatarBg = '', target = null }) {
+// merge：横幅已经在显示时只换文字、轻轻弹一下，不再整条滑出滑入（连发几条不会一条挤掉一条）
+function showForegroundBanner({ title, body, tag = '刚刚', avatarText = '✈', avatarUrl = '', avatarBg = '', target = null, merge = false }) {
   const el = $('#msgAlertBanner');
   if (!el) return;
   const avEl = $('#msgAlertAvatar');
@@ -159,10 +163,17 @@ function showForegroundBanner({ title, body, tag = '刚刚', avatarText = '✈',
   if (textEl) textEl.textContent = body || '';
   alertState.activeTarget = target || null;
 
-  el.classList.remove('show');
-  void el.offsetWidth;
-  el.classList.add('show');
-  fx('notify');
+  if (merge && el.classList.contains('show')) {
+    if (motionAllowed()) {
+      el.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.025)' }, { transform: 'scale(1)' }], { duration: 260, easing: 'ease-out' });
+    }
+    fx('tap');
+  } else {
+    el.classList.remove('show');
+    void el.offsetWidth;
+    el.classList.add('show');
+    fx('notify');
+  }
 
   if (alertState.bannerTimer) clearTimeout(alertState.bannerTimer);
   alertState.bannerTimer = setTimeout(() => {
@@ -234,10 +245,17 @@ function handleAlertTarget(target) {
     if (item) {
       openNotificationItem(item);
     } else {
+      ui.msgTab = 'notifs';
       switchTab('messages');
-      ui.messagesSub = 'notifications';
       renderMessages();
     }
+    return;
+  }
+  // 几位同学的私信合在一条横幅里：点开去私信列表
+  if (target.kind === 'chats') {
+    ui.msgTab = 'chats';
+    switchTab('messages');
+    renderMessages();
     return;
   }
   if (target.kind === 'ai_sub') {
@@ -245,7 +263,7 @@ function handleAlertTarget(target) {
   }
 }
 
-function deliverIncomingAlert({ title, body, tag, avatarText, avatarUrl, avatarBg, target, forceBoth = false }) {
+function deliverIncomingAlert({ title, body, tag, avatarText, avatarUrl, avatarBg, target, forceBoth = false, merge = false }) {
   const prefs = appState.preferences || {};
   const allowBanner = prefs.msgBanner !== false;
   const allowBgSys = prefs.bgSystemNotify !== false;
@@ -253,7 +271,7 @@ function deliverIncomingAlert({ title, body, tag, avatarText, avatarUrl, avatarB
 
   if (isVisible) {
     if (allowBanner) {
-      showForegroundBanner({ title, body, tag, avatarText, avatarUrl, avatarBg, target });
+      showForegroundBanner({ title, body, tag, avatarText, avatarUrl, avatarBg, target, merge });
     }
     if (forceBoth && allowBgSys) {
       dispatchSystemNotification({ title, body, tag: tag || 'test', target });
@@ -288,8 +306,17 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
   const newMsgs = incomingMsgs.filter((m) => !m.is_read && !alertState.seenMsgIds.has(String(m.id)));
   incomingMsgs.forEach((m) => alertState.seenMsgIds.add(String(m.id)));
 
-  if (newMsgs.length) {
-    const latest = newMsgs[newMsgs.length - 1];
+  // 正在看的那个聊天里来的消息不弹横幅，只轻响一下
+  const viewingChat = (m) =>
+    document.visibilityState === 'visible' && ui.activeSheet === 'chatSheet' && ui.activeChatId === `u_${m.sender_id}`;
+  const alertMsgs = newMsgs.filter((m) => !viewingChat(m));
+  if (newMsgs.length && !alertMsgs.length) {
+    if (appState.preferences.msgBanner !== false) fx('tap');
+    return;
+  }
+
+  if (alertMsgs.length) {
+    const latest = alertMsgs[alertMsgs.length - 1];
     const u = resolveUserProfile(latest.sender_id);
     const preview =
       latest.msg_type === 'poke'
@@ -300,24 +327,28 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
             ? '📎 转发了一条校园动态给你'
             : String(latest.content || '发来一条新私信');
 
-    const lookingAtSameChat =
-      document.visibilityState === 'visible' &&
-      ui.activeSheet === 'chatSheet' &&
-      ui.activeChatId === `u_${latest.sender_id}`;
-
-    if (lookingAtSameChat) {
-      if (appState.preferences.msgBanner !== false) fx('tap');
-    } else {
-      deliverIncomingAlert({
-        title: u.nickname || '校园同学',
-        body: newMsgs.length > 1 ? `[${newMsgs.length}条新私信] ${preview}` : preview,
-        tag: '新私信',
-        avatarText: (u.nickname || '同').slice(0, 1),
-        avatarUrl: u.avatar_url || '',
-        avatarBg: u.avatar_bg || '#007AFF',
-        target: { kind: 'chat', peerId: latest.sender_id },
-      });
-    }
+    // 横幅还挂着的话，和上一条合起来数：同一个人连发 → 「发来 3 条新私信」；
+    // 几个人 → 「2 位同学发来 4 条新私信」。合并后不再显示正文
+    const bannerUp = $('#msgAlertBanner')?.classList.contains('show');
+    const prev = bannerUp ? alertState.chatGroup : null;
+    const senders = [...new Set([...(prev?.senders || []), ...alertMsgs.map((m) => m.sender_id)])];
+    const count = (prev?.count || 0) + alertMsgs.length;
+    alertState.chatGroup = { senders, count };
+    const oneSender = senders.length === 1;
+    const name = u.nickname || '校园同学';
+    // 几个人时用组里第一个有昵称的人打头：「小禾等发来 4 条新私信」
+    const leadName = senders.map((id) => resolveUserProfile(id).nickname).find(Boolean);
+    const manyBody = `${leadName ? `${leadName}等` : ''}发来 ${count} 条新私信`;
+    deliverIncomingAlert({
+      title: oneSender ? name : `${senders.length} 位同学`,
+      body: count === 1 ? preview : oneSender ? `发来 ${count} 条新私信` : manyBody,
+      tag: '新私信',
+      avatarText: (u.nickname || '同').slice(0, 1),
+      avatarUrl: u.avatar_url || '',
+      avatarBg: u.avatar_bg || '#007AFF',
+      target: oneSender ? { kind: 'chat', peerId: latest.sender_id } : { kind: 'chats' },
+      merge: Boolean(prev),
+    });
     return;
   }
 
@@ -326,6 +357,8 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
   allNotifs.forEach((n) => alertState.seenNotifIds.add(String(n.id)));
 
   if (newNotifs.length) {
+    // 横幅换成通知了，之后的私信重新数
+    alertState.chatGroup = null;
     const top = newNotifs[0];
     const tagMap = {
       ai_sub: '蓝标到账',

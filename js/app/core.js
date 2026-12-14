@@ -262,6 +262,7 @@ const ui = {
   feedRetryFailed: false,
   feedSyncing: false,       // 有一次云端同步正在进行
   feedRecoveredAt: 0,       // 从同步失败里恢复的时间，提示条据此显示 3 秒「已恢复同步」
+  expandedPosts: new Set(), // 列表里点过「展开全文」的长帖
   latestRelease: null,
   swWaitingWorker: null,
   feedAnimateNext: true,

@@ -471,19 +471,28 @@ function handleBlockClick(e) {
   return false;
 }
 
-async function updateBlock(blockBtn) {
+function updateBlock(blockBtn) {
   const targetUid = blockBtn.dataset.toggleBlock;
-  const enabling = !isUserBlocked(targetUid);
+  return setUserBlocked(targetUid, !isUserBlocked(targetUid), blockBtn);
+}
+
+// 拉黑 / 移出黑名单。拉黑后提示条给 5 秒「撤销」，撤销走同一条路把人移出黑名单
+async function setUserBlocked(targetUid, enabling, blockBtn = null) {
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
-    if (!requireAuth('管理黑名单') || blockBtn.disabled) return;
-    blockBtn.disabled = true;
+    if (!requireAuth('管理黑名单') || blockBtn?.disabled) return;
+    if (blockBtn) blockBtn.disabled = true;
+    const row = blockBtn?.parentElement;
+    clearInlineError(row);
     try {
       await Cloud.setBlock(targetUid, enabling);
     } catch (error) {
-      notifyToast(`更新黑名单失败：${error.message}`, 'orange');
+      const msg = `${enabling ? '没拉黑成功' : '没移出黑名单'}：${error.message}。检查网络后再点一次`;
+      // 从按钮点的写在按钮那一行下面；从提示条「撤销」来的没有按钮，还用提示条
+      if (row) showInlineError(row, msg, blockBtn);
+      else notifyToast(msg, 'orange');
       return;
     } finally {
-      blockBtn.disabled = false;
+      if (blockBtn) blockBtn.disabled = false;
     }
   }
   if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
@@ -493,7 +502,9 @@ async function updateBlock(blockBtn) {
   } else {
     const u = resolveUserProfile(targetUid);
     appState.blockedUsers.push({ id: targetUid, name: u.nickname || '同学' });
-    notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange');
+    notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange', {
+      undo: () => setUserBlocked(targetUid, false),
+    });
   }
   save();
   refreshCurrentTab();

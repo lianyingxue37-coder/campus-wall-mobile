@@ -230,7 +230,62 @@ function renderReactionButton(post, action) {
     ${value}</button>`;
 }
 
+// ─── 长帖折叠：列表里超过 8 行先收起，点「展开全文」原地展开，再点「收起」 ─────────
+// 只有够长的帖子才带按钮（先按字数粗筛），按钮先藏着，画到屏幕上后量一下真的超出 8 行才露出来。
+// 详情页（options.full）永远显示全文
+const POST_CLAMP_CHARS = 100;
+let clampCheckQueued = false;
+
+function queueClampCheck() {
+  if (clampCheckQueued) return;
+  clampCheckQueued = true;
+  requestAnimationFrame(() => {
+    clampCheckQueued = false;
+    checkClampedPosts();
+  });
+}
+
+function checkClampedPosts() {
+  document.querySelectorAll('.post-body.is-clamped').forEach((body) => {
+    const btn = body.nextElementSibling;
+    if (!btn?.matches('[data-expand-post]') || !body.clientHeight) return; // 还在没显示的页面里，切过去时再量
+    btn.hidden = body.scrollHeight <= body.clientHeight + 2;
+  });
+}
+
+function togglePostExpand(btn) {
+  const body = btn.previousElementSibling;
+  if (!body?.classList.contains('post-body')) return;
+  const id = btn.dataset.expandPost;
+  const expanding = btn.getAttribute('aria-expanded') !== 'true';
+  if (!(ui.expandedPosts instanceof Set)) ui.expandedPosts = new Set();
+  if (expanding) ui.expandedPosts.add(id);
+  else ui.expandedPosts.delete(id);
+  const from = body.clientHeight;
+  body.classList.toggle('is-clamped', !expanding);
+  const to = body.clientHeight;
+  btn.setAttribute('aria-expanded', String(expanding));
+  btn.textContent = expanding ? '收起' : '展开全文';
+  fx('tap');
+  if (motionAllowed() && from !== to) {
+    body.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${to}px`, overflow: 'hidden' }], { duration: 260, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  }
+  // 收起时卡片顶端跑到屏幕上面去了，就把卡片拉回来，免得找不到刚才看到哪
+  if (!expanding) {
+    const card = btn.closest('.post-card');
+    if (card && card.getBoundingClientRect().top < scrollViewport.getBoundingClientRect().top) {
+      card.scrollIntoView({ block: 'start', behavior: motionAllowed() ? 'smooth' : 'auto' });
+    }
+  }
+}
+
 function renderPostCard(post, options = {}) {
+  const longText = !options.full && String(post.content || '').length > POST_CLAMP_CHARS;
+  const expanded = longText && ui.expandedPosts instanceof Set && ui.expandedPosts.has(post.id);
+  if (longText && !expanded) queueClampCheck();
+  const expandHtml = longText
+    ? `<button type="button" class="post-expand-btn" data-expand-post="${esc(post.id)}" aria-expanded="${expanded}"${expanded ? '' : ' hidden'}>${expanded ? '收起' : '展开全文'}</button>`
+    : '';
   const mediaHtml =
     post.media && post.media.length
       ? `<button type="button" class="post-media" aria-label="查看大图" data-zoom-img="${esc(post.media[0])}">
@@ -289,7 +344,8 @@ function renderPostCard(post, options = {}) {
             </div>
             ${submetaText ? `<div class="post-submeta" style="margin-bottom:4px">${esc(submetaText)}</div>` : ''}
 
-            <div class="post-body" data-action="detail" data-id="${post.id}">${esc(post.content)}</div>
+            <div class="post-body${longText && !expanded ? ' is-clamped' : ''}" data-action="detail" data-id="${post.id}">${esc(post.content)}</div>
+            ${expandHtml}
             ${mediaHtml}
             ${renderStructuredModule(post)}
             ${tagsHtml}

@@ -434,10 +434,7 @@ function renderComposeForm(preserveFields = true) {
 
       ${extraFields}
 
-      <div class="field-card">
-        <label class="field-label">话题标签（空格分隔）</label>
-        <input class="field-input" id="composeTags" value="${esc(ui.compose.draftTags || '')}" placeholder="校园日常 期末冲刺" />
-      </div>
+      ${renderTagField('composeTags', ui.compose.draftTags || '', '校园日常 期末冲刺')}
 
       <div class="field-card">
         <label class="field-label">附加图片（支持手机相册真图压缩上传或校园内置配图）</label>
@@ -545,6 +542,137 @@ function updateComposeMeter() {
   $('#composeCount').textContent = room < 0 ? `已超出 ${-room} 字，删掉标红的部分`
     : room <= 80 ? `还可输入 ${room} 字` : `${length} / ${limit}`;
   markComposeOverflow(input, limit, room);
+}
+
+// ─── 话题标签：输入后按空格、逗号或回车变成一个个小标签，点 ✕ 删，最多 4 个 ───────
+// 真正提交的还是隐藏输入框 #composeTags / #editPostTags 里用空格连起来的字符串，
+// 草稿、发布、编辑保存都照旧读它；没敲空格的那段也算进去，不会丢
+const TAG_LIMIT = 4;
+const TAG_SPLIT = /[\s,，#＃]+/;
+
+function parseTagText(raw) {
+  const seen = new Set();
+  return String(raw || '')
+    .split(TAG_SPLIT)
+    .map((t) => t.trim().slice(0, 20))
+    .filter((t) => {
+      const key = t.toLowerCase();
+      if (!t || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
+function tagTokenHtml(tag) {
+  return `<span class="tag-token" data-tag="${esc(tag)}">#${esc(tag)}<button type="button" class="tag-token-x" data-remove-tag aria-label="删除标签 ${esc(tag)}"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button></span>`;
+}
+
+function renderTagField(hiddenId, value, placeholder) {
+  const tags = parseTagText(value).slice(0, TAG_LIMIT);
+  return `
+      <div class="field-card">
+        <label class="field-label" for="${hiddenId}Input">话题标签</label>
+        <div class="tag-field" data-tag-field="${hiddenId}" data-placeholder="${esc(placeholder)}">
+          ${tags.map(tagTokenHtml).join('')}
+          <input class="tag-field-input" id="${hiddenId}Input" enterkeyhint="done" autocomplete="off" aria-describedby="${hiddenId}Hint" placeholder="${tags.length ? (tags.length >= TAG_LIMIT ? '' : '再加一个') : esc(placeholder)}" />
+          <input type="hidden" id="${hiddenId}" value="${esc(tags.join(' '))}" />
+        </div>
+        <div class="tag-field-hint" id="${hiddenId}Hint"><span>按空格或回车加成标签，最多 ${TAG_LIMIT} 个</span><span class="tabular-nums" data-tag-count>${tags.length}/${TAG_LIMIT}</span></div>
+      </div>`;
+}
+
+function tagFieldTags(field) {
+  return [...field.querySelectorAll('.tag-token')].map((el) => el.dataset.tag);
+}
+
+// 把小标签和输入框里还没敲空格的那段写回隐藏输入框，并更新计数和占位提示
+function syncTagField(field, { over = false } = {}) {
+  const tags = tagFieldTags(field);
+  const input = field.querySelector('.tag-field-input');
+  const hidden = field.querySelector('input[type=hidden]');
+  const pending = tags.length < TAG_LIMIT ? parseTagText(input.value).filter((t) => !tags.some((x) => x.toLowerCase() === t.toLowerCase())) : [];
+  hidden.value = [...tags, ...pending].slice(0, TAG_LIMIT).join(' ');
+  input.placeholder = tags.length >= TAG_LIMIT ? '' : tags.length ? '再加一个' : field.dataset.placeholder || '';
+  const count = field.parentElement.querySelector('[data-tag-count]');
+  if (count) {
+    count.textContent = over ? `最多 ${TAG_LIMIT} 个` : `${tags.length}/${TAG_LIMIT}`;
+    count.classList.toggle('over', over);
+  }
+  // 发帖页靠 input 事件存草稿
+  hidden.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
+// 把文字变成小标签；最后一段（还在打的）留在输入框里，除非 all = true
+function commitTagText(field, all = false) {
+  const input = field.querySelector('.tag-field-input');
+  const raw = input.value;
+  const endsWithSep = TAG_SPLIT.test(raw.slice(-1));
+  const parts = raw.split(TAG_SPLIT);
+  const rest = all || endsWithSep ? '' : parts.pop();
+  let over = false;
+  const tags = tagFieldTags(field);
+  for (const part of parseTagText(parts.join(' '))) {
+    if (tags.some((t) => t.toLowerCase() === part.toLowerCase())) continue;
+    if (tags.length >= TAG_LIMIT) {
+      over = true;
+      continue;
+    }
+    tags.push(part);
+    input.insertAdjacentHTML('beforebegin', tagTokenHtml(part));
+    const added = input.previousElementSibling;
+    if (motionAllowed()) added.animate([{ transform: 'scale(.82)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 220, easing: 'cubic-bezier(.3,1.4,.5,1)' });
+  }
+  input.value = over ? '' : rest;
+  if (over) shakeElement(field.parentElement.querySelector('[data-tag-count]'));
+  syncTagField(field, { over });
+}
+
+function removeTagToken(token) {
+  const field = token.closest('[data-tag-field]');
+  token.remove();
+  syncTagField(field);
+  field.querySelector('.tag-field-input').focus();
+}
+
+function bindTagFields() {
+  document.addEventListener('keydown', (e) => {
+    const input = e.target.closest?.('.tag-field-input');
+    if (!input || e.isComposing || e.keyCode === 229) return;
+    const field = input.closest('[data-tag-field]');
+    if (e.key === 'Enter' || e.key === ',' || e.key === '，' || (e.key === ' ' && input.value.trim())) {
+      e.preventDefault();
+      commitTagText(field, true);
+    } else if (e.key === 'Backspace' && !input.value) {
+      const last = field.querySelector('.tag-token:last-of-type');
+      if (last) {
+        e.preventDefault();
+        removeTagToken(last);
+      }
+    }
+  });
+  const onType = (e) => {
+    const input = e.target.closest?.('.tag-field-input');
+    if (!input || e.isComposing) return;
+    const field = input.closest('[data-tag-field]');
+    if (TAG_SPLIT.test(input.value)) commitTagText(field);
+    else syncTagField(field);
+  };
+  document.addEventListener('input', onType);
+  document.addEventListener('compositionend', onType);
+  document.addEventListener('focusout', (e) => {
+    const input = e.target.closest?.('.tag-field-input');
+    if (input && input.value.trim()) commitTagText(input.closest('[data-tag-field]'), true);
+  });
+  document.addEventListener('click', (e) => {
+    const x = e.target.closest('[data-remove-tag]');
+    if (x) {
+      fx('tap');
+      removeTagToken(x.closest('.tag-token'));
+      return;
+    }
+    const field = e.target.closest('[data-tag-field]');
+    if (field && !e.target.closest('.tag-field-input')) field.querySelector('.tag-field-input').focus();
+  });
 }
 
 function setComposeProgress(label = '', percent = null, failed = false) {
@@ -744,9 +872,12 @@ async function submitNewPost() {
     } catch (error) {
       if (getActiveUser()?.id !== me.id) return;
       saveComposeDraft();
-      setComposeProgress(pendingPostUpload?.media ? '图片已上传，可直接重试发布' : '发布失败，内容已保留，可点击重试', null, true);
+      // 原因直接写在发帖页的进度条里，不再另弹提示条
+      setComposeProgress(pendingPostUpload?.media
+        ? `没发出去：${error.message}。图片已上传，点「重试」直接发布`
+        : `没发出去：${error.message}。内容都还在，点「重试」再发一次`, null, true);
       shakeElement($('#submitPostBtn'));
-      notifyToast(`发布失败，草稿已保留：${error.message}`, 'orange');
+      fx('warn');
       return;
     } finally {
       publishingPost = false;

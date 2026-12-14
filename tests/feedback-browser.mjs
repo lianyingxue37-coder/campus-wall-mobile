@@ -342,6 +342,8 @@ async function fixture({
     if (pathname.startsWith('/rest/v1/')) {
       const v = req.postData() ? req.postDataJSON() : {};
       const name = pathname.split('/').pop();
+      if (state.failSave && req.method() !== 'GET' && ['campus_save_profile', 'campus_profiles', 'campus_posts', 'campus_submit_report', 'campus_set_block'].includes(name))
+        return respond({ message: '网络不稳定' }, 400);
       if (name === 'campus_feed') {
         state.feeds++;
         if (state.feedDelay) await sleep(state.feedDelay);
@@ -461,6 +463,13 @@ async function fixture({
         if (state.failComment) return respond({ message: '模拟评论失败' }, 400);
         return respond([{ ...v, created_at: new Date().toISOString() }]);
       }
+      if (name === 'campus_set_block') {
+        (state.blocks ||= []).push(v);
+        state.blockedIds = (state.blockedIds || []).filter((id) => id !== v.p_user);
+        if (v.p_enabled) state.blockedIds.push(v.p_user);
+        return respond([]);
+      }
+      if (name === 'campus_blocks') return respond((state.blockedIds || []).map((blocked_id) => ({ blocked_id })));
       if (name === 'campus_posts') {
         if (method === 'POST') {
           state.writes.push(v);
@@ -3151,6 +3160,320 @@ async function StickyHead() {
   await reduced.close();
 }
 
+// 撤销：取消收藏、拉黑、全部已读之后，提示条给 5 秒「撤销」，点了原样退回；收藏、没有未读时不给
+async function UndoToast() {
+  const { page, state, click, visible, has, close, capture } = await fixture({});
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  const actionHidden = () => page.evaluate(() => document.querySelector('#toastAction').hidden);
+  const pid = await page.evaluate(() => document.querySelector('#feedList .post-card [data-action=bookmark]').dataset.id);
+  const mark = `#feedList .post-card[data-post-id="${pid}"] [data-action=bookmark]`;
+  await click(mark);
+  await has('#toastText', '已加入我的收藏');
+  assert.equal(await actionHidden(), true, '加收藏不需要撤销');
+  await click(mark);
+  await has('#toastText', '已取消收藏');
+  assert.equal(await actionHidden(), false);
+  await sleep(300);
+  await capture('undo-toast');
+  assert.ok((await contrastOf(page, '#toastAction')) >= 4.5, '撤销按钮对比度');
+  // 普通提示 2.3 秒就收起；带撤销的 2.6 秒时还在
+  await sleep(2300);
+  assert.ok(await page.evaluate(() => appToast.classList.contains('show')), '带撤销的提示多停一会');
+  await click('#toastAction');
+  assert.equal(await page.evaluate((id) => appState.posts.find((p) => p.id === id).bookmarked, pid), true);
+  await has('#toastText', '已放回我的收藏');
+  assert.equal(await actionHidden(), true);
+  await page.waitForFunction(() => document.querySelector(`#feedList [data-action=bookmark].bookmarked`));
+
+  // 拉黑后撤销：云端先拉黑再解除，最后不在黑名单里
+  await page.evaluate((id) => openUserProfileSheet(id), peer);
+  await click(`#userProfileSheet [data-toggle-block="${peer}"]`);
+  await has('#toastText', '已拉黑');
+  assert.equal(await page.evaluate((id) => isUserBlocked(id), peer), true);
+  await click('#toastAction');
+  await page.waitForFunction((id) => !isUserBlocked(id), peer);
+  assert.deepEqual((state.blocks || []).map((b) => b.p_enabled), [true, false]);
+  await has('#toastText', '已移出黑名单');
+  // 收起后焦点不留在提示条里
+  assert.equal(await page.evaluate(() => appToast.contains(document.activeElement)), false);
+  await page.evaluate(() => { closeAllSheets(); hideToast(); hideForegroundBanner(); });
+  await sleep(400);
+
+  // 全部已读后撤销：未读数原样回来，角标重新出现
+  await page.evaluate(() => { hideForegroundBanner(); switchTab('messages'); appState.chats[0].unread = 3; updateUnreadBadge(); renderMessages(); });
+  await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.target?.classList?.contains('tab-view')).map((a) => a.finished)));
+  await click('#markAllReadBtn');
+  assert.equal(await page.evaluate(() => appState.chats[0].unread), 0);
+  await capture('undo-mark-read');
+  await click('#toastAction');
+  assert.equal(await page.evaluate(() => appState.chats[0].unread), 3);
+  await has('#toastText', '已恢复成未读');
+  assert.equal(await page.evaluate(() => document.querySelector('#msgBadge').classList.contains('hidden')), false);
+  // 提示条盖在「全部已读」上时，先点掉它（点提示条别处只是收起）
+  await page.evaluate(() => hideToast());
+  await click('#markAllReadBtn');
+  await page.evaluate(() => { hideToast(); hideForegroundBanner(); buildAllNotifications().forEach((n) => markNotifRead(n.id)); });
+  await click('#markAllReadBtn');
+  await has('#toastText', '没有未读的消息和通知');
+  assert.equal(await actionHidden(), true, '没有未读时不给撤销');
+  pass('撤销：取消收藏、拉黑、全部已读后提示条多停 5 秒给「撤销」，点了原样退回；加收藏、没有未读时不给');
+  await close();
+}
+
+// 通知合并：横幅还在时又来私信，合成一条数着显示，不再一条挤掉一条；几个人的合成「N 位同学」，点开去私信列表
+async function AlertMerge() {
+  const { page, visible, has, close, capture } = await fixture({});
+  await visible('#feedList .post-card');
+  await page.evaluate(() => {
+    hideForegroundBanner();
+    alertState.initialized = false;
+    detectAndAlertNewActivity(getActiveUser(), []);
+  });
+  const third = 'cccccccc-cccc-4ccc-accc-cccccccccccc';
+  let n = 0;
+  const send = (from, text) => page.evaluate(({ id, from, text }) => {
+    const me = getActiveUser();
+    (window.__msgs ||= []).push({ id, sender_id: from, receiver_id: me.id, content: text, msg_type: 'text', is_read: false, created_at: new Date().toISOString() });
+    detectAndAlertNewActivity(me, window.__msgs);
+  }, { id: `merge-${++n}`, from, text });
+  const banner = () => page.evaluate(() => ({
+    show: document.querySelector('#msgAlertBanner').classList.contains('show'),
+    title: document.querySelector('#msgAlertTitle').textContent,
+    text: document.querySelector('#msgAlertText').textContent,
+    kind: alertState.activeTarget?.kind,
+  }));
+  const peerName = await page.evaluate((id) => resolveUserProfile(id).nickname, peer);
+
+  await send(peer, '在吗');
+  let b = await banner();
+  assert.ok(b.show);
+  assert.equal(b.title, peerName);
+  assert.equal(b.text, '在吗', '只有一条时照常显示内容');
+  await send(peer, '明天几点集合');
+  await send(peer, '我带伞');
+  b = await banner();
+  assert.equal(b.text, '发来 3 条新私信', '同一个人连发合成一条，不显示正文');
+  assert.equal(b.kind, 'chat');
+  await capture('alert-merge-one');
+  await send(third, '借下笔记');
+  b = await banner();
+  assert.equal(b.title, '2 位同学');
+  assert.equal(b.text, `${peerName}等发来 4 条新私信`);
+  assert.equal(b.kind, 'chats');
+  await capture('alert-merge-many');
+  await page.evaluate(() => { ui.msgTab = 'friends'; });
+  await page.locator('#msgAlertBanner .msg-alert-body').click();
+  assert.equal(await page.evaluate(() => ui.activeTab), 'messages');
+  assert.equal(await page.evaluate(() => ui.msgTab), 'chats', '点开去私信列表');
+  // 横幅收起后重新数
+  await page.evaluate(() => hideForegroundBanner());
+  await send(peer, '收到');
+  b = await banner();
+  assert.equal(b.text, '收到');
+  assert.equal(b.title, peerName);
+  pass('通知合并：同一个人连发合成「发来 3 条新私信」，几个人合成「2 位同学」点开去私信列表；横幅收起后重新数');
+  await close();
+}
+
+// 话题标签：按空格、逗号或回车变成小标签，重复的不加，最多 4 个；退格、✕ 能删；草稿记得；发布时带上
+async function TagField() {
+  const { page, state, click, fill, visible, has, close, capture } = await fixture({});
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#openComposeFab');
+  await visible('#composeTagsInput');
+  const tags = (sheet = '#composeSheet') => page.evaluate((s) => [...document.querySelectorAll(`${s} .tag-token`)].map((t) => t.dataset.tag), sheet);
+  const hidden = () => page.evaluate(() => document.querySelector('#composeTags').value);
+  await page.locator('#composeTagsInput').click();
+  await page.keyboard.type('期末冲刺 ');
+  assert.deepEqual(await tags(), ['期末冲刺']);
+  await page.keyboard.type('食堂');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('#图书馆，');
+  assert.deepEqual(await tags(), ['期末冲刺', '食堂', '图书馆']);
+  await page.keyboard.type('期末冲刺 ');
+  assert.deepEqual(await tags(), ['期末冲刺', '食堂', '图书馆'], '重复的不加');
+  await page.keyboard.type('社团');
+  assert.equal(await hidden(), '期末冲刺 食堂 图书馆 社团', '没敲空格的那段也算');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('第五个 ');
+  assert.equal((await tags()).length, 4);
+  await has('#composeTagsHint [data-tag-count]', '最多 4 个');
+  await capture('tag-field');
+  assert.ok((await contrastOf(page, '#composeSheet .tag-token')) >= 4.5, '标签文字对比度');
+  assert.ok((await contrastOf(page, '#composeTagsHint [data-tag-count]')) >= 4.5, '超出提示对比度');
+  await page.keyboard.press('Backspace');
+  assert.deepEqual(await tags(), ['期末冲刺', '食堂', '图书馆'], '输入框空着时退格删最后一个');
+  await has('#composeTagsHint [data-tag-count]', '3/4');
+  await click('#composeSheet .tag-token[data-tag="食堂"] [data-remove-tag]');
+  assert.deepEqual(await tags(), ['期末冲刺', '图书馆']);
+  assert.equal(await hidden(), '期末冲刺 图书馆');
+  assert.equal(await page.evaluate(() => ui.compose.draftTags), '期末冲刺 图书馆', '草稿记得标签');
+  await page.keyboard.type('晚自习');
+  await fill('#composeText', '标签输入测试正文');
+  await click('#submitPostBtn');
+  for (let i = 0; i < 50 && !state.writes.length; i++) await sleep(100);
+  assert.deepEqual(state.writes.at(-1).tags, ['期末冲刺', '图书馆', '晚自习'], '发布带上全部标签');
+  await sleep(600);
+  // 编辑自己的帖子：原有标签显示成小标签
+  await page.evaluate((id) => { closeAllSheets(); openEditPostSheet(id); }, ownId);
+  await visible('#editPostTagsInput');
+  const own = await page.evaluate((id) => appState.posts.find((p) => p.id === id).tags, ownId);
+  assert.deepEqual(await tags('#editPostSheet'), own.slice(0, 4));
+  assert.equal(await page.evaluate(() => document.querySelector('#editPostTags').value), own.slice(0, 4).join(' '));
+  pass('话题标签：空格、逗号、回车变成小标签，重复的不加，最多 4 个；退格和 ✕ 能删，草稿记得，发布带上没敲空格的最后一段；编辑帖子也一样');
+  await close();
+}
+
+// 报错写在出错的地方：资料保存、改帖、举报、拉黑、发帖失败时，在按钮附近留一条说明（读屏会念，按钮指向它），
+// 不再只闪一下顶部提示条；下次再点或重新打开页面时清掉
+async function InlineErrors() {
+  const { page, state, click, fill, visible, has, idle, close, capture } = await fixture({});
+  await visible('#feedList .post-card');
+  // 替身同步时会弹新消息横幅，挡住标题栏的按钮；这个用例不看横幅
+  await page.evaluate(() => { appState.preferences.msgBanner = false; hideForegroundBanner(); });
+  // 二级页从右边滑进来，滑完再点
+  const settle = (sel) => page.evaluate((s) => Promise.all(document.querySelector(s).getAnimations().map((a) => a.finished)), sel);
+  // 顶部提示条里不该出现这次的失败（别的成功提示可能还没消失）
+  const toastSays = (re) => page.evaluate((src) => appToast.classList.contains('show') && new RegExp(src).test(toastText.textContent), re);
+  const linked = (btn, box) => page.evaluate(({ btn, box }) => {
+    const b = document.querySelector(btn);
+    const e = document.querySelector(box);
+    return Boolean(b && e && e.getAttribute('role') === 'alert' && (b.getAttribute('aria-describedby') || '').split(' ').includes(e.id));
+  }, { btn, box });
+
+  // 资料保存失败：标题栏下面写明原因和怎么办，页面不关
+  await page.evaluate(() => openEditProfileSheet());
+  await visible('#saveProfileBtn');
+  await settle('#editProfileSheet');
+  state.failSave = true;
+  await click('#saveProfileBtn');
+  const profErr = '#editProfileSheet > .inline-error';
+  await has(profErr, '资料没保存上');
+  await has(profErr, '网络不稳定');
+  assert.equal(await toastSays('保存|失败'), false, '不再弹顶部提示条');
+  assert.ok(await linked('#saveProfileBtn', profErr), '保存键指向报错');
+  assert.ok(await page.evaluate(() => document.querySelector('#editProfileSheet').classList.contains('open')));
+  await capture('inline-error-profile');
+  assert.ok((await contrastOf(page, profErr)) >= 4.5, '报错文字对比度（浅色）');
+  await setTheme(page, true);
+  assert.ok((await contrastOf(page, profErr)) >= 4.5, '报错文字对比度（深色）');
+  await setTheme(page, false);
+  state.failSave = false;
+  await click('#saveProfileBtn');
+  await idle('#editProfileSheet.open');
+  await page.evaluate(() => openEditProfileSheet());
+  assert.equal(await page.evaluate(() => document.querySelector('#editProfileSheet > .inline-error')?.hidden ?? true), true, '重新打开时清掉');
+  assert.equal(await page.evaluate(() => document.querySelector('#saveProfileBtn').hasAttribute('aria-describedby')), false);
+  await page.evaluate(() => closeAllSheets());
+  await sleep(400);
+
+  // 改帖：正文空着、保存失败都写在标题栏下面
+  await page.evaluate((id) => openEditPostSheet(id), ownId);
+  await visible('#editPostContent');
+  await settle('#editPostSheet');
+  await fill('#editPostContent', '');
+  await click('#saveEditPostBtn');
+  await visible('#editPostSheet > .inline-error');
+  await fill('#editPostContent', '改过的正文');
+  state.failSave = true;
+  await click('#saveEditPostBtn');
+  await has('#editPostSheet > .inline-error', '动态没更新');
+  assert.ok(await linked('#saveEditPostBtn', '#editPostSheet > .inline-error'));
+  state.failSave = false;
+  await page.evaluate(() => closeAllSheets());
+  await sleep(400);
+
+  // 举报失败：写在举报原因下面
+  const pid = await page.evaluate(() => document.querySelector('#feedList .post-card').dataset.postId);
+  await page.evaluate((id) => { openDetailSheet(id); ui.detailReporting = true; renderDetailSheet(appState.posts.find((p) => p.id === id)); }, pid);
+  await visible('#detailSheet [data-submit-report]');
+  await settle('#detailSheet');
+  state.failSave = true;
+  await click('#detailSheet [data-submit-report]');
+  await has('#detailSheet .report-grid + .inline-error', '举报没提交上');
+  assert.equal(await toastSays('举报'), false);
+  await capture('inline-error-report');
+  state.failSave = false;
+  await page.evaluate(() => closeAllSheets());
+  await sleep(400);
+
+  // 拉黑失败：写在按钮那一行下面，人没被拉黑
+  await page.evaluate((id) => openUserProfileSheet(id), peer);
+  await settle('#userProfileSheet');
+  state.failSave = true;
+  await click(`#userProfileSheet [data-toggle-block="${peer}"]`);
+  await page.waitForSelector('#userProfileSheet .inline-error:not([hidden])');
+  await has('#userProfileSheet .inline-error', '没拉黑成功');
+  assert.equal(await page.evaluate((id) => isUserBlocked(id), peer), false);
+  state.failSave = false;
+  await page.evaluate(() => closeAllSheets());
+  await sleep(400);
+
+  // 发帖失败：原因写在发帖页的进度条里，不另弹提示条
+  await click('#openComposeFab');
+  await fill('#composeText', '会失败的一条');
+  state.failPost = true;
+  await click('#submitPostBtn');
+  await has('#composeProgressLabel', '没发出去：');
+  await has('#composeProgressLabel', '内容都还在');
+  await has('#submitPostBtn', '重试');
+  assert.equal(await toastSays('发出去|发布失败'), false);
+  state.failPost = false;
+  pass('报错写在出错的地方：资料、改帖、举报、拉黑、发帖失败时在按钮附近说清原因和怎么办，读屏会念，不再闪顶部提示条；重新打开时清掉');
+  await close();
+}
+
+// 长帖折叠：列表里超过 8 行先收起，「展开全文」原地展开、「收起」收回；不到 8 行不给按钮；详情页永远全文
+async function LongPost() {
+  const longId = 'eeeeeeee-eeee-4eee-aeee-000000000001';
+  const midId = 'eeeeeeee-eeee-4eee-aeee-000000000002';
+  const posts = [
+    post(longId, 'study', '今天下午三点在图书馆二楼自习，有没有一起的同学，带好错题本。'.repeat(12)),
+    post(midId, 'study', '这条超过一百字但不到八行：周五社团活动改到体育馆，记得带运动鞋和水杯，'.repeat(3)),
+    ...schoolPosts().slice(0, 2),
+  ];
+  const { page, click, visible, has, close, capture } = await fixture({ posts });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => { appState.preferences.msgBanner = false; hideForegroundBanner(); });
+  const card = (id) => `#feedList .post-card[data-post-id="${id}"]`;
+  // 展开、收起有高度动画，播完再量
+  const body = (id) => page.evaluate(async (s) => {
+    const b = document.querySelector(`${s} .post-body`);
+    await Promise.all(b.getAnimations().map((x) => x.finished));
+    const lh = parseFloat(getComputedStyle(b).lineHeight);
+    return { clamped: b.classList.contains('is-clamped'), lines: Math.round(b.clientHeight / lh), overflow: b.scrollHeight > b.clientHeight + 2 };
+  }, card(id));
+  await page.waitForFunction((s) => !document.querySelector(`${s} [data-expand-post]`).hidden, card(longId));
+  let b = await body(longId);
+  assert.ok(b.clamped && b.overflow);
+  assert.equal(b.lines, 8, '收起时正好 8 行');
+  assert.equal(await page.evaluate((s) => document.querySelector(`${s} [data-expand-post]`).hidden, card(midId)), true, '不到 8 行不给按钮');
+  assert.ok((await contrastOf(page, `${card(longId)} [data-expand-post]`)) >= 4.5, '展开按钮对比度');
+  await capture('long-post-clamped');
+  await click(`${card(longId)} [data-expand-post]`);
+  b = await body(longId);
+  assert.ok(!b.clamped && !b.overflow && b.lines > 8, '展开后显示全文');
+  assert.equal(await page.locator(`${card(longId)} [data-expand-post]`).getAttribute('aria-expanded'), 'true');
+  await has(`${card(longId)} [data-expand-post]`, '收起');
+  // 列表重画后还是展开的
+  await page.evaluate(() => refreshCurrentTab());
+  await sleep(100);
+  assert.equal((await body(longId)).clamped, false, '重画列表后保持展开');
+  await click(`${card(longId)} [data-expand-post]`);
+  b = await body(longId);
+  assert.ok(b.clamped && b.lines === 8, '收起后回到 8 行');
+  await has(`${card(longId)} [data-expand-post]`, '展开全文');
+  // 点正文进详情：详情里是全文，没有折叠按钮
+  await page.evaluate((s) => document.querySelector(`${s} .post-body`).click(), card(longId));
+  await visible('#detailSheet .post-body');
+  assert.equal(await page.evaluate(() => document.querySelector('#detailSheet .post-body').classList.contains('is-clamped')), false);
+  assert.equal(await page.locator('#detailSheet [data-expand-post]').count(), 0);
+  pass('长帖折叠：列表里超过 8 行收起，展开全文原地展开、收起收回，重画列表记得展开；不到 8 行不给按钮；详情页全文');
+  await close();
+}
+
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
 const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
 const run = async (test) => {
@@ -3196,6 +3519,11 @@ try {
   await run(SearchScope);
   await run(ComposeScope);
   await run(StickyHead);
+  await run(UndoToast);
+  await run(AlertMerge);
+  await run(TagField);
+  await run(InlineErrors);
+  await run(LongPost);
   await run(DeepLinkMissing);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);

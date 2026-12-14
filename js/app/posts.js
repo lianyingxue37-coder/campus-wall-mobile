@@ -94,7 +94,7 @@ function renderDetailSheet(post, highlightCommentId = '') {
   $('#detailSheetBody').innerHTML = `
       ${reportPanel}
       ${isPostOwner ? `<div style="display:flex;justify-content:flex-end;margin-bottom:8px;"><button type="button" class="cta-chip muted lg-tactile" data-action="edit-post" data-id="${post.id}" style="min-height:30px;padding:0 12px;font-size:12.5px">✏️ 编辑我的动态</button></div>` : ''}
-      ${renderPostCard(post)}
+      ${renderPostCard(post, { full: true })}
       <div style="margin-top: 16px; font-size: 13px; font-weight: 600; color: var(--hig-text-3); padding: 0 4px;">
         全部评论 (${visibleComments.length})
       </div>
@@ -179,10 +179,7 @@ function openEditPostSheet(postId) {
         <label class="field-label">动态正文</label>
         <textarea class="field-textarea" id="editPostContent" maxlength="800" style="min-height:130px">${esc(post.content)}</textarea>
       </div>
-      <div class="field-card">
-        <label class="field-label">话题标签（空格分隔）</label>
-        <input class="field-input" id="editPostTags" value="${esc((post.tags || []).join(' '))}" placeholder="子华中学 三彩实验 校园日常" />
-      </div>
+      ${renderTagField('editPostTags', (post.tags || []).join(' '), '子华中学 三彩实验 校园日常')}
       <p style="font-size:12px;color:var(--hig-text-4);padding:0 4px">修改后将保留原有评论与点赞数，并同步更新至全校动态流。</p>
     `;
   openSheet('editPostSheet');
@@ -391,7 +388,21 @@ async function handleAction(action, postId, targetEl) {
     save();
     refreshCurrentTab();
     if (post.bookmarked) bookmarkSpark(reactionButton('bookmark', postId, targetEl));
-    notifyToast(post.bookmarked ? '已加入我的收藏' : '已取消收藏', 'orange');
+    if (post.bookmarked) {
+      notifyToast('已加入我的收藏', 'orange');
+      return;
+    }
+    // 取消收藏后帖子会从「我的收藏」里消失，给 5 秒撤销
+    notifyToast('已取消收藏', 'orange', {
+      undo: () => {
+        const again = appState.posts.find((p) => p.id === postId);
+        if (!again) return;
+        again.bookmarked = true;
+        save();
+        refreshCurrentTab();
+        notifyToast('已放回我的收藏', 'orange');
+      },
+    });
     return;
   }
 
@@ -538,6 +549,13 @@ async function handleAction(action, postId, targetEl) {
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：评论点赞 / 删除 / 回复，以及帖子上的 data-action 操作。返回 true 表示已处理。
 function handlePostClick(e) {
+  const expandBtn = e.target.closest('[data-expand-post]');
+  if (expandBtn) {
+    e.stopPropagation();
+    togglePostExpand(expandBtn);
+    return true;
+  }
+
   const likeCmt = e.target.closest('[data-like-comment]');
   if (likeCmt && ui.detailPostId) return updateCommentReaction(likeCmt);
 
@@ -692,11 +710,14 @@ async function reportPost(reportBtn) {
   const postId = ui.detailPostId;
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
     if (!requireAuth('举报帖子') || reportBtn.disabled) return;
+    const grid = reportBtn.closest('.report-grid');
+    clearInlineError(grid);
     reportBtn.disabled = true;
     try {
       await Cloud.submitReport(postId, reason);
     } catch (error) {
-      notifyToast(`举报失败：${error.message}`, 'orange');
+      if (grid) showInlineError(grid, `举报没提交上：${error.message}。检查网络后再点一次原因`, reportBtn);
+      else notifyToast(`举报没提交上：${error.message}`, 'orange');
       return;
     } finally {
       reportBtn.disabled = false;

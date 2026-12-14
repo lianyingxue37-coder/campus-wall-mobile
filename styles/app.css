@@ -6665,3 +6665,164 @@ body.theme-dark .feed-stale-notice.recovered { color: #6fe08c; background: rgba(
 @media (prefers-reduced-motion: reduce) {
   .tab-view { animation: none; }
 }
+
+/* ── 提示条里的「撤销」 ──
+   能恢复的操作才有。文字按钮，蓝色在提示条底上 ≥ 4.5:1；上下负边距让可点区域撑满提示条的高度 */
+.toast-action {
+  flex-shrink: 0;
+  min-height: 36px;
+  margin: -9px -9px -9px 0;
+  padding: 0 12px;
+  border: 0;
+  border-left: 0.5px solid var(--hig-divider);
+  border-radius: 0 999px 999px 0;
+  background: none;
+  color: #0066cc;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.toast-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+body.theme-dark .toast-action {
+  color: #4da3ff;
+}
+
+/* ── 话题标签输入：一个个小标签 + 输入框，最多 4 个 ── */
+.tag-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 0.5px solid var(--hig-border-strong);
+  background: var(--hig-input);
+  cursor: text;
+}
+.tag-field:focus-within {
+  border-color: var(--hig-blue);
+}
+.tag-token {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 0 0 10px;
+  border-radius: 999px;
+  background: rgba(0, 102, 204, 0.1);
+  color: #0058b0;
+  font-size: 14px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tag-token-x {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.tag-token-x:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -5px;
+}
+.tag-field-input {
+  flex: 1 1 90px;
+  min-width: 90px;
+  height: 30px;
+  border: 0;
+  background: none;
+  padding: 0 4px;
+  font-size: 15px;
+  color: var(--hig-text-1);
+  outline: none;
+}
+.tag-field-hint {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--hig-text-3);
+}
+.tag-field-hint .over {
+  color: #c41e14;
+  font-weight: 700;
+}
+body.theme-dark .tag-token {
+  background: rgba(77, 163, 255, 0.16);
+  color: #8cc4ff;
+}
+body.theme-dark .tag-field-hint .over {
+  color: #ff7b73;
+}
+
+/* ── 写在出错地方的报错（保存、举报、拉黑失败） ──
+   不只靠红色：前面有感叹号图标，文字写明哪里错了、怎么办 */
+.inline-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(215, 0, 21, 0.07);
+  color: #b0201a;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+.inline-error[hidden] {
+  display: none;
+}
+.inline-error svg {
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.sheet-header + .inline-error {
+  margin: 8px 14px 0;
+}
+body.theme-dark .inline-error {
+  background: rgba(255, 105, 97, 0.14);
+  color: #ff8c84;
+}
+
+/* ── 长帖折叠：列表里超过 8 行先收起 ── */
+.post-body.is-clamped {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 8;
+  line-clamp: 8;
+  overflow: hidden;
+}
+.post-expand-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  margin: -6px 0 2px -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #0066cc;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.post-expand-btn[hidden] {
+  display: none;
+}
+.post-expand-btn:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
+body.theme-dark .post-expand-btn {
+  color: #4da3ff;
+}

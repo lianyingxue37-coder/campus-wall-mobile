@@ -97,11 +97,16 @@ const PHONE_CLICK_HANDLERS = [
 
 function bindEvents() {
   scrollViewport.addEventListener('scroll', onViewportScroll, { passive: true });
+  bindTagFields();
   $('#backToTopBtn')?.addEventListener('click', () => {
     fx('tap');
     scrollViewportToTop();
   });
-  appToast.addEventListener('click', () => appToast.classList.remove('show'));
+  appToast.addEventListener('click', handleToastClick);
+  appToast.addEventListener('pointerenter', pauseToast);
+  appToast.addEventListener('pointerleave', resumeToast);
+  appToast.addEventListener('focusin', pauseToast);
+  appToast.addEventListener('focusout', resumeToast);
 
   // 全局轻量柔光水波 + 触感轻音（赋予所有单文字按键、胶囊与标签高质感按压反馈）
   phoneScreen.addEventListener(
@@ -275,6 +280,11 @@ function bindEvents() {
     renderMessages();
   });
   $('#markAllReadBtn').addEventListener('click', () => {
+    // 先记下哪些是未读，撤销时原样放回
+    const chatUnread = new Map(appState.chats.map((c) => [c.id, c.unread]));
+    const notifUnread = new Map((appState.notifications || []).map((n) => [n.id, n.unread]));
+    const readIds = Array.isArray(appState.readNotifIds) ? [...appState.readNotifIds] : [];
+    const hadUnread = appState.chats.some((c) => c.unread) || buildAllNotifications().some((n) => n.unread);
     appState.chats.forEach((c) => (c.unread = 0));
     appState.notifications.forEach((n) => (n.unread = false));
     buildAllNotifications().forEach((n) => markNotifRead(n.id));
@@ -282,7 +292,21 @@ function bindEvents() {
     updateUnreadBadge();
     renderMessages();
     fx('switch');
-    notifyToast('全部消息与通知已标为已读', 'green');
+    if (!hadUnread) {
+      notifyToast('没有未读的消息和通知', 'green');
+      return;
+    }
+    notifyToast('全部消息与通知已标为已读', 'green', {
+      undo: () => {
+        appState.chats.forEach((c) => { if (chatUnread.has(c.id)) c.unread = chatUnread.get(c.id); });
+        (appState.notifications || []).forEach((n) => { if (notifUnread.has(n.id)) n.unread = notifUnread.get(n.id); });
+        appState.readNotifIds = readIds;
+        save();
+        updateUnreadBadge();
+        renderMessages();
+        notifyToast('已恢复成未读', 'green');
+      },
+    });
   });
 
   $('#aiChatForm')?.addEventListener('submit', (e) => {
@@ -375,6 +399,7 @@ function bindEvents() {
       return;
     }
     const saveBtn = $('#saveProfileBtn');
+    clearSheetError('editProfileSheet');
     if (saveBtn) {
       saveBtn.disabled = true;
       saveBtn.textContent = '保存中…';
@@ -407,8 +432,7 @@ function bindEvents() {
       fx('send');
       notifyToast('头像、资料与称号已同步保存', 'green');
     } catch (err) {
-      fx('warn');
-      notifyToast(`保存失败：${err.message}`, 'orange');
+      showSheetError('editProfileSheet', `资料没保存上：${err.message}。填好的内容都还在，检查网络后再点「保存」`);
     } finally {
       if (saveBtn) {
         saveBtn.disabled = false;
@@ -422,9 +446,10 @@ function bindEvents() {
     const me = getActiveUser();
     if (!post || !me || post.authorId !== me.id) return;
     const nextContent = ($('#editPostContent')?.value || '').trim();
+    clearSheetError('editPostSheet');
     const modCheck = Mod ? Mod.checkContent(nextContent) : { ok: Boolean(nextContent), reason: '正文不能为空' };
     if (!modCheck.ok) {
-      notifyToast(modCheck.reason, 'orange');
+      showSheetError('editPostSheet', modCheck.reason);
       return;
     }
     const rawTags = ($('#editPostTags')?.value || '').trim();
@@ -433,7 +458,7 @@ function bindEvents() {
       try {
         await Cloud.updatePostInteraction(post.id, { content: nextContent, tags: nextTags });
       } catch (error) {
-        notifyToast(`更新失败：${error.message}`, 'orange');
+        showSheetError('editPostSheet', `动态没更新：${error.message}。改好的内容还在，检查网络后再点「保存」`);
         return;
       }
     }
