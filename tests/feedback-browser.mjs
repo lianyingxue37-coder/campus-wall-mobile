@@ -66,6 +66,41 @@ function pass(name) {
   passes.push(name);
   console.log('PASS', name);
 }
+// 元素文字和它实际底色的对比度：底色按祖先的半透明背景一层层叠，直到不透明为止
+async function contrastOf(page, sel) {
+  return page.evaluate((s) => {
+    const el = document.querySelector(s);
+    const rgba = (c) => { const m = c.match(/[\d.]+/g).map(Number); return [m[0], m[1], m[2], m[3] ?? 1]; };
+    const over = (top, bottom) => top.slice(0, 3).map((v, i) => v * top[3] + bottom[i] * (1 - top[3])).concat(1);
+    const stack = [];
+    let opaque = false;
+    for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+      const c = rgba(getComputedStyle(n).backgroundColor);
+      if (c[3] > 0) stack.push(c);
+      if (c[3] >= 1) { opaque = true; break; }
+    }
+    let base = opaque ? stack.pop() : document.body.classList.contains('theme-dark') ? [0, 0, 0, 1] : [255, 255, 255, 1];
+    for (const c of stack.reverse()) base = over(c, base);
+    const lum = (c) => { const [r, g, b] = c.slice(0, 3).map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
+    const a = lum(rgba(getComputedStyle(el).color));
+    const b = lum(base);
+    return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  }, sel);
+}
+// 按应用自己的方式切浅色 / 深色，等背景色过渡结束再量对比度
+async function setTheme(page, dark) {
+  await page.evaluate((d) => { appState.preferences.theme = d ? 'dark' : 'light'; applyPreferences(); }, dark);
+  await sleep(800);
+}
+// 子华 36 条（34 条学习互助 + 2 条失物）、三彩 3 条失物、1 条只在正文提到子华的表白
+function schoolPosts() {
+  const list = [];
+  for (let i = 0; i < 34; i++) list.push({ ...post(`zh-study-${i}`, 'study', `晚自习第 ${i + 1} 题怎么做`), college: '子华中学 高二' });
+  for (let i = 0; i < 2; i++) list.push({ ...post(`zh-lost-${i}`, 'lost', `在操场丢了水杯 ${i + 1}`), college: '子华中学 高一' });
+  for (let i = 0; i < 3; i++) list.push({ ...post(`sc-lost-${i}`, 'lost', `捡到一把伞 ${i + 1}`), college: '三彩实验 初三' });
+  list.push({ ...post('mention-zh', 'confess', '想对子华的那位同学说谢谢'), college: '模拟班级' });
+  return list;
+}
 const types = {
   '.js': 'text/javascript',
   '.css': 'text/css',
@@ -419,6 +454,12 @@ async function fixture({
         if (name === 'campus_posts') state.posts = state.posts.filter(p => p.id !== ownId);
         else state.posts[2].campus_comments = [];
         return respond([]);
+      }
+      if (name === 'campus_comments' && method === 'POST') {
+        (state.commentWrites ||= []).push(v);
+        await sleep(state.delay);
+        if (state.failComment) return respond({ message: '模拟评论失败' }, 400);
+        return respond([{ ...v, created_at: new Date().toISOString() }]);
       }
       if (name === 'campus_posts') {
         if (method === 'POST') {
@@ -2614,10 +2655,22 @@ async function StaleFeed() {
   await capture('stale-feed');
   await retry.click();
   await has('#feedStaleNotice', '还是没连上');
+  // 提示条还在时，后台又同步一次：按钮原地变「正在同步…」，失败后变回来（清单 0822）
+  state.feedDelay = 700;
+  const background = page.evaluate(() => syncFromCloud(true));
+  await has('#feedStaleNotice', '正在同步…');
+  assert.ok(await get('#feedStaleNotice [data-retry-stale]').isDisabled());
+  await background;
+  await has('#feedStaleNotice', '重新同步');
+  state.feedDelay = 0;
   state.failFeed = false;
   await click('#feedStaleNotice [data-retry-stale]');
-  await idle('#feedStaleNotice');
-  pass('同步连续失败：旧帖照常显示，上方写「下面是今天 几点同步的内容」和「重新同步」，恢复后提示消失');
+  await has('#feedStaleNotice', '已恢复同步');
+  assert.ok(await get('#feedStaleNotice').evaluate((el) => el.classList.contains('recovered')));
+  assert.ok((await contrastOf(page, '#feedStaleNotice .feed-stale-text')) >= 4.5);
+  await capture('feed-recovered');
+  await get('#feedStaleNotice').waitFor({ state: 'hidden', timeout: 6000 });
+  pass('同步连续失败：旧帖照常显示，写明几点同步的内容；再同步时显示「正在同步…」，恢复后原地显示「已恢复同步」3 秒再收起');
   await close();
 }
 
@@ -2858,6 +2911,193 @@ async function DeepLinkMissing() {
   await close();
 }
 
+// 清单 0819：回顶部滑过第一屏才出现，悬在发帖球正上方，隐藏时读屏和 Tab 键选不到
+async function BackToTop() {
+  const { page, get, click, visible, capture, close } = await fixture({ posts: schoolPosts(), reduced: true });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  const btn = get('#backToTopBtn');
+  assert.equal(await btn.getAttribute('aria-hidden'), 'true');
+  assert.equal(await btn.getAttribute('tabindex'), '-1');
+  assert.ok(!(await btn.isVisible()));
+  await page.evaluate(() => { scrollViewport.scrollTop = scrollViewport.clientHeight * 0.6; });
+  await sleep(150);
+  assert.ok(!(await btn.isVisible()), '还在第一屏不出现');
+  await page.evaluate(() => { scrollViewport.scrollTop = scrollViewport.clientHeight + 240; });
+  await visible('#backToTopBtn');
+  assert.equal(await btn.getAttribute('aria-hidden'), 'false');
+  assert.equal(await btn.getAttribute('tabindex'), '0');
+  const box = await btn.boundingBox();
+  const fab = await get('#openComposeFab').boundingBox();
+  assert.ok(box.width >= 44 && box.height >= 44);
+  assert.ok(box.y + box.height <= fab.y, '回顶部不能压住发帖球');
+  assert.ok(Math.abs(box.x + box.width / 2 - (fab.x + fab.width / 2)) < 4, '回顶部和发帖球对齐');
+  assert.ok((await contrastOf(page, '#backToTopBtn')) >= 3);
+  await capture('back-to-top');
+  await click('#backToTopBtn');
+  await page.waitForFunction(() => scrollViewport.scrollTop === 0);
+  await page.waitForFunction(() => !document.querySelector('#backToTopBtn').classList.contains('show'));
+  assert.equal(await btn.getAttribute('aria-hidden'), 'true');
+  pass('回顶部：滑过第一屏才出现，悬在发帖球正上方不挡发帖，点了回到顶上并收起');
+  await close();
+}
+
+// 清单 0634：评论和私信发送失败后先倒计时，到点才能再发
+async function RetryCooldown() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    reduced: true,
+    failChat: true,
+    failComment: true,
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await page.evaluate((id) => openDetailSheet(id), postId);
+  await visible('#detailSheet.open');
+  const send = get('#commentForm .send-circle-btn');
+  await fill('#commentInput', '我也想去');
+  await send.click();
+  await page.waitForFunction(() => document.querySelector('#commentForm .send-circle-btn').disabled);
+  await has('#commentForm .send-circle-btn', '3');
+  await has('#toastText', '3 秒后可以重发');
+  assert.equal(await get('#commentInput').inputValue(), '我也想去');
+  assert.match(await send.getAttribute('aria-label'), /倒计时结束后可以重发/);
+  const tries = state.commentWrites.length;
+  await page.focus('#commentInput');
+  await page.keyboard.press('Enter');
+  await sleep(250);
+  assert.equal(state.commentWrites.length, tries, '倒计时里按回车不发');
+  await capture('comment-cooldown');
+  state.failComment = false;
+  await page.waitForFunction(() => !document.querySelector('#commentForm .send-circle-btn').disabled, null, { timeout: 6000 });
+  assert.equal(await send.getAttribute('aria-label'), '发送评论');
+  assert.equal(await page.locator('#commentForm .send-circle-btn svg').count(), 1);
+  await send.click();
+  await has('#toastText', '评论已送达');
+  assert.equal(await get('#commentInput').inputValue(), '');
+  pass('评论发送失败：发送键原地倒计时，期间点按和回车都不发，到点恢复，内容一直留在输入框');
+
+  await page.evaluate(() => closeAllSheets());
+  await click('[data-tab="messages"]');
+  await click('[data-open-chat]');
+  await visible('#chatSheet.open');
+  await fill('#chatInput', '晚点在门口见');
+  await click('#chatForm button');
+  await page.waitForFunction(() => {
+    const b = document.querySelector('[data-retry-message]');
+    return b && b.disabled && b.textContent.includes('秒后可重试');
+  });
+  await has('#toastText', '秒后可以重试');
+  await capture('chat-cooldown');
+  state.failChat = false;
+  await page.waitForFunction(() => {
+    const b = document.querySelector('[data-retry-message]');
+    return b && !b.disabled && b.textContent.trim() === '发送失败，重试';
+  }, null, { timeout: 6000 });
+  await click('[data-retry-message]');
+  await idle('[data-retry-message]');
+  pass('私信发送失败：重试键先倒计时，到点变成「发送失败，重试」，点了送达');
+  await close();
+}
+
+// 清单 0715：搜索的学校、分类是可单独去掉的条件；条件一变回到第一页
+async function SearchScope() {
+  const { page, get, click, fill, visible, has, capture, close } = await fixture({ posts: schoolPosts(), reduced: true });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await page.evaluate(() => openSearchSheet());
+  await visible('#searchSheet.open');
+  await visible('#searchSheetBody .hot-grid');
+  const chip = (kind, value) => `#searchScopeRow [data-search-scope=${kind}][data-scope-value=${value}]`;
+  const cards = () => page.locator('#searchSheetBody .post-card').count();
+  for (const b of await page.locator('#searchScopeRow .scope-chip').all()) assert.ok((await b.boundingBox()).height >= 40);
+  await click(chip('type', 'lost'));
+  await has('#searchSheetBody', '找到 5 条动态（失物招领）');
+  assert.equal(await get(chip('type', 'lost')).getAttribute('aria-pressed'), 'true');
+  assert.ok((await get(chip('type', 'lost')).textContent()).includes('✕'));
+  await click(chip('school', 'sancai'));
+  await has('#searchSheetBody', '找到 3 条动态（三彩实验 · 失物招领）');
+  assert.equal(await cards(), 3);
+  await click(chip('school', 'zihua'));
+  await has('#searchSheetBody', '找到 2 条动态（子华中学 · 失物招领）');
+  assert.equal(await get(chip('school', 'sancai')).getAttribute('aria-pressed'), 'false');
+  await capture('search-scope');
+  // 再点一次「失物招领」去掉分类：子华 37 条，先给 30 条
+  await click(chip('type', 'lost'));
+  await has('#searchSheetBody', '找到 37 条动态（子华中学）');
+  assert.equal(await cards(), 30);
+  await has('#searchSheetBody [data-search-more]', '再显示 7 条（还有 7 条）');
+  await click('[data-search-more]');
+  await page.waitForFunction(() => document.querySelectorAll('#searchSheetBody .post-card').length === 37);
+  await has('#searchSheetBody .post-card[data-post-id="mention-zh"]', '提到子华');
+  // 换条件：回到第一页、滚回顶上
+  await page.evaluate(() => { $('#searchSheetBody').scrollTop = 600; });
+  await click(chip('type', 'study'));
+  await has('#searchSheetBody', '找到 34 条动态（子华中学 · 学习互助）');
+  assert.equal(await cards(), 30);
+  assert.equal(await page.evaluate(() => $('#searchSheetBody').scrollTop), 0);
+  for (const dark of [false, true]) {
+    await setTheme(page, dark);
+    assert.ok((await contrastOf(page, chip('type', 'study'))) >= 4.5, `${dark ? '深色' : '浅色'}选中条件对比度`);
+    assert.ok((await contrastOf(page, chip('type', 'lost'))) >= 4.5, `${dark ? '深色' : '浅色'}未选条件对比度`);
+  }
+  await setTheme(page, false);
+  // 关键词 + 学校，没结果时说清范围并给「去掉学校和分类」
+  await click(chip('type', 'study'));
+  await fill('#searchInput', '水杯');
+  await has('#searchSheetBody', '找到 2 条相关动态（子华中学）');
+  await click(chip('school', 'sancai'));
+  await has('#searchSheetBody', '没有找到包含「水杯」的同学或动态（范围：三彩实验）');
+  await click('[data-clear-search-scope]');
+  await has('#searchSheetBody', '找到 2 条相关动态');
+  assert.equal(await page.locator('#searchScopeRow [aria-pressed=true]').count(), 0);
+  pass('范围搜索：学校、分类各一排可单独去掉的条件，只选范围也能浏览；条件一变回到第一页，没结果时写明范围');
+  await close();
+}
+
+// 清单 0620：发帖页的范围标识有图标、文字和颜色，切换时外圈亮一下；发布键跟着变色
+async function ComposeScope() {
+  const { page, get, click, visible, has, capture, close } = await fixture();
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#openComposeFab');
+  await visible('#composeSheet.open');
+  const mode = () => get('#composeIdentity').getAttribute('data-mode');
+  if ((await mode()) === 'anon') {
+    await click('#composeAnonSwitch');
+    await click('[data-anon-confirm=reveal]');
+  }
+  assert.equal(await mode(), 'named');
+  assert.equal(await page.locator('#composeIdentity svg').count(), 1);
+  const icons = { named: await get('#composeIdentity svg').innerHTML() };
+  const checkContrast = async (name) => {
+    for (const dark of [false, true]) {
+      await setTheme(page, dark);
+      assert.ok((await contrastOf(page, '#composeIdentity .ci-text')) >= 4.5, `${name}${dark ? '深色' : '浅色'}标识对比度`);
+      assert.ok((await contrastOf(page, '#submitPostBtn')) >= 4.5, `${name}${dark ? '深色' : '浅色'}发布键对比度`);
+    }
+    await setTheme(page, false);
+  };
+  await checkContrast('实名');
+  await click('#composeAnonSwitch');
+  assert.equal(await mode(), 'anon');
+  assert.equal(await get('#submitPostBtn').getAttribute('data-mode'), 'anon');
+  await has('#submitPostBtn', '匿名发布');
+  assert.ok(await get('#composeIdentity').evaluate((el) => el.classList.contains('scope-ring')), '切换范围时外圈亮一下');
+  icons.anon = await get('#composeIdentity svg').innerHTML();
+  await checkContrast('匿名');
+  await capture('compose-scope-anon');
+  await click('[data-compose-vis=friends]');
+  assert.equal(await mode(), 'friends');
+  await has('#composeIdentity', '仅好友可见');
+  await has('#submitPostBtn', '发给好友');
+  icons.friends = await get('#composeIdentity svg').innerHTML();
+  await checkContrast('好友');
+  await capture('compose-scope-friends');
+  assert.equal(new Set(Object.values(icons)).size, 3, '三种范围的图标各不相同');
+  pass('发帖范围：实名、匿名、仅好友各有图标、文字和颜色，切换时外圈亮一下，发布键同色，浅色深色对比度都达标');
+  await close();
+}
+
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
 const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
 const run = async (test) => {
@@ -2898,6 +3138,10 @@ try {
   await run(UpdatePlatform);
   await run(LoginResume);
   await run(Landing);
+  await run(BackToTop);
+  await run(RetryCooldown);
+  await run(SearchScope);
+  await run(ComposeScope);
   await run(DeepLinkMissing);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);

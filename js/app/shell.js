@@ -106,7 +106,23 @@ function onViewportScroll() {
   const y = scrollViewport.scrollTop;
   // 首页采用 X 风格自带吸顶顶栏，滚动时不重复弹出悬浮顶栏
   floatingTopbar.classList.toggle('visible', ui.activeTab !== 'feed' && y > 32);
+  updateBackToTop(y);
   LG.notifyScroll(y);
+}
+
+// 滑过一整屏才给「回到顶部」；回到第一屏就收起。隐藏时不能被读屏和 Tab 键选到
+function updateBackToTop(y = scrollViewport.scrollTop) {
+  const btn = $('#backToTopBtn');
+  if (!btn) return;
+  const show = y > scrollViewport.clientHeight;
+  if (btn.classList.contains('show') === show) return;
+  btn.classList.toggle('show', show);
+  btn.tabIndex = show ? 0 : -1;
+  btn.setAttribute('aria-hidden', String(!show));
+}
+
+function scrollViewportToTop() {
+  scrollViewport.scrollTo({ top: 0, behavior: motionAllowed() ? 'smooth' : 'auto' });
 }
 
 // ─── 底部 Tab 切换 ─────────────────────────────────────────
@@ -127,6 +143,7 @@ function switchTab(tabName, { fromHistory = false } = {}) {
 
   scrollViewport.scrollTop = 0;
   floatingTopbar.classList.remove('visible');
+  updateBackToTop(0);
   LG.notifyScroll(0);
 
   if (tabName === 'feed') renderFeed();

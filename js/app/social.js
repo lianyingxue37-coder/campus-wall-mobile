@@ -115,6 +115,14 @@ function reachChatEnd() {
   }
 }
 
+// 发送失败的消息：冷却没到就显示倒计时并禁用，到点换成「发送失败，重试」
+function chatRetryButton(m) {
+  const left = retrySecondsLeft(m.retryAt || 0);
+  if (!left) return `<button type="button" data-retry-message="${esc(m.id)}">发送失败，重试</button>`;
+  return `<button type="button" data-retry-message="${esc(m.id)}" data-retry-at="${Number(m.retryAt)}"
+    data-retry-ready="发送失败，重试" aria-label="发送失败，稍后可以重试" disabled>发送失败，<span class="tabular-nums" data-retry-count aria-hidden="true">${left}</span> 秒后可重试</button>`;
+}
+
 function renderChatMessages(chat, jumpToEnd = false) {
   const body = $('#chatSheetBody');
   const sameChat = body.dataset.chatId === chat.id;
@@ -145,7 +153,7 @@ function renderChatMessages(chat, jumpToEnd = false) {
                     <div class="bubble">${esc(m.text)}${specialHtml}</div>
                     <span class="bubble-time tabular-nums" aria-live="polite">${esc(m.time)}
                       ${m.delivery === 'pending' ? ' · 发送中' : ''}
-                      ${m.delivery === 'failed' ? ` · <button type="button" data-retry-message="${esc(m.id)}">发送失败，重试</button>` : ''}
+                      ${m.delivery === 'failed' ? ` · ${chatRetryButton(m)}` : ''}
                     </span>
                   </div>
                 `;
@@ -155,6 +163,7 @@ function renderChatMessages(chat, jumpToEnd = false) {
       }
     </div>
   `;
+  ensureRetryTicker();
   if (follow) {
     reachChatEnd();
     body.scrollTop = body.scrollHeight;
@@ -242,6 +251,8 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
       contextBadge: chat.contextBadge || '好友私聊', postId: message.postId,
     });
     delete message.delivery;
+    delete message.failCount;
+    delete message.retryAt;
     // 保留到一次云端读回，避免先前发出的慢轮询盖掉刚刚发送成功的消息。
     message.awaitingSync = true;
     D.acknowledgeSentMessages(uid, new Set([message.id]));
@@ -253,8 +264,11 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
       D.acknowledgeSentMessages(uid, new Set([message.id]));
     } else {
       message.delivery = 'failed';
+      message.failCount = (message.failCount || 0) + 1;
+      const wait = retryCooldownMs(message.failCount);
+      message.retryAt = Date.now() + wait;
       if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
-      notifyToast(`消息发送失败：${error.message}`, 'orange');
+      notifyToast(`消息发送失败：${error.message}。${wait / 1000} 秒后可以重试`, 'orange');
     }
   }
   if (getActiveUser()?.id !== uid) return;
@@ -541,7 +555,7 @@ function handleForwardAndFriendClick(e) {
   if (retryMessage) {
     const chat = appState.chats.find((item) => item.id === ui.activeChatId);
     const message = chat?.messages.find((item) => item.id === retryMessage.dataset.retryMessage);
-    if (message?.delivery === 'failed') deliverChatMessage(chat, message);
+    if (message?.delivery === 'failed' && !retrySecondsLeft(message.retryAt || 0)) deliverChatMessage(chat, message);
     return true;
   }
   if (e.target.closest('[data-chat-launch-game]')) {

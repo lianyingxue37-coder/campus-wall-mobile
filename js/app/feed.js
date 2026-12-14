@@ -507,6 +507,41 @@ function renderFeed() {
 }
 
 // ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──
+// 范围搜索（清单 0715）：关键词在输入框里（✕ 清空），学校、分类是顶栏下面那排可单独去掉的条件。
+// 只选学校或分类、不输关键词，也能按范围浏览。结果先给 30 条，条件一变就回到第一页、滚回顶上。
+const SEARCH_SCHOOLS = [
+  { id: 'zihua', label: '子华中学' },
+  { id: 'sancai', label: '三彩实验' },
+];
+const SEARCH_PAGE = 30;
+
+function searchScope() {
+  if (!ui.searchScope) ui.searchScope = { school: 'all', type: 'all' };
+  return ui.searchScope;
+}
+
+function searchScopeLabels() {
+  const scope = searchScope();
+  return [
+    scope.school !== 'all' ? SEARCH_SCHOOLS.find((s) => s.id === scope.school)?.label : '',
+    scope.type !== 'all' ? TYPE_LABELS[scope.type] : '',
+  ].filter(Boolean);
+}
+
+function renderSearchScope() {
+  const row = $('#searchScopeRow');
+  if (!row) return;
+  const scope = searchScope();
+  const chip = (kind, id, label) => {
+    const on = scope[kind] === id;
+    return `<button type="button" class="scope-chip${on ? ' on' : ''}" data-search-scope="${kind}" data-scope-value="${esc(id)}"
+      aria-pressed="${on}">${esc(label)}${on ? '<span class="scope-chip-x" aria-hidden="true">✕</span>' : ''}</button>`;
+  };
+  row.innerHTML = `${SEARCH_SCHOOLS.map((s) => chip('school', s.id, s.label)).join('')}
+    <span class="scope-divider" aria-hidden="true"></span>
+    ${Object.entries(TYPE_LABELS).map(([id, label]) => chip('type', id, label)).join('')}`;
+}
+
 function openSearchSheet() {
   const inp = $('#searchInput');
   if (inp) inp.value = ui.searchQuery || '';
@@ -519,23 +554,39 @@ function renderSearchSheet() {
   const q = ui.searchQuery.trim().toLowerCase();
   const clearBtn = $('#clearSearchInputBtn');
   if (clearBtn) clearBtn.classList.toggle('hidden', !q);
+  const scope = searchScope();
+  const filtering = scope.school !== 'all' || scope.type !== 'all';
+  renderSearchScope();
+  // 关键词或范围变了：回到第一页
+  const searchKey = JSON.stringify([q, scope.school, scope.type]);
+  const changed = ui.searchKey !== searchKey;
+  if (changed) {
+    ui.searchKey = searchKey;
+    ui.searchLimit = SEARCH_PAGE;
+  }
 
   const reportedSet = new Set(appState.reportedIds || []);
   const me = getActiveUser();
-  const matchedUsers = q
+  // 选了分类就只找帖子；选了学校，同学也按学校过滤
+  const schoolKw = scope.school === 'zihua' ? '子华' : scope.school === 'sancai' ? '三彩' : '';
+  const matchedUsers = q && scope.type === 'all'
     ? social.profiles
         .filter((u) => {
           if (isUserBlocked(u.id)) return false;
           if (me && u.id === me.id) return false;
+          if (schoolKw && !String(u.college || '').includes(schoolKw)) return false;
           const hay = `${u.nickname || ''} ${u.college || ''} ${u.bio || ''}`.toLowerCase();
           return hay.includes(q);
         })
         .slice(0, 6)
     : [];
 
-  const matches = q
+  const matches = q || filtering
     ? appState.posts.filter((p) => {
         if (reportedSet.has(p.id) || isUserBlocked(p.authorId)) return false;
+        if (scope.type !== 'all' && p.type !== scope.type) return false;
+        if (!matchesFeedSchool(p, scope.school)) return false;
+        if (!q) return true;
         const blob = [
           p.content,
           p.author,
@@ -559,7 +610,14 @@ function renderSearchSheet() {
          <div style="margin-bottom:12px">${matchedUsers.map((u) => renderFriendCardRow(u, 'discover')).join('')}</div>`
     : '';
 
-  $('#searchSheetBody').innerHTML = !q
+  const scopeText = searchScopeLabels().join(' · ');
+  const clearScope = filtering
+    ? `<button type="button" class="search-scope-clear" data-clear-search-scope>去掉学校和分类</button>`
+    : '';
+  const shown = matches.slice(0, ui.searchLimit);
+  const rest = matches.length - shown.length;
+  const body = $('#searchSheetBody');
+  body.innerHTML = !q && !filtering
     ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">巩义四校大家都在搜</div>
          <div class="hot-grid">
            ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
@@ -568,15 +626,43 @@ function renderSearchSheet() {
     ? `${usersBlock}
          ${
          matches.length
-           ? `<div style="font-size:12px;color:var(--hig-text-3);margin-bottom:10px;">找到 ${matches.length} 条相关动态</div>
-                <div class="feed-list x-timeline" style="margin:0 -16px;padding-bottom:8px">${matches.map((p) => renderPostCard(p)).join('')}</div>`
+           ? `<div class="search-result-meta" role="status">
+                <span>找到 ${matches.length} 条${q ? '相关' : ''}动态${scopeText ? `（${esc(scopeText)}）` : ''}</span>${clearScope}
+              </div>
+              <div class="feed-list x-timeline" style="margin:0 -16px;padding-bottom:8px">${shown.map((p) => renderPostCard(p, { mention: schoolMentionLabel(p, scope.school) })).join('')}</div>
+              ${rest > 0 ? `<button type="button" class="search-more-btn" data-search-more>再显示 ${Math.min(rest, SEARCH_PAGE)} 条（还有 ${rest} 条）</button>` : ''}`
            : ''
        }`
-    : `<div class="empty-box">未找到包含「${esc(ui.searchQuery)}」的同学或动态，换个关键词试试吧。</div>`;
+    : `<div class="empty-box">${
+        q ? `没有找到包含「${esc(ui.searchQuery)}」的同学或动态` : '这个范围里还没有动态'
+      }${scopeText ? `（范围：${esc(scopeText)}）` : ''}。${filtering ? '可以去掉学校或分类再找找。' : '换个关键词试试。'}
+        ${clearScope ? `<div style="margin-top:10px">${clearScope}</div>` : ''}</div>`;
+  if (changed) body.scrollTop = 0;
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：点搜索热词。返回 true 表示已处理。
 function handleSearchClick(e) {
+  const scopeBtn = e.target.closest('[data-search-scope]');
+  if (scopeBtn) {
+    const scope = searchScope();
+    const kind = scopeBtn.dataset.searchScope;
+    const value = scopeBtn.dataset.scopeValue;
+    scope[kind] = scope[kind] === value ? 'all' : value;
+    renderSearchSheet();
+    // 重画后焦点留在刚点的那个条件上，键盘和读屏不会丢位置
+    $(`#searchScopeRow [data-search-scope="${kind}"][data-scope-value="${value}"]`)?.focus({ preventScroll: true });
+    return true;
+  }
+  if (e.target.closest('[data-clear-search-scope]')) {
+    ui.searchScope = { school: 'all', type: 'all' };
+    renderSearchSheet();
+    return true;
+  }
+  if (e.target.closest('[data-search-more]')) {
+    ui.searchLimit += SEARCH_PAGE;
+    renderSearchSheet();
+    return true;
+  }
   const hotWord = e.target.closest('[data-hot-word]');
   if (hotWord) {
     ui.searchQuery = hotWord.dataset.hotWord;

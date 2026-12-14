@@ -155,17 +155,35 @@ function composePlaceholder() {
       : '写下想说的话，四校广场的同学会看到你的昵称。';
 }
 
+// 范围标识（清单 0620）：公开实名、仅好友、匿名、官方各有自己的图标和颜色，文字照样写明范围，
+// 不只靠颜色区分。切换范围时标识外圈亮一下（光圈），提醒「这条的可见范围变了」
+const COMPOSE_SCOPE_ICONS = {
+  named: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18a14 14 0 0 1 0-18"/>',
+  friends: '<circle cx="9" cy="8" r="3.2"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.6"/><path d="M15.5 14.2A4.6 4.6 0 0 1 20.5 19"/>',
+  anon: '<path d="M3 9c3-1.5 15-1.5 18 0c0 5-3 8-6 8c-1.2 0-2-1.5-3-1.5S10.2 17 9 17c-3 0-6-3-6-8Z"/><circle cx="8.5" cy="11" r="1.3"/><circle cx="15.5" cy="11" r="1.3"/>',
+  official: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10c-4-2-7-5.5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/>',
+};
+
 function syncComposeIdentity() {
   const id = composeIdentity();
+  const mode = id.friends ? 'friends' : id.anon ? 'anon' : id.official ? 'official' : 'named';
   const line = $('#composeIdentity');
   if (line) {
-    line.textContent = id.friends ? `仅好友可见 · 显示昵称 ${id.name}`
+    const text = id.friends ? `仅好友可见 · 显示昵称 ${id.name}`
       : id.anon ? '发到四校广场 · 匿名' : id.official ? '发到四校广场 · 官方身份' : `发到四校广场 · 显示昵称 ${id.name}`;
-    line.dataset.mode = id.friends ? 'friends' : id.anon ? 'anon' : 'named';
+    const before = line.dataset.mode;
+    line.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${COMPOSE_SCOPE_ICONS[mode]}</svg><span class="ci-text">${esc(text)}</span>`;
+    line.dataset.mode = mode;
+    if (before && before !== mode && motionAllowed()) {
+      line.classList.remove('scope-ring');
+      void line.offsetWidth; // 连着切换时让光圈重新播
+      line.classList.add('scope-ring');
+    }
   }
   const text = $('#composeText');
   if (text) text.placeholder = composePlaceholder();
   const button = $('#submitPostBtn');
+  if (button) button.dataset.mode = mode;
   if (button && !button.disabled && button.textContent !== '重试') button.textContent = composePublishLabel();
 }
 

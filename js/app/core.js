@@ -260,6 +260,8 @@ const ui = {
   cloudSyncNoticeForced: false, // 手动刷新失败：不等第二次失败，马上说明列表是旧的
   feedRetrying: false,
   feedRetryFailed: false,
+  feedSyncing: false,       // 有一次云端同步正在进行
+  feedRecoveredAt: 0,       // 从同步失败里恢复的时间，提示条据此显示 3 秒「已恢复同步」
   latestRelease: null,
   swWaitingWorker: null,
   feedAnimateNext: true,

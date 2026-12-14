@@ -97,6 +97,10 @@ const PHONE_CLICK_HANDLERS = [
 
 function bindEvents() {
   scrollViewport.addEventListener('scroll', onViewportScroll, { passive: true });
+  $('#backToTopBtn')?.addEventListener('click', () => {
+    fx('tap');
+    scrollViewportToTop();
+  });
   appToast.addEventListener('click', () => appToast.classList.remove('show'));
 
   // 全局轻量柔光水波 + 触感轻音（赋予所有单文字按键、胶囊与标签高质感按压反馈）
@@ -121,7 +125,7 @@ function bindEvents() {
     if (nextTab === ui.activeTab) {
       // 再次轻点当前 Tab：丝滑滚回顶部，若已在顶部则触发刷新
       if (scrollViewport.scrollTop > 20) {
-        scrollViewport.scrollTo({ top: 0, behavior: 'smooth' });
+        scrollViewportToTop();
       } else if (nextTab === 'feed' && !IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
         syncFromCloud(false);
       }

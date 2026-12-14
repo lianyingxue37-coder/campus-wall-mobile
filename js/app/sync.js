@@ -306,20 +306,45 @@ function syncedAtText(ts) {
   return `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${clock} `;
 }
 
+// 同步状态（清单 0822）：提示条在的时候，任何一次同步（后台轮询、下拉、点底栏）都显示「正在同步…」；
+// 从失败里恢复后，原地换成绿色的「已恢复同步」停 3 秒再收起，不另外弹窗
+const FEED_RECOVERED_MS = 3000;
+
+function staleNoticeWanted() {
+  return !IN_SHOWCASE && appState.posts.length > 0 && ui.cloudSyncFailStreak > 0
+    && (ui.cloudSyncFailStreak >= 2 || ui.cloudSyncNoticeForced);
+}
+
 function renderFeedStaleNotice() {
   const el = $('#feedStaleNotice');
   if (!el) return;
-  const failing = ui.cloudSyncFailStreak > 0;
-  const show = !IN_SHOWCASE && appState.posts.length > 0 && failing
-    && (ui.cloudSyncFailStreak >= 2 || ui.cloudSyncNoticeForced);
-  el.hidden = !show;
-  if (!show) {
+  const stale = staleNoticeWanted();
+  const recovered = !stale && ui.feedRecoveredAt > 0 && Date.now() - ui.feedRecoveredAt < FEED_RECOVERED_MS;
+  el.hidden = !stale && !recovered;
+  el.classList.toggle('recovered', recovered);
+  if (el.hidden) {
     el.innerHTML = '';
     return;
   }
+  if (recovered) {
+    el.innerHTML = `<span class="feed-stale-text"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>
+      已恢复同步，列表是${syncedAtText(feedSyncedAt())}的最新内容</span>`;
+    return;
+  }
+  const busy = ui.feedRetrying || ui.feedSyncing;
   const reason = navigator.onLine === false ? '现在离线' : ui.feedRetryFailed ? '还是没连上校园墙' : '没连上校园墙';
   el.innerHTML = `<span class="feed-stale-text">${reason}，下面是${syncedAtText(feedSyncedAt())}同步的内容</span>
-    <button type="button" class="feed-stale-retry lg-tactile" data-retry-stale ${ui.feedRetrying ? 'disabled' : ''}>${ui.feedRetrying ? '正在同步…' : '重新同步'}</button>`;
+    <button type="button" class="feed-stale-retry lg-tactile" data-retry-stale ${busy ? 'disabled' : ''}>${busy ? '正在同步…' : '重新同步'}</button>`;
+}
+
+function noteFeedRecovered() {
+  const at = Date.now();
+  ui.feedRecoveredAt = at;
+  setTimeout(() => {
+    if (ui.feedRecoveredAt !== at) return;
+    ui.feedRecoveredAt = 0;
+    renderFeedStaleNotice();
+  }, FEED_RECOVERED_MS + 50);
 }
 
 async function retryStaleFeed() {
@@ -343,9 +368,13 @@ async function syncFromCloud(silent = false) {
     ui.cloudSyncingFirst = true;
     if (ui.activeTab === 'feed') renderFeed();
   }
+  ui.feedSyncing = true;
+  if (staleNoticeWanted()) renderFeedStaleNotice();
   try {
     const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData()]);
     if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
+    const wasStale = staleNoticeWanted();
+    ui.feedSyncing = false;
     ui.cloudSyncingFirst = false;
     ui.cloudSyncFailed = false;
     ui.lastCloudSyncAt = Date.now();
@@ -355,6 +384,7 @@ async function syncFromCloud(silent = false) {
     try {
       localStorage.setItem(FEED_SYNCED_AT_KEY, String(ui.lastCloudSyncAt));
     } catch {}
+    if (wasStale) noteFeedRecovered();
     renderFeedStaleNotice();
     const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
     const nextPosts = cloudPosts.map((cp) => {
@@ -369,10 +399,12 @@ async function syncFromCloud(silent = false) {
     save();
     refreshCurrentTab();
     tryOpenPendingDeepLink({ afterSync: true });
-    if (!silent) notifyToast('校园动态已同步', 'green');
+    // 提示条已经原地说了「已恢复同步」，就不再弹一次
+    if (!silent && !wasStale) notifyToast('校园动态已同步', 'green');
     return true;
   } catch (err) {
     if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
+    ui.feedSyncing = false;
     ui.cloudSyncingFirst = false;
     ui.cloudSyncFailed = true;
     ui.cloudSyncFailStreak = (ui.cloudSyncFailStreak || 0) + 1;
@@ -381,6 +413,12 @@ async function syncFromCloud(silent = false) {
     if (appState.posts.length === 0) refreshCurrentTab();
     if (!silent) notifyToast(`同步失败：${err.message}`, 'orange');
     return false;
+  } finally {
+    // 被更新的一次同步顶掉、或中途换了账号时，也要把「正在同步…」收回来
+    if (request === feedRequest && ui.feedSyncing) {
+      ui.feedSyncing = false;
+      renderFeedStaleNotice();
+    }
   }
 }
 

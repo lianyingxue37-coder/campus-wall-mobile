@@ -274,6 +274,11 @@
         </section>
       </main>
 
+      <!-- 回顶部：滑过第一屏才出现，悬在发帖球正上方，不挡发帖 -->
+      <button type="button" class="back-to-top-btn" id="backToTopBtn" aria-label="回到顶部" title="回到顶部" tabindex="-1" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg>
+      </button>
+
       <!-- 底部悬浮 Liquid Glass Tab Bar + 独立圆形水滴发帖球 -->
       <nav class="bottom-dock-wrap" aria-label="主导航">
         <div class="lg-tabs lg-surface dock-tabbar" id="bottomTabBar" data-lg-lens data-lg-specular role="tablist">
@@ -404,6 +409,8 @@
             <button type="button" class="search-clear-btn hidden" id="clearSearchInputBtn" aria-label="清空搜索">✕</button>
           </div>
         </div>
+        <!-- 搜索范围：学校、分类各选一个，再点一次就去掉（清单 0715） -->
+        <div class="search-scope-row" id="searchScopeRow" role="group" aria-label="搜索范围：学校和分类"></div>
       </div>
       <div class="sheet-body" id="searchSheetBody"></div>
     </aside>

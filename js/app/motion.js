@@ -483,6 +483,75 @@ async function copyPostText(post) {
   }
 }
 
+// ─── 失败后冷却重发（清单 0634） ─────────────────────────────
+// 连续失败越多等得越久：3 → 5 → 10 秒，成功后清零。等待中的按钮带 data-retry-at（到点的时间戳），
+// 每秒更新里面 [data-retry-count] 的数字，到点放开并换回可点的文字。数字不进读屏，免得每秒念一次
+const RETRY_COOLDOWN_SECONDS = [3, 5, 10];
+let retryTicker = 0;
+
+function retryCooldownMs(failCount = 1) {
+  const i = Math.min(Math.max(failCount, 1), RETRY_COOLDOWN_SECONDS.length) - 1;
+  return RETRY_COOLDOWN_SECONDS[i] * 1000;
+}
+
+function retrySecondsLeft(retryAt) {
+  return Math.max(0, Math.ceil((Number(retryAt) - Date.now()) / 1000));
+}
+
+function tickRetryCountdowns() {
+  const waiting = document.querySelectorAll('[data-retry-at]');
+  waiting.forEach((el) => {
+    const left = retrySecondsLeft(el.dataset.retryAt);
+    if (left > 0) {
+      el.disabled = true;
+      const count = el.querySelector('[data-retry-count]');
+      if (count) count.textContent = String(left);
+      return;
+    }
+    delete el.dataset.retryAt;
+    el.disabled = false;
+    if (el._retryRestore) {
+      el.innerHTML = el._retryRestore.html;
+      if (el._retryRestore.label == null) el.removeAttribute('aria-label');
+      else el.setAttribute('aria-label', el._retryRestore.label);
+      el.classList.remove('is-cooling');
+      delete el._retryRestore;
+    } else if (el.dataset.retryReady) {
+      el.textContent = el.dataset.retryReady;
+      el.removeAttribute('aria-label');
+    }
+  });
+  if (!document.querySelector('[data-retry-at]')) {
+    clearInterval(retryTicker);
+    retryTicker = 0;
+  }
+}
+
+function ensureRetryTicker() {
+  if (retryTicker || !document.querySelector('[data-retry-at]')) return;
+  retryTicker = setInterval(tickRetryCountdowns, 250);
+}
+
+// 给一个按钮挂上冷却：按钮内容换成剩余秒数，到点恢复原样
+function startRetryCooldown(button, ms, waitLabel) {
+  if (!button) return;
+  if (!button._retryRestore) {
+    button._retryRestore = { html: button.innerHTML, label: button.getAttribute('aria-label') };
+  }
+  button.dataset.retryAt = String(Date.now() + ms);
+  button.disabled = true;
+  button.classList.add('is-cooling');
+  button.setAttribute('aria-label', waitLabel);
+  button.innerHTML = `<span class="retry-count-num tabular-nums" data-retry-count aria-hidden="true">${retrySecondsLeft(button.dataset.retryAt)}</span>`;
+  ensureRetryTicker();
+}
+
+function clearRetryCooldown(button) {
+  if (!button?.dataset.retryAt) return;
+  button.dataset.retryAt = '0';
+  tickRetryCountdowns();
+}
+
 // 复制文字，返回是否真的复制成功：先试系统剪贴板，不行再用临时文本框。提示要按这个结果写（审查第 13 项）
 async function copyText(text) {
   try {

@@ -23,6 +23,8 @@ function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
   $('#commentInput').placeholder = COMMENT_PLACEHOLDER;
+  // 换到别的帖子就不用等上一条评论的冷却了
+  if (ui.detailPostId !== postId) clearRetryCooldown($('#commentForm .send-circle-btn'));
   ui.detailPostId = postId;
   ui.detailReporting = false;
   const me = getActiveUser();
@@ -101,8 +103,10 @@ function renderDetailSheet(post, highlightCommentId = '') {
 }
 
 let pendingComment = null;
+let commentFailStreak = 0; // 连续发送失败的次数，决定下一次要等多久，成功后清零
 async function submitComment(e) {
   e.preventDefault();
+  if ($('#commentForm .send-circle-btn').dataset.retryAt) return;
   if (!requireAuth('发表评论')) return;
   const me = getActiveUser();
   const input = $('#commentInput');
@@ -140,11 +144,17 @@ async function submitComment(e) {
       const saved = await Cloud.addComment(post.id, newComment, pendingComment.id);
       newComment.id = saved.id;
       pendingComment = null;
+      commentFailStreak = 0;
       if (getActiveUser()?.id !== me.id) return;
     } catch (error) {
       pendingComment.sending = false;
-      shakeElement($('#commentForm .send-circle-btn'));
-      notifyToast(`评论发送失败：${error.message}`, 'orange');
+      commentFailStreak += 1;
+      const wait = retryCooldownMs(commentFailStreak);
+      const button = $('#commentForm .send-circle-btn');
+      shakeElement(button);
+      // 发送键原地换成倒计时，到点才能再点，不连着打到正在出错的服务器
+      startRetryCooldown(button, wait, '评论没发出去，倒计时结束后可以重发');
+      notifyToast(`评论没发出去：${error.message}，${wait / 1000} 秒后可以重发`, 'orange');
       return;
     }
   }
