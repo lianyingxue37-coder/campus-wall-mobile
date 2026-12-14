@@ -54,6 +54,7 @@ await once(server, 'listening');
 server.unref();
 const origin = 'http://127.0.0.1:' + server.address().port;
 const me = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+const newcomer = 'cccccccc-cccc-4ccc-accc-cccccccccccc';
 const peer = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
 const postId = 'dddddddd-dddd-4ddd-addd-000000000001';
 const secretId = 'dddddddd-dddd-4ddd-addd-000000000002';
@@ -267,6 +268,10 @@ async function fixture({
               stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
               if (finish) stream.close();
             };
+            // 回复结束时边缘函数补发的结算结果（functions/api/ai/chat.js 的 zhifeiji_quota）
+            s.quota = (quota) => {
+              stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ zhifeiji_quota: quota }) + '\n\n'));
+            };
             resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
           };
         });
@@ -304,9 +309,49 @@ async function fixture({
         user: { id: me, email: 'review@example.test', user_metadata: { nickname: '小叶' } },
       });
     }
+    // 注册：返回一个新账号。邀请绑定要用到这次注册返回的 uid
+    if (pathname === '/auth/v1/signup') {
+      const body = req.postDataJSON();
+      state.signups = [...(state.signups || []), body];
+      const user = { id: newcomer, email: body.email, user_metadata: body.data };
+      return respond({ access_token: 'newcomer-token', refresh_token: 'newcomer-refresh', expires_in: 3600, user });
+    }
     if (pathname.startsWith('/rest/v1/')) {
       const v = req.postData() ? req.postDataJSON() : {};
       const name = pathname.split('/').pop();
+      // 邀请和体验卡：没给对应 state 时按「线上还没执行迁移」回 404
+      const missing = () => respond({ code: 'PGRST202', message: 'Could not find the function public.' + name }, 404);
+      const invite = state.invite || {};
+      if (name === 'campus_invite_preview') return invite.preview ? respond(invite.preview) : missing();
+      if (name === 'campus_invite_bind') {
+        state.binds = [...(state.binds || []), { ...v, auth: req.headers().authorization }];
+        if (invite.failBind) return respond({ message: '模拟断网' }, 503);
+        return invite.bind ? respond(invite.bind) : missing();
+      }
+      if (name === 'campus_invite_dashboard') {
+        if (invite.failDashboard) return respond({ message: '模拟失败' }, 500);
+        return invite.dashboard ? respond(invite.dashboard) : missing();
+      }
+      if (name === 'campus_trial_wallet') return invite.wallet ? respond(invite.wallet) : missing();
+      if (name === 'campus_trial_activate') {
+        state.activations = [...(state.activations || []), v];
+        await sleep(state.delay);
+        if (!invite.activate) return missing();
+        const card = invite.wallet?.cards.find(c => c.id === v.p_card);
+        if (invite.activate.ok && card) Object.assign(card, { state: 'active', expires_at: invite.activate.expires_at });
+        return respond(invite.activate);
+      }
+      if (name === 'campus_admin_invites') {
+        state.adminInviteQueries = [...(state.adminInviteQueries || []), v];
+        return invite.admin ? respond(invite.admin) : missing();
+      }
+      if (name === 'campus_admin_invite_cards') return invite.adminCards ? respond(invite.adminCards) : missing();
+      if (name === 'campus_admin_trial_revoke') {
+        state.revokes = [...(state.revokes || []), v];
+        const card = invite.adminCards?.cards.find(c => c.id === v.p_card);
+        if (card) Object.assign(card, { state: 'revoked', remaining_tokens: 0 });
+        return respond({ ok: true, state: 'revoked' });
+      }
       if (name === 'campus_feed') {
         state.feeds++;
         if (state.feedDelay) await sleep(state.feedDelay);
@@ -387,6 +432,10 @@ async function fixture({
       if (name === 'campus_pay_order_claim') {
         (state.claims = state.claims || []).push(v);
         return respond({ ok: true });
+      }
+      if (name === 'campus_ai_status' && state.aiStatus) {
+        if (state.aiStatusDelay) await sleep(state.aiStatusDelay);
+        return respond(state.aiStatus);
       }
       if (name === 'campus_ai_status')
         return respond({
@@ -2792,6 +2841,203 @@ async function LoginResume() {
   await g.close();
 }
 
+// v2.13 邀请同学送大肥鱼体验卡：数据库由 Codex 写（tests/backend/invites.test.mjs），这里测页面
+const inviteCode = 'K7M2P9QX4R8T3VWB';
+const inviteDash = (over = {}) => ({
+  ready: true, code: inviteCode, earned: 1, pending: 2, completed: 1, full: 0, muted: 0,
+  monthly_limit: 3, month: '2026-12', waiting: [{ label: '同学**23' }, { label: '同学**07' }], ...over,
+});
+const trialCard = (over = {}) => ({
+  id: 'eeeeeeee-eeee-4eee-aeee-000000000001', days: 3, tokens: 500000, remaining_tokens: 500000,
+  state: 'ready', expires_at: null, ...over,
+});
+const freeWeek = { remaining_tokens: 80000, limit_tokens: 100000, used_tokens: 20000, is_sub: false, period: 'week', enabled: true };
+
+async function Invite() {
+  // 1. 官网邀请页：显示邀请人昵称，按钮带着邀请码进 App 注册
+  const g = await fixture({ guest: true, invite: { preview: { nickname: '小叶' }, bind: { ok: true, state: 'bound' } } });
+  await g.page.goto(origin + '/index.html?invite=' + inviteCode.toLowerCase(), { waitUntil: 'domcontentloaded' });
+  await g.visible('#inviteLanding');
+  await g.has('#inviteNickname', '小叶');
+  assert.equal(await g.get('#inviteJoin').getAttribute('href'), 'app.html?invite=' + inviteCode);
+  assert.equal(await g.page.title(), '一封校园邀请函 · 纸飞机');
+  await g.capture('invite-landing');
+  pass('官网邀请页：写明「小叶 邀请你加入纸飞机」，「注册纸飞机账号」带着邀请码进 App');
+
+  // 2. 进 App 注册：注册页写明收到邀请，注册成功后用新账号绑定这个码
+  await g.click('#inviteJoin');
+  await g.visible('#authSheet.open');
+  await g.has('#authSheetBody', '收到同学的邀请');
+  assert.ok(!(await g.page.url()).includes('invite='), '地址栏去掉邀请码');
+  await g.capture('invite-register');
+  await g.fill('#authNickInput', '新同学');
+  await g.click('[data-auth-channel=phone]');
+  await g.fill('#authAccountInput', '13900139000');
+  await g.fill('#authPassInput', 'abcdef');
+  await g.click('#authSubmitBtn');
+  await g.page.waitForFunction(() => document.querySelector('#authSheet.open') === null);
+  await g.page.waitForTimeout(400);
+  const state = g.state;
+  assert.equal(state.binds?.length, 1, '注册后绑定一次');
+  assert.equal(state.binds[0].p_code, inviteCode);
+  assert.equal(state.binds[0].auth, 'Bearer newcomer-token', '用新注册的账号绑定');
+  assert.equal(await g.page.evaluate(() => localStorage.getItem('campus_invite_intent_v1')), null);
+  await g.click('[data-tab=profile]');
+  await g.has('#inviteNotice', '已接受邀请');
+  pass('从邀请链接注册：用新账号绑定一次，暂存的邀请码随即清掉，「我的」页写明已接受邀请');
+  await g.close();
+
+  // 链接失效：照常注册，只在「我的」页写一句不算邀请
+  const bad = await fixture({ guest: true, invite: { bind: { ok: false, state: 'invalid' } } });
+  await bad.page.goto(origin + '/app.html?invite=' + inviteCode, { waitUntil: 'domcontentloaded' });
+  await bad.visible('#authSheet.open');
+  await bad.click('[data-auth-channel=phone]');
+  await bad.fill('#authAccountInput', '13900139000');
+  await bad.fill('#authPassInput', 'abcdef');
+  await bad.click('#authSubmitBtn');
+  await bad.page.waitForFunction(() => document.querySelector('#authSheet.open') === null);
+  await bad.click('[data-tab=profile]');
+  await bad.has('#inviteNotice', '邀请链接已失效，这次注册不算邀请');
+  pass('邀请链接失效：注册照常完成，「我的」页只写一句「这次注册不算邀请」');
+  await bad.close();
+
+  // 3. 「我的」页邀请卡片：进度、复制链接、邀请海报、满额
+  const { page, state: st, get, click, visible, has, capture, close } = await fixture({
+    invite: { dashboard: inviteDash() },
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('[data-tab=profile]');
+  await has('#inviteProfile', '本月已得 1 / 3 张');
+  await has('#inviteProfile', '1 人已发言 · 2 人待发言');
+  assert.equal(await get('#inviteLog').isHidden(), true);
+  await click('[data-invite=details]');
+  await has('#inviteLog', '同学**23');
+  assert.equal(await get('[data-invite=details]').getAttribute('aria-expanded'), 'true');
+  await capture('invite-profile');
+  await click('[data-invite=copy]');
+  await page.waitForFunction(() => window.fakeClipboard);
+  assert.equal(await page.evaluate(() => window.fakeClipboard), 'https://campus-wall-mobile.edgeone.dev/?invite=' + inviteCode);
+  await has('#toastText', '邀请链接已复制');
+  pass('「我的」页邀请卡：本月已得几张、谁还没发言（昵称打码）；复制的是公开网址的邀请链接');
+
+  await click('[data-invite=poster]');
+  await visible('#shareCardSheet.open');
+  await has('#shareCardSheet .sheet-title', '邀请海报');
+  await visible('#shareCardSheetBody .share-card-img');
+  await capture('invite-poster');
+  await page.evaluate(() => closeAllSheets());
+  pass('生成邀请海报：沿用分享图的出图和保存按钮');
+
+  st.invite.dashboard = inviteDash({ earned: 3, full: 1 });
+  await click('[data-invite=refresh]');
+  await has('#inviteProfile', '本月 3 张已领满，下月 1 日起再邀请会继续得卡');
+  await click('[data-invite=details]');
+  await has('#inviteLog', '本月满额未发卡 1 张');
+  pass('当月 3 张领满：写明下月 1 日再继续得卡，满额未发的也列出来');
+
+  // 4. 卡包：领到的卡手动启用才计时
+  st.aiStatus = { ...freeWeek };
+  st.invite.wallet = { cards: [trialCard()], is_sub: false, enabled: true, period: 'week' };
+  st.invite.activate = { ok: true, state: 'active', expires_at: new Date(Date.now() + 72 * 3600e3).toISOString() };
+  await click('[data-invite=wallet]');
+  await visible('#aiSubSheet.open');
+  await has('#trialWallet', '1 张待使用');
+  await has('#trialWallet', '合计 50 万 tok');
+  await capture('invite-wallet');
+  await click('[data-use-trial]');
+  await has('#campusConfirmDetail', '72 小时');
+  await click('.campus-confirm [value=accept]');
+  await has('#trialWallet', '体验卡已启用');
+  assert.deepEqual(st.activations, [{ p_card: trialCard().id }]);
+  await has('#trialWallet', '使用中');
+  pass('卡包：点「使用 3 天体验卡」先确认，启用的就是确认的那一张，启用后显示使用中');
+  await page.evaluate(() => closeAllSheets());
+  await close();
+
+  // 订阅中的同学：按钮不可用并写明原因
+  const sub = await fixture({ invite: { wallet: { cards: [trialCard()], is_sub: true, enabled: true, period: 'day' } } });
+  await sub.visible('#feedList .post-card');
+  await sub.page.evaluate(() => openAiSubSheet());
+  await sub.has('#trialWallet', '订阅到期后再用');
+  assert.equal(await sub.get('[data-use-trial]').isDisabled(), true);
+  pass('付费订阅有效期内：体验卡按钮不可用，写明「订阅到期后再用」');
+  await sub.close();
+
+  // 5. 大肥鱼页顶部：用卡时显示卡里剩多少和到期时间
+  const t = await fixture({
+    aiStatus: { remaining_tokens: 320000, limit_tokens: 500000, used_tokens: 180000, is_sub: false, period: 'trial',
+      trial_expires_at: '2026-12-16T12:00:00Z', enabled: true },
+  });
+  await t.visible('#feedList .post-card');
+  await t.page.evaluate(() => hideForegroundBanner());
+  await t.click('#openAiFishTopBtn');
+  await t.visible('#aiChatSheet.open');
+  await t.has('.ai-quota-label', '体验卡剩');
+  await t.has('.ai-quota-label', '320,000 tok');
+  await t.has('#aiChatSheet', '12/16 20:00 到期（北京时间）');
+  pass('大肥鱼页顶部：用卡期间显示「体验卡剩 320,000 tok」和到期时间');
+  const reply = async (n, quota) => {
+    await t.fill('#aiChatInput', '第' + n + '个问题');
+    await t.click('#aiSendBtn');
+    await t.page.waitForFunction(n => mockAI.requests.length === n, n);
+    await t.page.evaluate(q => { mockAI.headers(); mockAI.write('好的'); mockAI.quota(q); mockAI.write('', true); }, quota);
+    await t.idle('#aiStopBtn');
+  };
+  const settled = { ok: true, period: 'trial', limit_tokens: 500000, is_sub: false };
+  // 服务器上的额度晚 1.5 秒才读回来：这之间顶部用的是回复结束时的结算结果
+  t.state.aiStatusDelay = 1500;
+  t.state.aiStatus = { ...t.state.aiStatus, used_tokens: 181000, remaining_tokens: 319000 };
+  await reply(1, { ...settled, used_tokens: 181000, remaining_tokens: 319000 });
+  await t.has('.ai-quota-label', '319,000 tok');
+  assert.ok((await t.get('#aiChatSheet').innerText()).includes('12/16 20:00 到期（北京时间）'), '读回额度之前到期时间也在');
+  await t.page.waitForTimeout(1600);
+  t.state.aiStatus = { ...freeWeek };
+  await reply(2, { ...settled, used_tokens: 500000, remaining_tokens: 0 });
+  await t.has('.ai-quota-label', '免费额度 · 本周剩');
+  pass('用卡聊天：答完一句余额马上跟着变、到期时间一直在；卡用完后换回「免费额度 · 本周剩」');
+  await t.close();
+
+  // 6. 线上还没执行迁移：不出现邀请卡和卡包，也不报错
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.page.evaluate(() => hideForegroundBanner());
+  await old.click('[data-tab=profile]');
+  await old.page.waitForTimeout(500);
+  assert.equal((await old.get('#inviteProfile').innerText()).trim(), '');
+  await old.page.evaluate(() => openAiSubSheet());
+  await old.visible('#aiSubSheet.open');
+  await old.page.waitForTimeout(400);
+  assert.equal(await old.page.locator('#trialWallet').count(), 0);
+  pass('数据库还没加邀请：「我的」页不出现邀请卡，订阅页不出现卡包，其他照常');
+  await old.close();
+}
+
+async function InviteAdmin() {
+  const people = { items: [{ id: me, nickname: '小叶', total: 4, issued: 3, full_count: 1, muted: 0, waiting: 0 }], has_more: false };
+  const cards = { cards: [trialCard({ issued_at: '2026-12-13T02:00:00Z' })] };
+  const { page, state, click, visible, has, capture, close } = await fixture({ admin: true, invite: { admin: people, adminCards: cards } });
+  await visible('#adminApp:not(.hidden)');
+  await click('[data-panel=aipay]');
+  await visible('#inviteAdmin');
+  await has('#inviteAdminList', '小叶');
+  await has('#inviteAdminList', '满额未发');
+  await click('[data-invite-cards="0"]');
+  await has('#inviteCardList0', '待使用 · 3 天体验卡');
+  await capture('invite-admin');
+  await click('[data-invite-revoke="0"]');
+  await has('#campusConfirmDetail', '作废后这张卡剩下的额度立即失效');
+  await click('.campus-confirm [value=cancel]');
+  assert.equal(state.revokes, undefined, '取消不作废');
+  await click('[data-invite-revoke="0"]');
+  await click('.campus-confirm [value=accept]');
+  await has('#inviteAdminStatus', '体验卡已作废');
+  await has('#inviteCardList0', '已作废');
+  assert.deepEqual(state.revokes, [{ p_card: trialCard().id }]);
+  pass('后台「订单与AI」：按邀请人看邀请数、已发卡、满额未发；作废卡先确认，取消不动');
+  await close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -2859,6 +3105,8 @@ try {
   await run(AIKeep);
   await run(UpdatePlatform);
   await run(LoginResume);
+  await run(Invite);
+  if (!nativePlatform) await run(InviteAdmin);
   await run(Landing);
   await run(DeepLinkMissing);
   await run(Legacy);

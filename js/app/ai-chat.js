@@ -824,7 +824,10 @@ async function streamAiReply(request) {
         if (!ownsAiRequest(request)) return;
         if (!reply.content) showAiProgress(deepThink ? '深度思考中' : '思考中');
         if (meta?.quota) {
-          const { used_tokens, limit_tokens, remaining_tokens, period, is_sub, trial_expires_at } = meta.quota;
+          const { used_tokens, limit_tokens, remaining_tokens, period, is_sub } = meta.quota;
+          // 结算结果不带体验卡到期时间：沿用原来的。不然答完一句到重新读到额度之间，顶部的到期时间会消失一下
+          const trial_expires_at = meta.quota.trial_expires_at
+            ?? (period === 'trial' ? ui.ai.status?.trial_expires_at : undefined);
           ui.ai.status = { ...ui.ai.status, used_tokens, limit_tokens, remaining_tokens, period, is_sub, trial_expires_at };
           renderAiStatusStrip();
         } else if (meta?.remainingTokens != null && ui.ai.status) {
