@@ -373,6 +373,28 @@ async function fixture({
         if (item) item.active = v.p_active;
         return respond(item ? { ok: true, active: v.p_active } : { ok: false, state: 'not_found' });
       }
+      // 禁言：state.mute 是 campus_my_mute 的返回；state.modLog 有值才算数据库加了禁言和溯源
+      if (name === 'campus_my_mute') {
+        state.muteChecks = (state.muteChecks || 0) + 1;
+        return state.mute ? respond(state.mute) : missing();
+      }
+      if (name === 'campus_admin_moderation_log') {
+        if (!state.modLog) return missing();
+        return respond({ items: state.modLog, has_more: false });
+      }
+      if (name === 'campus_admin_reveal_author') {
+        state.reveals = [...(state.reveals || []), v];
+        state.modLog.unshift({ id: 100 + state.modLog.length, action: 'reveal', target_uid: peer, target_name: '小禾',
+          post_id: v.p_post, comment_id: v.p_comment, admin_name: '小叶', created_at: new Date().toISOString() });
+        return respond({ ok: true, uid: peer, nickname: '小禾', college: '模拟班级', muted_until: null, mute_reason: '' });
+      }
+      if (name === 'campus_admin_mute_author' || name === 'campus_admin_set_mute') {
+        state.mutes = [...(state.mutes || []), { name, ...v }];
+        const until = v.p_hours ? new Date(Date.now() + v.p_hours * 3600e3).toISOString() : null;
+        state.modLog.unshift({ id: 100 + state.modLog.length, action: v.p_hours ? 'mute' : 'unmute', target_uid: peer,
+          target_name: '小禾', hours: v.p_hours, reason: v.p_reason, admin_name: '小叶', created_at: new Date().toISOString() });
+        return respond({ ok: true, muted_until: until });
+      }
       if (name === 'campus_admin_trial_revoke') {
         state.revokes = [...(state.revokes || []), v];
         const card = invite.adminCards?.cards.find(c => c.id === v.p_card);
@@ -423,7 +445,7 @@ async function fixture({
           (!v.p_category || p.type === v.p_category) && (!kw || (p.college + ' ' + p.content).includes(kw))));
       }
       if (name === 'campus_my_profile') return respond([people[0]]);
-      if (name === 'campus_profiles' || name === 'campus_admin_profiles') return respond(people);
+      if (name === 'campus_profiles' || name === 'campus_admin_profiles') return respond(state.people || people);
       if (name === 'campus_settings' && method === 'POST') {
         state.settings.push(v);
         await sleep(state.delay);
@@ -500,12 +522,13 @@ async function fixture({
         if (method === 'POST') {
           state.writes.push(v);
           await sleep(state.delay);
-          if (state.failPost) return respond({ message: '发布失败' }, 400);
+          if (state.failPost) return respond({ message: state.failPost === true ? '发布失败' : state.failPost }, 400);
           state.posts.unshift({ ...v, created_at: new Date().toISOString(), campus_comments: [] });
           return respond([v]);
         }
         return respond(state.posts);
       }
+      if (name === 'campus_comments' && method === 'POST') (state.commentWrites = state.commentWrites || []).push(v);
       return respond([]);
     }
     if (
@@ -3169,6 +3192,153 @@ async function RedeemAdmin() {
   await close();
 }
 
+// v2.13 禁言：输入区上方直接说明，发送按钮不可用；服务端拒绝后马上补上提示
+async function Mute() {
+  const soon = new Date(Date.now() + 26 * 3600e3);
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    mute: { muted: true, until: soon.toISOString(), reason: '多次发布广告', banned: false },
+  });
+  await visible('#feedList .post-card');
+  const bj = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(soon).reduce((o, p) => ({ ...o, [p.type]: p.value }), {});
+  const when = `${bj.month}月${bj.day}日 ${Number(bj.hour)}点`;
+  await page.evaluate(() => openComposeSheet('study'));
+  await has('#composeSheet .mute-banner', `你被禁言到${when}，原因：多次发布广告`);
+  assert.equal(await get('#submitPostBtn').isDisabled(), true);
+  assert.equal(await page.locator('#composeSheet .mute-banner .mute-mark').count(), 1, '不只靠颜色');
+  await fill('#composeText', '想发个广告');
+  await page.evaluate(() => submitNewPost());
+  assert.equal(state.writes.length, 0, '没发请求');
+  await capture('mute-compose');
+  pass('被禁言：打开发帖时正文上方写明禁言到几点、原因，发布按钮不可用，草稿照样能写');
+
+  await page.evaluate(() => closeAllSheets());
+  await page.evaluate((id) => openDetailSheet(id), postId);
+  await has('#detailSheet .mute-banner', '原因：多次发布广告');
+  assert.equal(await get('#commentForm .send-circle-btn').isDisabled(), true);
+  await fill('#commentInput', '顶');
+  await page.locator('#commentInput').press('Enter');
+  await page.waitForTimeout(300);
+  assert.equal((state.commentWrites || []).length, 0);
+  await page.evaluate(() => closeAllSheets());
+  await click('[data-tab="messages"]');
+  await click('[data-open-chat]');
+  await visible('#chatSheet.open');
+  await has('#chatSheet .mute-banner', '期间不能发帖、评论和私信');
+  assert.equal(await get('#chatForm .send-circle-btn').isDisabled(), true);
+  assert.equal(await page.locator('#quickReplyBar button:enabled').count(), 0, '快捷回复也停用');
+  await fill('#chatInput', '在吗');
+  await page.locator('#chatInput').press('Enter');
+  await page.waitForTimeout(300);
+  assert.equal(state.deliveries.length, 0);
+  await capture('mute-chat');
+  pass('被禁言：评论框、私信框上方同样提示，回车和快捷回复都发不出去');
+
+  // 到点自动恢复：不用重开页面
+  await page.evaluate(() => { ui.mute.data.until = new Date(Date.now() + 600).toISOString(); applyMuteState(); });
+  await idle('#chatSheet .mute-banner');
+  assert.equal(await get('#chatForm .send-circle-btn').isDisabled(), false);
+  assert.equal(await page.locator('#quickReplyBar button:disabled').count(), 0);
+  pass('禁言到点后提示自动消失，发送按钮恢复');
+  await close();
+
+  // 打开时还没被禁言，发布时被服务端拒绝：提示条马上补上，按钮不再显示「重试」
+  const late = await fixture({ mute: { muted: false } });
+  await late.visible('#feedList .post-card');
+  await late.page.evaluate(() => openComposeSheet('study'));
+  await late.idle('#composeSheet .mute-banner');
+  late.state.mute = { muted: true, until: soon.toISOString(), reason: '刷屏', banned: false };
+  late.state.failPost = `你被禁言到${when}，原因：刷屏`;
+  await late.fill('#composeText', '再发一条');
+  await late.click('#submitPostBtn');
+  await late.has('#composeSheet .mute-banner', '原因：刷屏');
+  assert.equal(await late.get('#submitPostBtn').isDisabled(), true);
+  assert.notEqual(await late.get('#submitPostBtn').textContent(), '重试');
+  assert.equal(await late.get('#composeText').inputValue(), '再发一条', '草稿留着');
+  pass('发布时才被服务端拒绝：马上补上禁言提示，草稿保留，不提示「重试」');
+  await late.close();
+
+  const ban = await fixture({ mute: { muted: true, until: new Date(Date.now() + 3650 * 864e5).toISOString(), reason: '', banned: true } });
+  await ban.visible('#feedList .post-card');
+  await ban.page.evaluate(() => openComposeSheet('study'));
+  await ban.has('#composeSheet .mute-banner', '这个账号已被停用，不能发帖、评论和私信');
+  await ban.close();
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.page.evaluate(() => openComposeSheet('study'));
+  await old.page.waitForTimeout(400);
+  assert.equal(await old.page.locator('.mute-banner').count(), 0);
+  assert.equal(await old.get('#submitPostBtn').isDisabled(), false);
+  pass('封号写明账号已停用；数据库还没加禁言时不出提示、不影响发帖');
+  await old.close();
+}
+
+async function ModerationAdmin() {
+  const anonPost = { ...post('anon-post', 'secret', '匿名吐槽食堂', { hugs: 0 }), author_name: '匿名同学', is_anonymous: true,
+    campus_comments: [{ id: 'anon-cmt', author_id: peer, author_name: '匿名同学', is_anonymous: true, content: '同感', created_at: new Date().toISOString() }] };
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    admin: true,
+    modLog: [{ id: 1, action: 'mute', target_uid: peer, target_name: '小禾', hours: 24, reason: '刷屏', admin_name: '小叶', created_at: '2026-12-13T02:00:00Z' }],
+    posts: [anonPost, ...seed().posts],
+    people: [people[0], { ...people[1], muted_until: new Date(Date.now() + 5 * 3600e3).toISOString(), mute_reason: '刷屏' }],
+  });
+  await visible('#adminApp:not(.hidden)');
+  await click('[data-panel=posts]');
+  const card = page.locator('#adminPostList .item-card').filter({ hasText: '匿名吐槽食堂' });
+  await card.locator('summary', { hasText: '处理匿名作者' }).click();
+  assert.equal(state.reveals, undefined, '列表里不批量拉真实作者');
+  await card.locator('button', { hasText: '查看真实作者' }).first().click();
+  await has('#adminPostList .mod-who', '真实作者：小禾 · 模拟班级');
+  assert.deepEqual(state.reveals, [{ p_post: 'anon-post', p_comment: null }]);
+  await card.locator('[data-mod-reason]').first().fill('辱骂同学');
+  await card.locator('button', { hasText: '禁言 7 天' }).first().click();
+  await has('#adminPostList .mod-status', '已禁言到');
+  assert.deepEqual(state.mutes[0], { name: 'campus_admin_mute_author', p_post: 'anon-post', p_comment: null, p_hours: 168, p_reason: '辱骂同学' });
+  await capture('moderation-post');
+  pass('后台匿名帖：点「查看真实作者」才查（每次留痕），按帖子禁言 7 天并写原因');
+
+  await card.locator('button', { hasText: '封号' }).first().click();
+  await has('dialog.campus-confirm', '这个账号将不能发帖、评论和私信');
+  await click('dialog.campus-confirm [value=cancel]');
+  await idle('dialog.campus-confirm');
+  assert.equal(state.mutes.length, 1, '取消后不封');
+  await card.locator('button', { hasText: '封号' }).first().click();
+  await click('dialog.campus-confirm [value=accept]');
+  await has('#adminPostList .mod-status', '已封号');
+  assert.equal(state.mutes[1].p_hours, 87600);
+  await card.locator('summary', { hasText: '处理匿名评论者' }).click();
+  await card.locator('.admin-comment-row button', { hasText: '查看真实作者' }).click();
+  assert.deepEqual(state.reveals[1], { p_post: 'anon-post', p_comment: 'anon-cmt' });
+  pass('封号先弹确认框写明后果，取消就不封；匿名评论也能单独查看作者');
+
+  await click('[data-panel=reports]');
+  await visible('#modLog');
+  await has('#modLogList', '封号：小禾');
+  await has('#modLogList', '查看了匿名评论的真实作者：小禾');
+  await has('#modLogList', '禁言 24 小时：小禾，原因：刷屏');
+  await click('[data-panel=users]');
+  const row = page.locator('#adminUserList .item-card').filter({ hasText: '小禾' });
+  assert.match(await row.locator('[data-mute-badge]').textContent(), /^禁言到 /);
+  assert.equal(await page.locator('#adminUserList [data-mute-badge]:visible').count(), 1, '没被禁言的不显示');
+  await row.locator('summary', { hasText: '解除禁言 / 改禁言' }).click();
+  await row.locator('button', { hasText: '解除禁言' }).click();
+  await row.locator('.mod-status', { hasText: '已解除禁言' }).waitFor();
+  assert.equal(await row.locator('[data-mute-badge]').isHidden(), true);
+  await capture('moderation-users');
+  assert.deepEqual(state.mutes.at(-1), { name: 'campus_admin_set_mute', p_uid: peer, p_hours: 0, p_reason: '' });
+  pass('处理记录按时间倒序列出查看、禁言、封号；用户列表标出禁言中的账号，可以按账号解除');
+  await close();
+
+  const old = await fixture({ admin: true });
+  await old.visible('#adminApp:not(.hidden)');
+  await old.click('[data-panel=posts]');
+  await old.visible('#adminPostList .item-card');
+  assert.equal(await old.page.locator('.mod-tools').count(), 0);
+  assert.equal(await old.get('#modLog').isHidden(), true);
+  pass('数据库还没加禁言和溯源：后台不出现处理按钮和处理记录');
+  await old.close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -3240,6 +3410,8 @@ try {
   if (!nativePlatform) await run(InviteAdmin);
   await run(Redeem);
   if (!nativePlatform) await run(RedeemAdmin);
+  await run(Mute);
+  if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(DeepLinkMissing);
   await run(Legacy);

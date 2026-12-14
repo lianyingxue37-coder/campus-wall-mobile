@@ -32,6 +32,7 @@ function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
   }
   renderDetailSheet(post, highlightCommentId);
   openSheet('detailSheet');
+  refreshMute();
   expandDetailFromCard($('#detailSheet'), sourceCard);
   if (highlightCommentId) {
     setTimeout(() => {
@@ -103,7 +104,7 @@ function renderDetailSheet(post, highlightCommentId = '') {
 let pendingComment = null;
 async function submitComment(e) {
   e.preventDefault();
-  if (!requireAuth('发表评论')) return;
+  if (!requireAuth('发表评论') || blockedByMute('detailSheet')) return;
   const me = getActiveUser();
   const input = $('#commentInput');
   const text = input.value.trim();
@@ -143,6 +144,7 @@ async function submitComment(e) {
       if (getActiveUser()?.id !== me.id) return;
     } catch (error) {
       pendingComment.sending = false;
+      if (isMuteError(error)) refreshMute(true);
       shakeElement($('#commentForm .send-circle-btn'));
       notifyToast(`评论发送失败：${error.message}`, 'orange');
       return;

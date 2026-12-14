@@ -95,6 +95,7 @@ function openChatSheet(chatId) {
     delete ui.chatDrafts[chatId];
   }
   openSheet('chatSheet');
+  refreshMute();
 }
 
 function chatAtEnd() {
@@ -175,6 +176,7 @@ function renderChatMessages(chat, jumpToEnd = false) {
 function sendChatText(text, extra = {}) {
   const chat = extra.chat || appState.chats.find((c) => c.id === ui.activeChatId);
   if (!text || !chat) return false;
+  if (blockedByMute(ui.activeSheet === 'chatSheet' ? 'chatSheet' : '')) return false;
 
   const msgType = extra.msgType || 'text';
   const postId = extra.postId || '';
@@ -254,6 +256,7 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
     } else {
       message.delivery = 'failed';
       if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
+      if (isMuteError(error)) refreshMute(true);
       notifyToast(`消息发送失败：${error.message}`, 'orange');
     }
   }

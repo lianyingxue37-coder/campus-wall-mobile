@@ -286,6 +286,16 @@
       <!-- PANEL 4：举报审核队列 -->
       <section class="admin-panel" id="panel-reports">
         <div class="admin-list" id="adminReportList"></div>
+        <div class="card-box mod-log" id="modLog" hidden>
+          <div class="card-head">
+            <div>
+              <h2>处理记录</h2>
+              <p>查看匿名作者、禁言、封号、解除禁言都会记在这里，只有管理员能看到。</p>
+            </div>
+          </div>
+          <div id="modLogList"></div>
+          <button type="button" class="btn-ghost" id="modLogMore" hidden>加载更多</button>
+        </div>
       </section>
 
       <!-- PANEL 4B：蓝色大肥鱼大模型配置、收款码与扫码订单审核 -->
@@ -585,6 +595,7 @@
   <script src="js/confirmation.js?v=2.12.14"></script>
   <script src="js/admin-invites.js?v=2.12.14"></script>
   <script src="js/admin-redeem.js?v=2.12.14"></script>
+  <script src="js/admin-moderation.js?v=2.12.14"></script>
   <script src="js/admin.js?v=2.12.14"></script>
 </body>
 </html>

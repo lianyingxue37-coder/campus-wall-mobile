@@ -202,6 +202,7 @@ function openComposeSheet(presetType, { anonymous = false } = {}) {
   applyComposeDraft(loadComposeDraft(ui.compose.type), { anonymous });
   renderComposeForm(false);
   openSheet('composeSheet');
+  refreshMute();
 }
 
 function renderComposeForm(preserveFields = true) {
@@ -540,7 +541,7 @@ function setComposeProgress(label = '', percent = null, failed = false) {
   bar.hidden = failed;
   if (percent == null) bar.removeAttribute('value');
   else bar.value = percent;
-  button.disabled = Boolean(label && !failed);
+  button.disabled = Boolean(label && !failed) || Boolean(currentMute());
   button.textContent = failed ? '重试' : label ? '处理中' : composePublishLabel();
 }
 
@@ -554,7 +555,7 @@ function showUploadProgress(loaded, total) {
 let publishingPost = false;
 let pendingPostUpload = null;
 async function submitNewPost() {
-  if (publishingPost || $('#submitPostBtn').disabled) return;
+  if (publishingPost || blockedByMute('composeSheet') || $('#submitPostBtn').disabled) return;
   const content = ($('#composeText') && $('#composeText').value || '').trim();
   const modCheck = Mod ? Mod.checkContent(content) : { ok: Boolean(content), reason: '请先输入要发布的内容' };
   if (!modCheck.ok) {
@@ -726,6 +727,12 @@ async function submitNewPost() {
     } catch (error) {
       if (getActiveUser()?.id !== me.id) return;
       saveComposeDraft();
+      if (isMuteError(error)) {
+        setComposeProgress();
+        refreshMute(true);
+        notifyToast(`没发出去，草稿已保留：${error.message}`, 'orange');
+        return;
+      }
       setComposeProgress(pendingPostUpload?.media ? '图片已上传，可直接重试发布' : '发布失败，内容已保留，可点击重试', null, true);
       shakeElement($('#submitPostBtn'));
       notifyToast(`发布失败，草稿已保留：${error.message}`, 'orange');

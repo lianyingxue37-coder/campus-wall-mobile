@@ -1786,6 +1786,34 @@ body.reduce-fx .hot-rank::after {
   cursor: pointer;
 }
 
+/* 禁言提示（js/app/mute.js）：插在发帖正文、评论框、私信快捷回复的上方 */
+.mute-banner {
+  flex-shrink: 0;
+  margin: 8px 14px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff1e0;
+  color: #6b3300;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.theme-dark .mute-banner { background: #3d2511; color: #ffd8b0; }
+.mute-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #a84b00;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  vertical-align: -2px;
+}
+.theme-dark .mute-mark { background: #ffb36b; color: #3d2511; }
+.send-circle-btn:disabled, .quick-reply-chip:disabled { opacity: .45; cursor: default; }
+
 .sheet-composer {
   flex-shrink: 0;
   padding: 10px 14px calc(14px + env(safe-area-inset-bottom));

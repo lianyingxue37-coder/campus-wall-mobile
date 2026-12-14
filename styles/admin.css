@@ -526,3 +526,47 @@ button, input, textarea, select { font-family: inherit; color: inherit; }
   box-shadow: 0 24px 64px rgba(0, 0, 0, 0.2);
   animation: adminPanelIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
+
+/* 禁言、封号和匿名溯源（js/admin-moderation.js） */
+.mute-badge { background: #fff1e0; color: #7a3a00; margin-left: 6px; }
+.theme-dark .mute-badge { background: #3d2511; color: #ffd8b0; }
+.mute-badge[hidden], #modLog[hidden], #modLogMore[hidden] { display: none; }
+.admin-comment-row { display: grid; gap: 4px; }
+.mod-tools { font-size: 13px; color: var(--hig-text-2); flex-basis: 100%; }
+.mod-tools summary {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 4px;
+  cursor: pointer;
+  font-weight: 650;
+  color: #0066cc;
+}
+.theme-dark .mod-tools summary { color: #6cb4ff; }
+.mod-tools[open] { padding: 10px 12px 12px; border-radius: 14px; background: var(--lg-pill-bg); }
+.mod-tools summary:focus-visible, .mod-tools button:focus-visible { outline: 3px solid #0066cc; outline-offset: 2px; }
+.mod-reveal, .mod-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.mod-who { color: var(--hig-text-1); font-weight: 600; }
+.mod-reason { display: grid; gap: 5px; margin-top: 10px; }
+.mod-reason .field-input { min-height: 44px; max-width: 420px; }
+.mod-tools button {
+  min-height: 44px;
+  padding: 0 14px;
+  border: none;
+  border-radius: 10px;
+  font: inherit;
+  font-weight: 650;
+  background: var(--hig-card, #fff);
+  color: var(--hig-text-1);
+  cursor: pointer;
+}
+.mod-tools button.is-danger { background: #ffe8e5; color: #a11b1b; }
+.theme-dark .mod-tools button.is-danger { background: #4a1714; color: #ffb4ab; }
+.mod-tools button:disabled { opacity: .5; cursor: default; }
+.mod-status { margin: 8px 0 0; min-height: 1em; color: var(--hig-text-1); }
+.mod-status:empty { display: none; }
+.mod-log { margin-top: 16px; }
+.mod-log-row { display: grid; gap: 2px; padding: 10px 0; border-bottom: .5px solid var(--hig-divider); font-size: 14px; }
+.mod-log-row small { font-size: 12px; color: var(--hig-text-3); }
+.mod-log-empty { color: var(--hig-text-3); font-size: 14px; }
+#modLogMore { margin: 12px auto 0; display: flex; }
