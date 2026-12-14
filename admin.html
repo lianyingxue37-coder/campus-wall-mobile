@@ -400,6 +400,25 @@
             </div>
           </div>
         </div>
+        <div class="card-box invite-admin redeem-admin" id="redeemAdmin" hidden>
+          <div class="card-head">
+            <div>
+              <h2>大肥鱼兑换码</h2>
+              <p>批量生成后可以发到 QQ 群 1139631444。兑换后开通对应天数的订阅（含蓝标称号），同一个人每个码只能用一次。</p>
+            </div>
+          </div>
+          <form id="redeemCreateForm" class="redeem-create" novalidate>
+            <label>数量<input type="number" id="redeemCount" class="field-input" min="1" max="50" step="1" value="10" inputmode="numeric" /></label>
+            <label>天数<select id="redeemDays" class="field-input"><option value="1">1 天</option><option value="3" selected>3 天</option><option value="7">7 天</option></select></label>
+            <label>每码可用次数<input type="number" id="redeemUses" class="field-input" min="1" max="500" step="1" value="1" inputmode="numeric" /></label>
+            <label>备注（选填）<input type="text" id="redeemNoteInput" class="field-input" maxlength="60" placeholder="如：12 月 QQ 群活动" /></label>
+            <button type="submit" id="redeemCreateBtn">生成兑换码</button>
+          </form>
+          <div id="redeemMade" class="redeem-made" hidden></div>
+          <div id="redeemAdminStatus" role="status"></div>
+          <div id="redeemList" class="redeem-list"></div>
+          <button type="button" id="redeemMore" class="invite-search-btn" hidden>加载更多</button>
+        </div>
         <div class="card-box invite-admin" id="inviteAdmin" hidden>
           <div class="card-head">
             <div>
@@ -565,6 +584,7 @@
   <script src="js/data.js?v=2.12.14"></script>
   <script src="js/confirmation.js?v=2.12.14"></script>
   <script src="js/admin-invites.js?v=2.12.14"></script>
+  <script src="js/admin-redeem.js?v=2.12.14"></script>
   <script src="js/admin.js?v=2.12.14"></script>
 </body>
 </html>

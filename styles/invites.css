@@ -438,3 +438,58 @@
   .invite-card-row > div { flex-basis: 100%; }
   .invite-card-row button { margin-left: auto; }
 }
+
+/* 大肥鱼兑换码：订阅页输入框（js/app/redeem.js）和后台批量生成（js/admin-redeem.js），沿用卡包和邀请后台的按钮与配色。 */
+.redeem-form { display: flex; gap: 10px; align-items: stretch; }
+.redeem-form input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 17px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.redeem-form input::placeholder { letter-spacing: .06em; }
+.redeem-box .redeem-form .flight-cta { padding-inline: 22px; }
+.redeem-box .redeem-form .flight-cta:disabled { color: var(--flight-sub); background: var(--flight-soft); }
+.redeem-note { margin: 8px 4px 0; font-size: 13px; line-height: 1.55; color: var(--flight-sub); }
+.redeem-note.is-ok { color: #12703a; font-weight: 650; }
+.redeem-note.is-error { color: #b3261e; font-weight: 600; }
+.theme-dark .redeem-note.is-ok { color: #7ee2a3; }
+.theme-dark .redeem-note.is-error { color: #ffb4ab; }
+.redeem-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border-radius: 50%;
+  font-size: 11px;
+  font-weight: 800;
+  color: #fff;
+  background: #b3261e;
+  vertical-align: -2px;
+}
+.theme-dark .redeem-mark { color: #3b0907; background: #ffb4ab; }
+
+#redeemAdmin[hidden], #redeemMade[hidden], #redeemMore[hidden] { display: none; }
+.redeem-create { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; font-size: 13px; color: var(--flight-sub); }
+.redeem-create label { display: grid; gap: 5px; flex: 1 1 120px; }
+.redeem-create label:last-of-type { flex-basis: 220px; }
+.redeem-create .field-input { min-height: 44px; }
+.invite-admin #redeemCreateBtn { color: white; background: var(--flight-deep); padding-inline: 22px; }
+.redeem-made { margin-top: 14px; padding: 14px; border-radius: 14px; background: var(--flight-soft); font-size: 14px; }
+.redeem-made p { margin: 0 0 8px; }
+.redeem-made textarea { width: 100%; height: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 15px; line-height: 1.6; resize: vertical; }
+.redeem-made button { margin-top: 8px; }
+#redeemAdminStatus { font-size: 14px; color: var(--flight-sub); margin-top: 12px; }
+.redeem-list { border-top: 1px solid var(--flight-rule); margin-top: 12px; }
+.redeem-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid var(--flight-rule); flex-wrap: wrap; }
+.redeem-row-main { display: grid; gap: 3px; flex: 1; min-width: min(100%, 220px); }
+.redeem-row-main code { font-size: 16px; font-weight: 650; letter-spacing: .04em; color: var(--flight-ink); }
+.redeem-row-main small { font-size: 12px; color: var(--flight-sub); }
+.redeem-state { font-size: 13px; font-weight: 650; color: var(--flight-ink); }
+.redeem-row.is-off .redeem-row-main code { text-decoration: line-through; color: var(--flight-sub); }
+.redeem-empty { color: var(--flight-sub); font-size: 14px; }
+#redeemMore { margin: 12px auto 0; display: flex; }

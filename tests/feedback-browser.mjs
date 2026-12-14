@@ -346,6 +346,33 @@ async function fixture({
         return invite.admin ? respond(invite.admin) : missing();
       }
       if (name === 'campus_admin_invite_cards') return invite.adminCards ? respond(invite.adminCards) : missing();
+      // 兑换码：state.redeem 是「码 → 兑换结果」，没列出的码按不存在处理
+      if (name === 'campus_redeem_code') {
+        state.redeemCalls = [...(state.redeemCalls || []), v];
+        await sleep(state.delay);
+        if (!state.redeem) return missing();
+        if (state.redeem.fail) return respond({ message: '模拟断网' }, 503);
+        return respond(state.redeem[v.p_code] || { ok: false, state: 'invalid' });
+      }
+      if (name === 'campus_admin_redeem_list') {
+        if (!state.redeemAdmin) return missing();
+        return respond({ items: state.redeemAdmin.items, has_more: false });
+      }
+      if (name === 'campus_admin_redeem_create') {
+        state.redeemCreates = [...(state.redeemCreates || []), v];
+        const codes = Array.from({ length: v.p_count }, (_, i) => 'NEWCDE' + 'ABCDEFGHJK'[i] + 'MNPQR');
+        state.redeemAdmin.items.unshift(...codes.map(code => ({
+          code, days: v.p_days, max_uses: v.p_max_uses, used_count: 0, note: v.p_note, active: true,
+          created_at: new Date().toISOString(),
+        })));
+        return respond({ ok: true, codes, days: v.p_days, max_uses: v.p_max_uses });
+      }
+      if (name === 'campus_admin_redeem_set_active') {
+        state.redeemToggles = [...(state.redeemToggles || []), v];
+        const item = state.redeemAdmin.items.find(i => i.code === v.p_code);
+        if (item) item.active = v.p_active;
+        return respond(item ? { ok: true, active: v.p_active } : { ok: false, state: 'not_found' });
+      }
       if (name === 'campus_admin_trial_revoke') {
         state.revokes = [...(state.revokes || []), v];
         const card = invite.adminCards?.cards.find(c => c.id === v.p_card);
@@ -3038,6 +3065,110 @@ async function InviteAdmin() {
   await close();
 }
 
+// v2.13 大肥鱼兑换码（订阅页输入框 + 后台批量生成）
+async function Redeem() {
+  const { page, state, get, click, fill, visible, has, capture, close } = await fixture({
+    aiStatus: { ...freeWeek },
+    redeem: {
+      ABCDEFGHJKLM: { ok: true, state: 'ok', days: 3, expires_at: '2026-12-17T04:00:00Z' },
+      TOOMANYTRIES: { ok: false, state: 'throttled' },
+      USEDCODEUSED: { ok: false, state: 'used' },
+    },
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => openAiSubSheet());
+  await visible('#redeemInput');
+  assert.equal(await get('#redeemSubmit').isDisabled(), true, '没填满 12 位不能点');
+  await page.locator('#redeemInput').pressSequentially(' abcd efgh-jkl');
+  assert.equal(await get('#redeemInput').inputValue(), 'ABCD-EFGH-JKL');
+  assert.equal(await get('#redeemSubmit').isDisabled(), true);
+  await page.evaluate(() => renderAiSubBody());
+  assert.equal(await get('#redeemInput').inputValue(), 'ABCD-EFGH-JKL', '重画订阅页后输入还在');
+  pass('兑换码输入：自动转大写、去空格、4 位一组加横线；没填满 12 位按钮不可用；重画页面输入不丢');
+
+  await fill('#redeemInput', 'zzzz zzzz zzzz');
+  await click('#redeemSubmit');
+  await has('#redeemNote', '没有这个兑换码，请检查是否输错字符');
+  assert.equal(await page.locator('#redeemNote .redeem-mark').count(), 1, '报错不只靠颜色');
+  assert.equal(await get('#redeemInput').inputValue(), 'ZZZZ-ZZZZ-ZZZZ', '输错的码留着方便改');
+  await capture('redeem-error');
+  await page.locator('#redeemInput').press('End');
+  await page.locator('#redeemInput').press('Backspace');
+  await has('#redeemNote', '12 位字母和数字');
+  for (const [code, text] of [['TOOMANYTRIES', '试错太多次，1 小时后再试'], ['USEDCODEUSED', '你已经用过这个兑换码了']]) {
+    await fill('#redeemInput', code);
+    await click('#redeemSubmit');
+    await has('#redeemNote', text);
+  }
+  pass('兑换失败：原因写在输入框下面（不存在 / 用过 / 试错太多次），带感叹号；改码后提示复原');
+
+  state.aiStatus = { remaining_tokens: 1000000, limit_tokens: 1000000, used_tokens: 0, is_sub: true, period: 'day',
+    expires_at: '2026-12-17T04:00:00Z', enabled: true };
+  await fill('#redeemInput', 'abcd-efgh-jklm');
+  await click('#redeemSubmit');
+  await has('#redeemNote', '已开通到12月17日');
+  assert.equal(await get('#redeemInput').inputValue(), '');
+  assert.deepEqual(state.redeemCalls.at(-1), { p_code: 'ABCDEFGHJKLM' }, '发给服务端的是去掉横线的 12 位');
+  await has('#aiSubBody', '已开通 · 每日 100万 tok');
+  await capture('redeem-ok');
+  pass('兑换成功：输入框下面写「已开通到 12 月 17 日」，订阅状态跟着刷新成已开通');
+
+  const calls = state.redeemCalls.length;
+  state.redeem.fail = true;
+  await fill('#redeemInput', 'ABCDEFGHJKLM');
+  await click('#redeemSubmit');
+  await has('#redeemNote', '没确认兑换结果');
+  assert.equal(state.redeemCalls.length, calls + 1, '断网不自动重发，免得第二次说「已用过」');
+  pass('断网：不自动重发，提示先刷新看有没有开通');
+  await close();
+
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.page.evaluate(() => openAiSubSheet());
+  await old.fill('#redeemInput', 'ABCDEFGHJKLM');
+  await old.click('#redeemSubmit');
+  await old.has('#redeemNote', '兑换码还没开放');
+  pass('数据库还没加兑换码：提示还没开放，不报错');
+  await old.close();
+}
+
+async function RedeemAdmin() {
+  const items = [{ code: 'OLDCODEAAAAA', days: 7, max_uses: 5, used_count: 2, note: '老师活动', active: true, created_at: '2026-12-13T02:00:00Z' }];
+  const { page, state, get, click, fill, visible, has, capture, close } = await fixture({ admin: true, redeemAdmin: { items } });
+  await visible('#adminApp:not(.hidden)');
+  await click('[data-panel=aipay]');
+  await visible('#redeemAdmin');
+  await has('#redeemList', 'OLDC-ODEA-AAAA');
+  await has('#redeemList', '7 天 · 已用 2 / 5 · 老师活动');
+  await fill('#redeemCount', '3');
+  await page.selectOption('#redeemDays', '1');
+  await fill('#redeemUses', '20');
+  await fill('#redeemNoteInput', 'QQ 群 12 月');
+  await click('#redeemCreateBtn');
+  await visible('#redeemMade');
+  await has('#redeemMade', '已生成 3 个 1 天兑换码（每个可用 20 次）');
+  assert.deepEqual(state.redeemCreates, [{ p_count: 3, p_days: 1, p_max_uses: 20, p_note: 'QQ 群 12 月' }]);
+  await click('#redeemCopyAll');
+  await has('#redeemCopyAll', '已复制');
+  assert.equal(await page.evaluate(() => window.fakeClipboard), 'NEWC-DEAM-NPQR\nNEWC-DEBM-NPQR\nNEWC-DECM-NPQR');
+  await has('#redeemList', 'NEWC-DEAM-NPQR');
+  await capture('redeem-admin');
+  pass('后台生成兑换码：填数量、天数、次数、备注；生成后一键复制全部（一行一个），列表马上出现');
+
+  await click('[data-redeem-toggle=OLDCODEAAAAA]');
+  await has('#redeemAdminStatus', '已停用');
+  await has('[data-code=OLDCODEAAAAA]', '重新启用');
+  await click('[data-redeem-toggle=OLDCODEAAAAA]');
+  await has('#redeemAdminStatus', '已重新启用');
+  assert.deepEqual(state.redeemToggles, [{ p_code: 'OLDCODEAAAAA', p_active: false }, { p_code: 'OLDCODEAAAAA', p_active: true }]);
+  await fill('#redeemCount', '60');
+  await click('#redeemCreateBtn');
+  await has('#redeemAdminStatus', '数量填 1 到 50 之间的整数');
+  assert.equal(state.redeemCreates.length, 1);
+  pass('后台停用 / 重新启用兑换码；数量超出范围直接说明，不发请求');
+  await close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -3107,6 +3238,8 @@ try {
   await run(LoginResume);
   await run(Invite);
   if (!nativePlatform) await run(InviteAdmin);
+  await run(Redeem);
+  if (!nativePlatform) await run(RedeemAdmin);
   await run(Landing);
   await run(DeepLinkMissing);
   await run(Legacy);

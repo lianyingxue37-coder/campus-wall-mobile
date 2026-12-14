@@ -219,6 +219,7 @@ function resetAiPayState() {
   ui.ai.trialWallet = null;
   ui.ai.trialBusy = false;
   ui.ai.trialFeedback = '';
+  ui.ai.redeem = null;
   ui.ai.payerNote = null;
   ui.ai.celebrate = null;
   ui.ai.afdianOpenedAt = 0;
@@ -609,6 +610,7 @@ function renderAiSubBody() {
       </div>
 
       ${me ? renderTrialWallet() : ''}
+      ${me ? renderRedeemBox() : ''}
       ${plansNote}
       <div class="ai-plan-list">${plansHtml}</div>
       ${qrHtml}

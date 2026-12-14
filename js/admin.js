@@ -968,6 +968,7 @@
   }
 
   const inviteAdmin = createInviteAdmin(Cloud, esc);
+  const redeemAdmin = createRedeemAdmin(Cloud, esc);
 
   function switchPanel(name) {
     state.panel = name;
@@ -975,7 +976,10 @@
     $$('#adminNavTabs .lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
     window.LiquidGlass && window.LiquidGlass.syncTabGroup($('#adminNavTabs'));
     if (name === 'poster') drawPoster();
-    if (name === 'aipay') inviteAdmin.open();
+    if (name === 'aipay') {
+      redeemAdmin.open();
+      inviteAdmin.open();
+    }
   }
 
   async function enterDashboard() {
@@ -1046,6 +1050,7 @@
     });
     $('#adminLogoutBtn').addEventListener('click', () => {
       inviteAdmin.reset();
+      redeemAdmin.reset();
       Cloud.signOut();
       $('#adminApp').classList.add('hidden');
       $('#authGate').classList.remove('hidden');
