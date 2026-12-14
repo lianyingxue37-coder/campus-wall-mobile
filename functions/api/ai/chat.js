@@ -147,7 +147,10 @@ export async function onRequest(context) {
   }
 
   const sbBase = (env && env.SUPABASE_UPSTREAM_URL ? String(env.SUPABASE_UPSTREAM_URL) : SUPABASE_URL).replace(/\/+$/, '');
-  const requestId = body.requestId || crypto.randomUUID();
+  const requestId = body.requestId || globalThis.crypto?.randomUUID?.();
+  if (!requestId) return jsonResp(request, 503, {
+    code: 'LEDGER_UNAVAILABLE', error: '暂时无法生成对话编号，请稍后重试',
+  });
   if (typeof requestId !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(requestId)) {
     return jsonResp(request, 400, { error: '对话编号无效' });
   }
@@ -188,55 +191,88 @@ export async function onRequest(context) {
   const inputBudget = Math.ceil(inputChars * 1.2) + 24 * cleanMessages.length + 64;
   const reservedTokens = inputBudget + (body.deepThink ? 1800 : 1000);
 
-  async function settle(tokens) {
+  const attemptId = globalThis.crypto?.randomUUID?.();
+  let scoped = Boolean(attemptId);
+  function ledgerRpc(name, fields, authorization = authHeader, timeout = 5000) {
+    return fetch(`${sbBase}/rest/v1/rpc/${name}`, {
+      method: 'POST',
+      headers: { apikey: apiKey, authorization, 'content-type': 'application/json' },
+      body: JSON.stringify({ p_id: requestId, p_secret: ledgerSecret, ...fields }),
+      signal: timeoutSignal(timeout),
+    });
+  }
+
+  // 结算和释放都能以相同参数重试。预留结果未知时只允许撤销本次服务端尝试。
+  async function finalizeLedger(name, fields, authorization) {
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
-        const response = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_settle`, {
-          method: 'POST',
-          headers: { apikey: apiKey, authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' },
-          body: JSON.stringify({ p_id: requestId, p_tokens: tokens, p_secret: ledgerSecret }),
-          signal: timeoutSignal(5000),
-        });
-        if (response.ok) return await response.json();
-        if (response.status < 500) break;
+        const response = await ledgerRpc(name, fields, authorization);
+        if (response.ok) {
+          const result = await response.json();
+          if (result?.ok === true) return result;
+        } else if (response.status < 500 && ![408, 429].includes(response.status)) {
+          break;
+        }
       } catch {
-        // The reservation is persisted and an identical settlement can be retried.
+        // 关闭页面时仍可使用独立的超时信号完成结算。
       }
     }
     return null;
   }
 
+  function background(task) {
+    try {
+      if (typeof context.waitUntil === 'function') {
+        context.waitUntil(task);
+        return true;
+      }
+    } catch {
+      // 部分边缘环境在请求结束后拒绝注册新任务，调用方仍可直接等待。
+    }
+    return false;
+  }
+
   let settlement;
   function finish(tokens) {
     if (!settlement) {
-      settlement = settle(tokens);
-      if (typeof context.waitUntil === 'function') context.waitUntil(settlement);
+      settlement = finalizeLedger('campus_ai_settle', { p_tokens: tokens }, `Bearer ${apiKey}`);
+      background(settlement);
     }
     return settlement;
   }
 
+  async function releaseUnknown() {
+    if (!scoped) return;
+    const task = finalizeLedger('campus_ai_release_attempt', { p_attempt: attemptId });
+    if (!background(task)) await task;
+  }
+
+  if (clientSignal?.aborted) return jsonResp(request, 499, { code: 'CANCELLED', error: '已停止' });
   let quota;
   try {
-    const qRes = await fetch(`${sbBase}/rest/v1/rpc/campus_ai_reserve`, {
-      method: 'POST',
-      headers: {
-        apikey: apiKey,
-        authorization: authHeader,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({ p_id: requestId, p_tokens: reservedTokens, p_secret: ledgerSecret }),
-      signal: timeoutSignal(6000),
-    });
+    let qRes;
+    if (scoped) {
+      qRes = await ledgerRpc('campus_ai_reserve_attempt',
+        { p_tokens: reservedTokens, p_attempt: attemptId }, authHeader, 6000);
+      // 仅在明确缺少新函数时兼容旧库，网络超时或其他错误不能再次预留。
+      if (qRes.status === 404 && (await qRes.json().catch(() => null))?.code === 'PGRST202') scoped = false;
+    }
+    if (!scoped) qRes = await ledgerRpc('campus_ai_reserve', { p_tokens: reservedTokens }, authHeader, 6000);
     if (qRes.status === 401) {
       return jsonResp(request, 401, { code: 'AUTH_INVALID', error: '登录状态已过期，请重新登录纸飞机账号' });
     }
-    if (!qRes.ok) return jsonResp(request, 503, { code: 'LEDGER_UNAVAILABLE', error: '额度服务暂不可用，请稍后重试' });
+    if (!qRes.ok) {
+      if (qRes.status >= 500 || qRes.status === 408) await releaseUnknown();
+      return jsonResp(request, 503, { code: 'LEDGER_UNAVAILABLE', error: '额度服务暂不可用，请稍后重试' });
+    }
     quota = await qRes.json();
+    if (typeof quota?.ok !== 'boolean') throw new Error('invalid reservation response');
   } catch {
+    await releaseUnknown();
     return jsonResp(request, 502, { error: '校验额度失败，请稍后重试' });
   }
 
-  if (!quota || !quota.ok) {
+  if (!quota.ok) {
     const reason = (quota && quota.reason) || 'quota_exceeded';
     if (reason === 'ai_disabled') {
       return jsonResp(request, 503, { code: 'AI_DISABLED', error: '蓝色大肥鱼正在休息维护中，请稍后再来找它聊天～' });
@@ -271,6 +307,10 @@ export async function onRequest(context) {
     temperature: wantDeep ? undefined : 0.82,
   };
 
+  if (clientSignal?.aborted) {
+    await finish(0);
+    return jsonResp(request, 499, { code: 'CANCELLED', error: '已停止' });
+  }
   let dsRes;
   try {
     dsRes = await fetch(DEEPSEEK_API, {
