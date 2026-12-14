@@ -448,14 +448,15 @@ function renderProfile() {
 
   $('#profileWrap').innerHTML = `
       <div class="school-collab-card">
-        <div class="school-collab-logos">
+        <div class="school-collab-logos school-collab-logos-4">
           <img class="school-collab-emblem" src="icons/school-zihua.png" alt="巩义市子华初级中学" />
-          <span class="school-collab-x">×</span>
           <img class="school-collab-emblem" src="icons/school-sancai.png" alt="巩义市三彩实验学校" />
+          <img class="school-collab-emblem" src="icons/school-yichu.png" alt="巩义市第一初级中学" />
+          <img class="school-collab-emblem" src="icons/school-sichu.png" alt="巩义市第四初级中学" />
         </div>
         <div class="school-collab-meta">
-          <div class="school-collab-title">纸飞机 · 子华 × 三彩</div>
-          <div class="school-collab-sub">主打服务巩义市子华初级中学与巩义市三彩实验学校，也欢迎周边同学交流</div>
+          <div class="school-collab-title">纸飞机 · 子华 × 三彩 × 一初 × 四初</div>
+          <div class="school-collab-sub">主打服务子华中学、三彩实验、第一初中与第四初中，也欢迎周边同学交流</div>
         </div>
       </div>
 

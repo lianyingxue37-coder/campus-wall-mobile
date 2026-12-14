@@ -180,21 +180,16 @@ function renderStructuredModule(post) {
 }
 
 function renderSchoolBadge(text) {
-  const s = String(text || '');
-  if (s.includes('子华') && !s.includes('三彩')) {
-    return '<span class="post-school-tag zihua"><img src="icons/school-zihua.png" alt="子华" width="14" height="14" />子华</span>';
-  }
-  if (s.includes('三彩') && !s.includes('子华')) {
-    return '<span class="post-school-tag sancai"><img src="icons/school-sancai.png" alt="三彩" width="14" height="14" />三彩</span>';
-  }
-  return '';
+  const sc = detectSchoolFromText(text);
+  if (!sc) return '';
+  return `<span class="post-school-tag ${sc.id}"><img src="${sc.icon}" alt="${sc.short}" width="14" height="14" />${sc.short}</span>`;
 }
 
 function formatSchoolCollege(school, grade) {
   const sc = (school || '').trim();
   const gr = (grade || '').trim();
   if (sc && gr) return `${sc} · ${gr}`;
-  return sc || gr || '子华×三彩同学';
+  return sc || gr || '四校联校同学';
 }
 
 function parseSchoolCollege(raw) {
@@ -204,6 +199,12 @@ function parseSchoolCollege(raw) {
   }
   if (s.includes('三彩')) {
     return { school: '三彩实验', grade: s.replace(/^.*三彩[^·\s]*\s*·?\s*/, '').trim() };
+  }
+  if (s.includes('第一初') || s.includes('一初') || s.includes('巩义一中')) {
+    return { school: '第一初中', grade: s.replace(/^.*(?:第一初|一初|巩义一中)[^·\s]*\s*·?\s*/, '').trim() };
+  }
+  if (s.includes('第四初') || s.includes('四初') || s.includes('巩义四中')) {
+    return { school: '第四初中', grade: s.replace(/^.*(?:第四初|四初|巩义四中)[^·\s]*\s*·?\s*/, '').trim() };
   }
   if (s.includes('其他学校')) {
     return { school: '其他学校', grade: s.replace(/^其他学校\s*·?\s*/, '').trim() };
@@ -258,7 +259,7 @@ function renderPostCard(post, options = {}) {
   const postTitleBadge = !post.isAnonymous
     ? renderTitleBadge((peerProf && peerProf.equipped_title) || (post.meta && post.meta.equippedTitle) || (officialPost ? 'official' : ''), 'sm', peerProf)
     : '';
-  const submetaText = post.isAnonymous ? '' : officialPost ? '纸飞机官方 · 全双校同步' : post.college || '';
+  const submetaText = post.isAnonymous ? '' : officialPost ? '纸飞机官方 · 全四校同步' : post.college || '';
   // 本周热榜的名次，叠在头像左上角
   const rankHtml = options.rank
     ? `<span class="hot-rank${options.rank <= 3 ? ' top' : ''}" style="--rank-delay:${Math.min(options.rank, 8) * 40}ms" role="img" aria-label="热榜第 ${options.rank} 名">${options.rank}</span>`
@@ -347,7 +348,7 @@ function renderSuggestedFriendsStrip() {
                 <div class="suggest-card">
                   <button type="button" class="avatar x-avatar-btn" data-open-user="${esc(u.id)}" style="background:${esc(u.avatar_bg || '#007AFF')};width:42px;height:42px;font-size:16px">${esc((u.nickname || '同').slice(0, 1))}</button>
                   <div class="suggest-name" data-open-user="${esc(u.id)}">${esc(u.nickname || '校园同学')}</div>
-                  <div class="suggest-sub">${esc(u.college || '子华×三彩')}</div>
+                  <div class="suggest-sub">${esc(u.college || '四校联校')}</div>
                   <button type="button" class="friend-mini-btn ${btnCls} lg-tactile" style="width:100%;margin-top:3px" data-friend-action="${rel === 'incoming' ? 'accept' : 'add'}" data-uid="${esc(u.id)}" ${rel === 'outgoing' ? 'disabled' : ''}>${btnLabel}</button>
                 </div>
               `;
@@ -364,22 +365,22 @@ function inFeedScope(p, me, friendIds) {
   return Boolean(me && p.authorId === me.id) || (friendIds.has(p.authorId) && !p.isAnonymous);
 }
 
-// 「子华中学 / 三彩实验」：官方内容两校都显示；其他帖子看学校、正文、标签里有没有校名。
-// 匿名帖的学校在服务端已经换成「匿名」，热榜接口用同样的规则（supabase/hot_posts_migration.sql）。
+// 「子华中学 / 三彩实验 / 第一初中 / 第四初中」：官方内容四校都显示；其他帖子看学校、正文、标签里有没有校名。
+// 匿名帖的学校在服务端已经换成「匿名」，热榜接口用同样的规则（supabase/four_schools_hot_patch.sql）。
 function matchesFeedSchool(p, school) {
   if (school === 'all' || isOfficialPost(p)) return true;
-  const kw = school === 'zihua' ? '子华' : '三彩';
   const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
-  return hay.includes(kw);
+  return textMatchesSchoolId(hay, school);
 }
 
 // 学校频道里，作者不是这所学校（或匿名，不按匿名资料猜学校）、只是正文或标签提到校名的帖子，
-// 卡片上标「提到某校」，和作者本校的帖子区分开（审查第 19 项）。筛选范围和热榜服务端保持一致，不变。
+// 卡片上标「提到某校」，和作者本校的帖子区分开。筛选范围和热榜服务端保持一致。
 function schoolMentionLabel(p, school = ui.feedSchool) {
   if (school === 'all' || isOfficialPost(p)) return '';
-  const kw = school === 'zihua' ? '子华' : '三彩';
-  if (!p.isAnonymous && String(p.college || '').includes(kw)) return '';
-  return `提到${kw}`;
+  const sc = getSchoolById(school);
+  if (!sc) return '';
+  if (!p.isAnonymous && textMatchesSchoolId(p.college || '', school)) return '';
+  return `提到${sc.short}`;
 }
 
 // ─── 渲染：X 风格双流时间线 Feed ───────────────────────────
@@ -406,7 +407,7 @@ function renderFeed() {
           <div class="empty-box">
             <div style="font-size:28px;margin-bottom:8px">👥</div>
             <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:6px">登录纸飞机，查看好友专属动态</div>
-            <div style="margin-bottom:14px">添加子华、三彩同学为好友后，这里会第一时间展示 TA 们的动态与好友圈私密分享。</div>
+            <div style="margin-bottom:14px">添加子华、三彩、一初、四初同学为好友后，这里会第一时间展示 TA 们的动态与好友圈私密分享。</div>
             <button type="button" class="cta-chip blue lg-tactile" id="openLoginBtn" style="min-height:38px;padding:0 20px">立即登录</button>
           </div>`;
       return;
@@ -450,7 +451,8 @@ function renderFeed() {
   updateFeedPill(heldCount);
 
   const scopePrefix = ui.feedScope === 'friends' ? '好友圈 · ' : '';
-  const schoolPrefix = ui.feedSchool === 'zihua' ? '子华中学 · ' : ui.feedSchool === 'sancai' ? '三彩实验 · ' : '';
+  const activeSc = getSchoolById(ui.feedSchool);
+  const schoolPrefix = activeSc ? `${activeSc.name} · ` : '';
   $('#feedCount').textContent = `${scopePrefix}${schoolPrefix}共 ${list.length} 条动态`;
 
   const suggestHtml = ui.feedScope === 'friends' ? renderSuggestedFriendsStrip() : '';
@@ -486,12 +488,13 @@ function renderFeed() {
     feedEl.innerHTML = `
         ${suggestHtml}
         <div class="empty-box">
-          <div class="school-empty-logos">
-            <img class="school-collab-emblem" src="icons/school-zihua.png" alt="子华" style="width:34px;height:34px" />
-            <span class="school-collab-x">×</span>
-            <img class="school-collab-emblem" src="icons/school-sancai.png" alt="三彩" style="width:34px;height:34px" />
+          <div class="school-empty-logos school-emblem-stack">
+            <img class="school-collab-emblem" src="icons/school-zihua.png" alt="子华" style="width:32px;height:32px" />
+            <img class="school-collab-emblem" src="icons/school-sancai.png" alt="三彩" style="width:32px;height:32px" />
+            <img class="school-collab-emblem" src="icons/school-yichu.png" alt="一初" style="width:32px;height:32px" />
+            <img class="school-collab-emblem" src="icons/school-sichu.png" alt="四初" style="width:32px;height:32px" />
           </div>
-          <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">${ui.feedScope === 'friends' ? '好友动态还空着' : '纸飞机 · 子华 × 三彩联校墙'}</div>
+          <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:4px">${ui.feedScope === 'friends' ? '好友动态还空着' : '纸飞机 · 四校联校墙'}</div>
           <div>${ui.feedScope === 'friends' ? '快去「消息与好友 → 好友」加几个同校好友，或自己发一条「仅好友可见」吧！' : ui.feedSort === 'anon' ? '还没有匿名帖。点右下角「+」，发帖页会直接是匿名的。' : `${schoolPrefix ? '该校频道' : '该频道'}暂时还没有纸飞机落脚，点右下角「+」发出第一条吧！`}</div>
         </div>`;
     return;
@@ -557,7 +560,7 @@ function renderSearchSheet() {
     : '';
 
   $('#searchSheetBody').innerHTML = !q
-    ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">子华 × 三彩大家都在搜</div>
+    ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">巩义四校大家都在搜</div>
          <div class="hot-grid">
            ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
          </div>`

@@ -588,7 +588,7 @@ function renderAiChatBody() {
           <div class="ai-welcome-badge">DeepSeek 大模型驱动 · 非普通聊天机器人</div>
           <div class="ai-welcome-desc">
             我住在纸飞机校园墙里，只和你做纯粹、真诚、有温度的文字聊天。<br/>
-            不管是子华还是三彩的日常小烦恼、树洞心事、想写一段不尴尬的表白纸条，还是初中数理化卡壳了，随时拍拍我～
+            不管是子华、三彩、一初还是四初的日常小烦恼、树洞心事、想写一段不尴尬的表白纸条，还是初中数理化卡壳了，随时拍拍我～
           </div>
           <div class="ai-starters">
             <button type="button" class="ai-starter-btn lg-tactile" data-ai-starter="帮我写一条发在校园墙表白墙上、温柔又不尴尬的短文案">

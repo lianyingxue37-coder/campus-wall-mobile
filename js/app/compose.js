@@ -152,7 +152,7 @@ function composePlaceholder() {
   const id = composeIdentity();
   return id.friends ? '写下想说的话，只有好友能看到，会显示你的昵称。'
     : id.anon ? '写下想说的话，其他同学会看到「匿名同学」。'
-      : '写下想说的话，双校广场的同学会看到你的昵称。';
+      : '写下想说的话，四校广场的同学会看到你的昵称。';
 }
 
 function syncComposeIdentity() {
@@ -160,7 +160,7 @@ function syncComposeIdentity() {
   const line = $('#composeIdentity');
   if (line) {
     line.textContent = id.friends ? `仅好友可见 · 显示昵称 ${id.name}`
-      : id.anon ? '发到双校广场 · 匿名' : id.official ? '发到双校广场 · 官方身份' : `发到双校广场 · 显示昵称 ${id.name}`;
+      : id.anon ? '发到四校广场 · 匿名' : id.official ? '发到四校广场 · 官方身份' : `发到四校广场 · 显示昵称 ${id.name}`;
     line.dataset.mode = id.friends ? 'friends' : id.anon ? 'anon' : 'named';
   }
   const text = $('#composeText');
@@ -184,7 +184,7 @@ const COMPOSE_PLACEHOLDERS = {
   lost: '详细描述物品特征、遗失或拾获时间以及联系方式...',
   market: '描述物品型号、成色与放学校门口验货方式...',
   carpool: '说明放学/周末行程安排或运动搭子要求...',
-  poll: '发起一个子华 × 三彩同学都关心的投票话题吧...',
+  poll: '发起一个四校同学都关心的投票话题吧...',
   study: '分享错题笔记、学习资料或求助校园问题...',
 };
 
@@ -326,7 +326,7 @@ function renderComposeForm(preserveFields = true) {
           <div class="field-grid" style="margin-bottom: 10px;">
             <div>
               <label class="field-label">出发地 / 地点</label>
-              <input class="field-input" id="f_from" placeholder="子华 / 三彩校门口" />
+              <input class="field-input" id="f_from" placeholder="子华 / 三彩 / 一初 / 四初校门口" />
             </div>
             <div>
               <label class="field-label">目的地 / 场地</label>
@@ -400,7 +400,7 @@ function renderComposeForm(preserveFields = true) {
                <span class="title-badge-icon lg" style="margin:0">${ENTITLEMENT_CATALOG.official.svg}</span>
                <div style="min-width:0">
                  <div style="font-size:13px;font-weight:800;color:var(--hig-text-1)">官方直发特权已激活 · 免校区分区</div>
-                 <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:2px">你发布的内容将自动标为「官方内容」，无单校校徽限制并在子华 × 三彩双校全域展示。</div>
+                 <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:2px">你发布的内容将自动标为「官方内容」，无单校校徽限制并在子华 × 三彩 × 一初 × 四初全域展示。</div>
                </div>
              </div>`
         : ''
@@ -460,7 +460,7 @@ function renderComposeForm(preserveFields = true) {
       <div class="field-card">
         <label class="field-label">可见范围</label>
         <div class="vis-picker-row">
-          <button type="button" class="school-pick-btn lg-tactile ${ui.compose.visibility !== 'friends' ? 'active' : ''}" data-compose-vis="public">🌍 公开 · 双校广场</button>
+          <button type="button" class="school-pick-btn lg-tactile ${ui.compose.visibility !== 'friends' ? 'active' : ''}" data-compose-vis="public">🌍 公开 · 四校广场</button>
           <button type="button" class="school-pick-btn lg-tactile ${ui.compose.visibility === 'friends' ? 'active' : ''}" data-compose-vis="friends">👥 仅好友可见</button>
         </div>
       </div>
@@ -480,7 +480,7 @@ function renderComposeForm(preserveFields = true) {
         <div class="setting-row">
           <div>
             <div class="setting-label">开启匿名隐身发布</div>
-            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '仅好友可见的帖子会显示你的昵称，不能匿名；想匿名请选「公开 · 双校广场」'
+            <div class="setting-sub">${ui.compose.visibility === 'friends' ? '仅好友可见的帖子会显示你的昵称，不能匿名；想匿名请选「公开 · 四校广场」'
               : ['market', 'lost', 'carpool'].includes(t) ? '其他同学看到「匿名同学」，但没法私信你，只能在评论区留言联系'
                 : '其他同学将看到「匿名同学」，姓名和班级不会展示'}</div>
           </div>
@@ -490,7 +490,7 @@ function renderComposeForm(preserveFields = true) {
             ${ui.compose.visibility === 'friends' ? 'disabled' : ''}></button>
         </div>
         <div class="anon-confirm" id="composeAnonConfirm" role="group" aria-labelledby="composeAnonConfirmText" hidden>
-          <p id="composeAnonConfirmText">改成实名后，双校广场上的同学都会看到你的昵称「${esc(getActiveUser()?.name || '同学')}」。</p>
+          <p id="composeAnonConfirmText">改成实名后，四校广场上的同学都会看到你的昵称「${esc(getActiveUser()?.name || '同学')}」。</p>
           <div class="anon-confirm-actions">
             <button type="button" class="anon-confirm-btn lg-tactile" data-anon-confirm="keep">保持匿名</button>
             <button type="button" class="anon-confirm-btn reveal lg-tactile" data-anon-confirm="reveal">改成实名</button>

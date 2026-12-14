@@ -2209,11 +2209,59 @@ body.reduce-fx .hot-rank::after {
   background: rgba(255, 149, 0, 0.14);
   color: var(--hig-orange);
 }
+.post-school-tag.yichu {
+  background: rgba(29, 78, 216, 0.12);
+  color: #1d4ed8;
+}
+body.theme-dark .post-school-tag.yichu {
+  background: rgba(96, 165, 250, 0.18);
+  color: #60a5fa;
+}
+.post-school-tag.sichu {
+  background: rgba(234, 88, 12, 0.13);
+  color: #ea580c;
+}
+body.theme-dark .post-school-tag.sichu {
+  background: rgba(251, 146, 60, 0.18);
+  color: #fb923c;
+}
 .school-picker-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(2, 1fr);
   gap: 8px;
   margin-bottom: 10px;
+}
+.school-pick-other {
+  grid-column: 1 / -1;
+}
+.school-emblem-stack {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+.school-emblem-stack img {
+  border-radius: 50%;
+  object-fit: cover;
+  display: block;
+  flex-shrink: 0;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.14), 0 0 0 1.5px var(--hig-card);
+}
+.school-emblem-stack img + img {
+  margin-left: -5px;
+}
+.school-emblem-stack.xs img + img {
+  margin-left: -4px;
+}
+.school-collab-logos-4 {
+  gap: 0 !important;
+}
+.school-collab-logos-4 .school-collab-emblem {
+  width: 30px !important;
+  height: 30px !important;
+}
+.school-collab-logos-4 .school-collab-emblem + .school-collab-emblem {
+  margin-left: -6px;
 }
 .school-pick-btn {
   display: inline-flex;
@@ -2756,6 +2804,12 @@ body.theme-dark .x-sticky-head {
 }
 .x-user-banner.sancai {
   background: linear-gradient(135deg, #007aff 0%, #3b82f6 52%, #f97316 100%);
+}
+.x-user-banner.yichu {
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 55%, #38bdf8 100%);
+}
+.x-user-banner.sichu {
+  background: linear-gradient(135deg, #1e40af 0%, #ea580c 58%, #16a34a 100%);
 }
 .x-user-head {
   padding: 0 16px 14px;

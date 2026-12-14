@@ -844,3 +844,17 @@ body.theme-dark .mini-share-sheet, body.theme-dark .mini-share-btn { background:
   .site-nav .nav-school-pill > span:last-child { display: none; }
   .site-nav .nav-school-pill { padding: 3px 6px; }
 }
+.landing-emblem-stack {
+  display: inline-flex;
+  align-items: center;
+}
+.landing-emblem-stack img + img {
+  margin-left: -5px;
+}
+.landing-emblem-stack.lg img + img {
+  margin-left: -7px;
+}
+.dl-badge.orange {
+  background: rgba(234, 88, 12, 0.12);
+  color: #ea580c;
+}

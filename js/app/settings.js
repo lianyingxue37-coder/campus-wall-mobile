@@ -297,7 +297,7 @@ function renderSettingsSheet() {
         <div class="setting-row" style="cursor:pointer" id="toggleGuidelineRow">
           <div>
             <div class="setting-label">纸飞机社区文明公约</div>
-            <div class="setting-sub">共建友善、真诚的子华 × 三彩校园环境</div>
+            <div class="setting-sub">共建友善、真诚的四校联校校园环境</div>
           </div>
           <span style="font-size:13px;color:var(--hig-blue);font-weight:600">${ui.settingsGuidelineOpen ? '收起' : '查看 ›'}</span>
         </div>
@@ -305,7 +305,7 @@ function renderSettingsSheet() {
         ui.settingsGuidelineOpen
           ? `<div class="settings-subbox">
                  <div class="guideline-box">
-                   1. 尊重每一位子华、三彩及周边同学，禁止人身攻击、造谣传谣与泄露他人隐私（含手机号、微信号、住址）。<br/>
+                   1. 尊重每一位子华、三彩、一初、四初及周边同学，禁止人身攻击、造谣传谣与泄露他人隐私（含手机号、微信号、住址）。<br/>
                    2. 闲置交易与失物认领建议放学后在校门口等公共区域当面核对交接，谨防陌生转账诈骗。<br/>
                    3. 遇到不良内容可随时点击「举报」或拉黑用户，累计 3 次举报将自动隐藏并进入人工复审。<br/>
                    4. 问题反馈可联系开发者（18530993088 微信同号）或加入官方 QQ 群 1139631444。

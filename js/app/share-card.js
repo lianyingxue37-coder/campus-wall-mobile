@@ -96,10 +96,8 @@ function wrapShareText(ctx, text, maxWidth, maxLines) {
 }
 
 function shareSchoolIcon(college) {
-  const text = String(college || '');
-  if (text.includes('子华')) return 'zihua';
-  if (text.includes('三彩')) return 'sancai';
-  return '';
+  const sc = detectSchoolFromText(college);
+  return sc ? sc.id : '';
 }
 
 function canMakeShareCard(post) {
@@ -114,14 +112,16 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
   const official = isOfficialPost(post, null);
   const typeLabel = official ? '官方发布' : postTypeLabel(post);
   const author = post.author || (post.isAnonymous ? '匿名同学' : '校园同学');
-  const subline = post.isAnonymous ? '匿名发布' : official ? '纸飞机官方 · 全双校同步' : post.college || '';
+  const subline = post.isAnonymous ? '匿名发布' : official ? '纸飞机官方 · 全四校同步' : post.college || '';
   const school = post.isAnonymous ? '' : shareSchoolIcon(post.college);
   const mediaCount = Array.isArray(post.media) ? post.media.length : 0;
 
-  const [icon, zihua, sancai, photo] = await Promise.all([
+  const [icon, zihua, sancai, yichu, sichu, photo] = await Promise.all([
     loadShareImage('icons/icon-192.png'),
     loadShareImage('icons/school-zihua.png'),
     loadShareImage('icons/school-sancai.png'),
+    loadShareImage('icons/school-yichu.png'),
+    loadShareImage('icons/school-sichu.png'),
     withImage && mediaCount ? loadPostImageForCanvas(post.media[0]) : Promise.resolve(null),
   ]);
 
@@ -170,7 +170,7 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
     ctx.fillRect(0, 0, SHARE_W, height);
   });
 
-  // 顶部：应用图标 + 名字 + 一句话，右边「子华 × 三彩」双校徽胶囊
+  // 顶部：应用图标 + 名字 + 一句话，右边四校徽胶囊
   if (icon) {
     ctx.save();
     shareRoundRect(ctx, SHARE_PAD, headerY, 104, 104, 24);
@@ -184,12 +184,16 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
   ctx.fillText('纸飞机校园墙', titleX, headerY + 50);
   ctx.fillStyle = SHARE_BLUE;
   ctx.font = shareFont(600, 26);
-  ctx.fillText('一只纸飞机，飞跃子华与三彩', titleX, headerY + 90);
+  ctx.fillText('一只纸飞机，飞跃巩义四校', titleX, headerY + 90);
 
-  ctx.font = shareFont(700, 28);
-  const pillText = '子华 × 三彩';
+  ctx.font = shareFont(700, 26);
+  const pillText = '四校联校';
   const pillTextW = ctx.measureText(pillText).width;
-  const pillW = 12 + 48 + 14 + pillTextW + 14 + 48 + 12;
+  const emblems = [zihua, sancai, yichu, sichu].filter(Boolean);
+  const emblemSz = 42;
+  const emblemStep = 34;
+  const stackW = emblems.length ? emblemSz + (emblems.length - 1) * emblemStep : 0;
+  const pillW = 14 + stackW + (stackW ? 12 : 0) + pillTextW + 18;
   const pillX = SHARE_W - SHARE_PAD - pillW;
   const pillY = headerY + 16;
   shareRoundRect(ctx, pillX, pillY, pillW, 72, 36);
@@ -198,10 +202,19 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
   ctx.strokeStyle = 'rgba(0, 113, 227, 0.22)';
   ctx.lineWidth = 2;
   ctx.stroke();
-  if (zihua) ctx.drawImage(zihua, pillX + 12, pillY + 12, 48, 48);
-  if (sancai) ctx.drawImage(sancai, pillX + pillW - 12 - 48, pillY + 12, 48, 48);
+  emblems.forEach((em, idx) => {
+    const ex = pillX + 14 + idx * emblemStep;
+    const ey = pillY + 15;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(ex + emblemSz / 2, ey + emblemSz / 2, emblemSz / 2 + 2, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.restore();
+    ctx.drawImage(em, ex, ey, emblemSz, emblemSz);
+  });
   ctx.fillStyle = SHARE_INK;
-  ctx.fillText(pillText, pillX + 12 + 48 + 14, pillY + 46);
+  ctx.fillText(pillText, pillX + 14 + stackW + (stackW ? 12 : 0), pillY + 46);
 
   // 帖子卡片
   ctx.save();
@@ -254,7 +267,8 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
   while (Array.from(nameText).length > 1 && ctx.measureText(nameText).width > textW - 84 - 22 - 52) nameText = Array.from(nameText).slice(0, -2).join('') + '…';
   ctx.fillText(nameText, nameX, y + 36);
   const nameW = ctx.measureText(nameText).width;
-  const badge = school === 'zihua' ? zihua : school === 'sancai' ? sancai : null;
+  const badgeMap = { zihua, sancai, yichu, sichu };
+  const badge = badgeMap[school] || null;
   if (badge) ctx.drawImage(badge, nameX + nameW + 12, y + 6, 36, 36);
   if (subline) {
     ctx.fillStyle = SHARE_MUTED;

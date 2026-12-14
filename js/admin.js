@@ -39,10 +39,10 @@
     callbackLogs: [],
     announcement: { enabled: false, tag: '官方公告', text: '' },
     release: {
-      latestVersion: '2.12.0',
+      latestVersion: '2.13.0',
       minVersion: '2.0.0',
       forceUpdate: false,
-      notes: '1. 全面重塑「蓝色大肥鱼」DeepSeek 对话与订阅界面质感：海洋微光氛围、呼吸光晕头像、额度进度条、流式光标与一键复制/重生成、液态玻璃悬浮胶囊输入框\n2. 彻底修复中国大陆无梯子网络 401 问题，全面切至东京直连 + Cloudflare 直达\n3. 内置新消息悬浮弹窗 + 提示音震动 + 安卓原生后台通知栏',
+      notes: '1. 新增服务学校：巩义市第一初级中学（第一初中）、巩义市第四初级中学（第四初中），升级为子华 × 三彩 × 一初 × 四初四校联校社区\n2. 全站补齐四校注册/资料选项、专属分校专区、校徽自动识别、分享卡/海报四校徽与蓝色大肥鱼四校人设',
       apkUrl: 'https://github.com/lianyingxue37-coder/campus-wall-mobile/releases/latest/download/CampusWall-Android.apk',
     },
     sensitiveWords: [],
@@ -50,6 +50,8 @@
     iconImg: null,
     zihuaImg: null,
     sancaiImg: null,
+    yichuImg: null,
+    sichuImg: null,
   };
 
   // 冷启动精选运营模板包（勾选后一键写入真实云端）
@@ -59,12 +61,12 @@
       type: 'study',
       pinned: true,
       author: '纸飞机小助手',
-      college: '子华 × 三彩 官方运营',
+      college: '四校联校 · 官方运营',
       avatarBg: '#007AFF',
       avatarText: '纸',
       isAnonymous: false,
-      content: '✈️ 欢迎来到纸飞机校园墙！主打服务巩义市子华初级中学 × 巩义市三彩实验学校（也欢迎周边同学加入）。表白传纸条、匿名树洞、失物招领、闲置面交、放学拼车、投票与自研格斗小游戏《断链》一站搞定，点右下角「+」发出你的第一架纸飞机吧！',
-      tags: ['官方公告', '纸飞机开站', '子华×三彩'],
+      content: '✈️ 欢迎来到纸飞机校园墙！主打服务巩义市子华初级中学 × 三彩实验学校 × 第一初级中学 × 第四初级中学（也欢迎周边同学加入）。表白传纸条、匿名树洞、失物招领、闲置面交、放学拼车、投票与自研格斗小游戏《断链》一站搞定，点右下角「+」发出你的第一架纸飞机吧！',
+      tags: ['官方公告', '纸飞机开站', '四校联校'],
       meta: { pinned: true },
     },
     {
@@ -110,8 +112,8 @@
       avatarBg: '#34C759',
       avatarText: '安',
       isAnonymous: false,
-      content: '【双校认证 & 闲置安全小贴士】在「我的」里点选「子华中学」或「三彩实验」，发帖就能自动亮出对应小校徽！二手闲置与失物认领建议在放学后校门口当面核对交接，完成后可一键点「标记已出 / 已找回」哦～',
-      tags: ['子华中学', '三彩实验', '安全提醒'],
+      content: '【四校认证 & 闲置安全小贴士】在「我的」里点选「子华中学」「三彩实验」「第一初中」或「第四初中」，发帖就能自动亮出对应小校徽！二手闲置与失物认领建议在放学后校门口当面核对交接，完成后可一键点「标记已出 / 已找回」哦～',
+      tags: ['子华中学', '三彩实验', '第一初中', '第四初中', '安全提醒'],
       meta: {},
     },
   ];
@@ -433,11 +435,15 @@
       </div>
     `;
 
-    // 双校用户分布与频道热度可视化条
+    // 四校用户分布与频道热度可视化条
     const totalU = Math.max(1, state.users.length);
+    const hasYichu = (s) => /第一初|一初|巩义一中/.test(String(s || ''));
+    const hasSichu = (s) => /第四初|四初|巩义四中/.test(String(s || ''));
     const zihuaU = state.users.filter((u) => String(u.college || '').includes('子华')).length;
     const sancaiU = state.users.filter((u) => String(u.college || '').includes('三彩')).length;
-    const otherU = Math.max(0, state.users.length - zihuaU - sancaiU);
+    const yichuU = state.users.filter((u) => hasYichu(u.college)).length;
+    const sichuU = state.users.filter((u) => hasSichu(u.college)).length;
+    const otherU = Math.max(0, state.users.length - zihuaU - sancaiU - yichuU - sichuU);
 
     const typeLabels = {
       confess: '💘 表白墙',
@@ -468,6 +474,14 @@
           <div class="bar-row">
             <div class="bar-meta"><span>三彩实验学校用户</span><span class="tabular-nums">${sancaiU} 人 (${Math.round((sancaiU / totalU) * 100)}%)</span></div>
             <div class="bar-track"><div class="bar-fill" style="width:${Math.round((sancaiU / totalU) * 100)}%;background:#FF9500"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span>第一初级中学用户</span><span class="tabular-nums">${yichuU} 人 (${Math.round((yichuU / totalU) * 100)}%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((yichuU / totalU) * 100)}%;background:#1D4ED8"></div></div>
+          </div>
+          <div class="bar-row">
+            <div class="bar-meta"><span>第四初级中学用户</span><span class="tabular-nums">${sichuU} 人 (${Math.round((sichuU / totalU) * 100)}%)</span></div>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((sichuU / totalU) * 100)}%;background:#EA580C"></div></div>
           </div>
           ${
             otherU > 0
@@ -621,8 +635,12 @@
     else if (state.postFilter === 'pinned') list = list.filter((p) => p.meta && p.meta.pinned);
 
     if (state.postSchool !== 'all') {
-      const kw = state.postSchool === 'zihua' ? '子华' : '三彩';
-      list = list.filter((p) => `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`.includes(kw));
+      const kwsMap = { zihua: ['子华'], sancai: ['三彩'], yichu: ['第一初', '一初', '巩义一中'], sichu: ['第四初', '四初', '巩义四中'] };
+      const kws = kwsMap[state.postSchool] || [];
+      list = list.filter((p) => {
+        const hay = `${p.college || ''} ${p.content || ''} ${(p.tags || []).join(' ')}`;
+        return kws.some((kw) => hay.includes(kw));
+      });
     }
 
     const q = state.postQuery.trim().toLowerCase();
@@ -731,6 +749,8 @@
     let list = state.users.slice();
     if (state.userSchool === 'zihua') list = list.filter((u) => String(u.college || '').includes('子华'));
     else if (state.userSchool === 'sancai') list = list.filter((u) => String(u.college || '').includes('三彩'));
+    else if (state.userSchool === 'yichu') list = list.filter((u) => /第一初|一初|巩义一中/.test(String(u.college || '')));
+    else if (state.userSchool === 'sichu') list = list.filter((u) => /第四初|四初|巩义四中/.test(String(u.college || '')));
     else if (state.userSchool === 'online') list = list.filter(isUserOnline);
 
     const q = state.userQuery.trim().toLowerCase();
@@ -851,8 +871,8 @@
     ctx.font = '500 26px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
     ctx.fillText(sub, W / 2, 444);
 
-    // 子华 × 三彩 双校徽联名磨砂徽章胶囊
-    const pillW = 420;
+    // 子华 × 三彩 × 一初 × 四初 四校徽联名磨砂徽章胶囊
+    const pillW = 640;
     const pillH = 74;
     const pillX = (W - pillW) / 2;
     const pillY = 472;
@@ -869,16 +889,24 @@
     roundRectPath(ctx, pillX, pillY, pillW, pillH, 37);
     ctx.stroke();
 
-    if (state.zihuaImg && state.zihuaImg.complete && state.zihuaImg.naturalWidth > 0) {
-      ctx.drawImage(state.zihuaImg, pillX + 16, pillY + 9, 56, 56);
-    }
-    if (state.sancaiImg && state.sancaiImg.complete && state.sancaiImg.naturalWidth > 0) {
-      ctx.drawImage(state.sancaiImg, pillX + pillW - 72, pillY + 9, 56, 56);
-    }
-    ctx.textAlign = 'center';
+    const posterEmblems = [state.zihuaImg, state.sancaiImg, state.yichuImg, state.sichuImg].filter(
+      (im) => im && im.complete && im.naturalWidth > 0
+    );
+    posterEmblems.forEach((im, idx) => {
+      const ex = pillX + 18 + idx * 42;
+      const ey = pillY + 11;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(ex + 26, ey + 26, 28, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+      ctx.restore();
+      ctx.drawImage(im, ex, ey, 52, 52);
+    });
+    ctx.textAlign = 'left';
     ctx.fillStyle = '#1c1c1e';
-    ctx.font = '800 32px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
-    ctx.fillText('子华 × 三彩', W / 2, pillY + 49);
+    ctx.font = '800 30px -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif';
+    ctx.fillText('子华 × 三彩 × 一初 × 四初', pillX + 210, pillY + 48);
 
     // 底部 Liquid Glass 信息卡（包含网址、电话 18530993088、QQ 1139631444）
     const cardX = 64;
@@ -965,6 +993,14 @@
     const sc = new Image();
     sc.onload = () => { state.sancaiImg = sc; drawPoster(); };
     sc.src = 'icons/school-sancai.png';
+
+    const yc = new Image();
+    yc.onload = () => { state.yichuImg = yc; drawPoster(); };
+    yc.src = 'icons/school-yichu.png';
+
+    const s4 = new Image();
+    s4.onload = () => { state.sichuImg = s4; drawPoster(); };
+    s4.src = 'icons/school-sichu.png';
   }
 
   function switchPanel(name) {
@@ -1077,13 +1113,19 @@
       const v = $('#csIdentityPreset').value;
       if (v === 'official') {
         $('#csAuthorName').value = '纸飞机小助手';
-        $('#csCollege').value = '子华 × 三彩 官方运营';
+        $('#csCollege').value = '四校联校 · 官方运营';
       } else if (v === 'zihua') {
         $('#csAuthorName').value = '子华小助手';
         $('#csCollege').value = '子华中学 · 官方服务';
       } else if (v === 'sancai') {
         $('#csAuthorName').value = '三彩小助手';
         $('#csCollege').value = '三彩实验 · 官方服务';
+      } else if (v === 'yichu') {
+        $('#csAuthorName').value = '一初小助手';
+        $('#csCollege').value = '第一初中 · 官方服务';
+      } else if (v === 'sichu') {
+        $('#csAuthorName').value = '四初小助手';
+        $('#csCollege').value = '第四初中 · 官方服务';
       } else if (v === 'anon') {
         $('#csAuthorName').value = D.pickAnonAlias();
         $('#csCollege').value = '匿名树洞';

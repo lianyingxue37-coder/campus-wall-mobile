@@ -137,12 +137,13 @@ function renderAuthSheet() {
       }
       <div class="school-auth-pill-wrap">
         <div class="school-auth-pill">
-          <span class="school-emblem-pair">
+          <span class="school-emblem-stack">
             <img src="icons/school-zihua.png" alt="子华" width="20" height="20" />
-            <span class="emblem-x">×</span>
             <img src="icons/school-sancai.png" alt="三彩" width="20" height="20" />
+            <img src="icons/school-yichu.png" alt="一初" width="20" height="20" />
+            <img src="icons/school-sichu.png" alt="四初" width="20" height="20" />
           </span>
-          <span>纸飞机 · 子华 × 三彩联校社区</span>
+          <span>纸飞机 · 四校联校社区</span>
         </div>
       </div>
       <div class="hub-segment-wrap" style="padding: 0 0 12px;">
@@ -190,8 +191,14 @@ function renderAuthSheet() {
             <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '三彩实验' ? 'active' : ''}" data-auth-school="三彩实验">
               <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
             </button>
-            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '其他学校' ? 'active' : ''}" data-auth-school="其他学校">
-              其他学校
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '第一初中' ? 'active' : ''}" data-auth-school="第一初中">
+              <img src="icons/school-yichu.png" alt="" width="16" height="16" />第一初中
+            </button>
+            <button type="button" class="school-pick-btn lg-tactile ${ui.authSchool === '第四初中' ? 'active' : ''}" data-auth-school="第四初中">
+              <img src="icons/school-sichu.png" alt="" width="16" height="16" />第四初中
+            </button>
+            <button type="button" class="school-pick-btn school-pick-other lg-tactile ${ui.authSchool === '其他学校' ? 'active' : ''}" data-auth-school="其他学校">
+              其他学校 / 周边同学
             </button>
           </div>
           <label class="field-label">年级与班级（可选）</label>
@@ -294,8 +301,14 @@ function renderEditProfileSheet(me, gradeVal) {
                  <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '三彩实验' ? 'active' : ''}" data-edit-school="三彩实验">
                    <img src="icons/school-sancai.png" alt="" width="16" height="16" />三彩实验
                  </button>
-                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '其他学校' ? 'active' : ''}" data-edit-school="其他学校">
-                   其他学校
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '第一初中' ? 'active' : ''}" data-edit-school="第一初中">
+                   <img src="icons/school-yichu.png" alt="" width="16" height="16" />第一初中
+                 </button>
+                 <button type="button" class="school-pick-btn lg-tactile ${ui.editSchool === '第四初中' ? 'active' : ''}" data-edit-school="第四初中">
+                   <img src="icons/school-sichu.png" alt="" width="16" height="16" />第四初中
+                 </button>
+                 <button type="button" class="school-pick-btn school-pick-other lg-tactile ${ui.editSchool === '其他学校' ? 'active' : ''}" data-edit-school="其他学校">
+                   其他学校 / 周边同学
                  </button>
                </div>
                <label class="field-label">年级与班级（可选）</label>

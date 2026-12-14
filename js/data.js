@@ -78,14 +78,14 @@
   ];
 
   const CAMPUS_PULSE = [
-    { id: 'p1', tag: '子华×三彩', text: '双校联名纸飞机上线，发帖自动亮校徽', tone: 'blue', actionCat: 'study' },
+    { id: 'p1', tag: '四校联校', text: '子华×三彩×一初×四初联校上线，发帖自动亮校徽', tone: 'blue', actionCat: 'study' },
     { id: 'p2', tag: '失物急寻', text: '食堂靠窗区拾获蓝牙耳机待认领', tone: 'orange', actionPostId: 'post_lost_1' },
     { id: 'p3', tag: '热议投票', text: '周五放学联校运动最想约哪一项？', tone: 'pink', actionPostId: 'post_poll_1' },
     { id: 'p4', tag: '放学拼车', text: '周五 17:30 校门口回市区剩 2 座', tone: 'indigo', actionPostId: 'post_car_1' },
   ];
 
   const HOT_SEARCHES = [
-    '子华中学', '三彩实验', '操场晚霞', '校门口', '羽毛球搭子', '中考笔记', '校园卡', '纸飞机'
+    '子华中学', '三彩实验', '第一初中', '第四初中', '操场晚霞', '校门口', '羽毛球搭子', '中考笔记', '校园卡', '纸飞机'
   ];
 
   const ANON_NAMES = [
@@ -178,13 +178,13 @@
           type: 'poll',
           authorId: 'u_other_2',
           author: '纸飞机小助手',
-          college: '子华 × 三彩 联校服务',
+          college: '四校联校服务',
           avatarBg: '#007AFF',
           avatarText: '纸',
           isAnonymous: false,
           createdAt: now - 42 * 60 * 1000,
-          content: '【双校周末话题投票】这周六下午子华和三彩的同学一起约活动，大家最想参加哪一个？投完票可以直接在评论区留年级组队！',
-          tags: ['子华×三彩', '校园投票', '周末约伴'],
+          content: '【四校周末话题投票】这周六下午子华、三彩、一初和四初的同学一起约活动，大家最想参加哪一个？投完票可以直接在评论区留年级组队！',
+          tags: ['四校联校', '校园投票', '周末约伴'],
           media: [],
           meta: {
             endsIn: '剩 2 天 14 小时',

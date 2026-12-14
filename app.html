@@ -12,10 +12,10 @@
   <link rel="manifest" href="manifest.webmanifest" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
-  <title>纸飞机 · 子华 × 三彩校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.14" />
-  <link rel="stylesheet" href="styles/app.css?v=2.12.14" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.12.14" />
+  <title>纸飞机 · 四校联校校园墙</title>
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.13.0" />
+  <link rel="stylesheet" href="styles/app.css?v=2.13.0" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.13.0" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -48,9 +48,13 @@
         <div class="topbar-title-group">
           <span class="topbar-title" id="topbarTitle">纸飞机</span>
           <span class="topbar-campus school-mini-chip">
-            <img src="icons/school-zihua.png" alt="子华" width="16" height="16" />
-            <img src="icons/school-sancai.png" alt="三彩" width="16" height="16" />
-            <span>子华×三彩</span>
+            <span class="school-emblem-stack sm">
+              <img src="icons/school-zihua.png" alt="子华" width="15" height="15" />
+              <img src="icons/school-sancai.png" alt="三彩" width="15" height="15" />
+              <img src="icons/school-yichu.png" alt="一初" width="15" height="15" />
+              <img src="icons/school-sichu.png" alt="四初" width="15" height="15" />
+            </span>
+            <span>四校联校</span>
           </span>
         </div>
         <div class="topbar-actions">
@@ -86,9 +90,11 @@
               <div class="x-brand-center">
                 <img src="icons/icon-192.png" alt="纸飞机" width="24" height="24" class="x-brand-icon" />
                 <span class="x-brand-name">纸飞机</span>
-                <span class="x-school-mini">
+                <span class="x-school-mini school-emblem-stack xs">
                   <img src="icons/school-zihua.png" alt="子华" width="15" height="15" />
                   <img src="icons/school-sancai.png" alt="三彩" width="15" height="15" />
+                  <img src="icons/school-yichu.png" alt="一初" width="15" height="15" />
+                  <img src="icons/school-sichu.png" alt="四初" width="15" height="15" />
                 </span>
               </div>
               <div class="header-icon-row" style="gap:6px">
@@ -121,11 +127,11 @@
           <!-- 紧凑校园实时公告条 -->
           <div class="pulse-strip" id="pulseStrip"></div>
 
-          <!-- 精简双校 + 分类筛选带 -->
+          <!-- 精简四校 + 分类筛选带 -->
           <div class="x-filter-ribbon">
             <div class="school-filter-row" id="schoolFilterRow" role="group" aria-label="按学校筛选">
               <button type="button" class="school-filter-chip active lg-tactile" data-school-filter="all">
-                <span>全部双校</span>
+                <span>全部四校</span>
               </button>
               <button type="button" class="school-filter-chip lg-tactile" data-school-filter="zihua">
                 <img src="icons/school-zihua.png" alt="" width="15" height="15" />
@@ -134,6 +140,14 @@
               <button type="button" class="school-filter-chip lg-tactile" data-school-filter="sancai">
                 <img src="icons/school-sancai.png" alt="" width="15" height="15" />
                 <span>三彩实验</span>
+              </button>
+              <button type="button" class="school-filter-chip lg-tactile" data-school-filter="yichu">
+                <img src="icons/school-yichu.png" alt="" width="15" height="15" />
+                <span>第一初中</span>
+              </button>
+              <button type="button" class="school-filter-chip lg-tactile" data-school-filter="sichu">
+                <img src="icons/school-sichu.png" alt="" width="15" height="15" />
+                <span>第四初中</span>
               </button>
               <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="margin-left:auto;color:var(--hig-blue)">
                 <span>+ 找同学</span>
@@ -614,36 +628,36 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.12.14"></script>
-  <script src="js/config.js?v=2.12.14"></script>
-  <script src="js/feedback.js?v=2.12.14"></script>
-  <script src="js/moderation.js?v=2.12.14"></script>
-  <script src="js/supabase-client.js?v=2.12.14"></script>
-  <script src="js/data.js?v=2.12.14"></script>
-  <script src="js/confirmation.js?v=2.12.14"></script>
+  <script src="glass/liquid-glass.js?v=2.13.0"></script>
+  <script src="js/config.js?v=2.13.0"></script>
+  <script src="js/feedback.js?v=2.13.0"></script>
+  <script src="js/moderation.js?v=2.13.0"></script>
+  <script src="js/supabase-client.js?v=2.13.0"></script>
+  <script src="js/data.js?v=2.13.0"></script>
+  <script src="js/confirmation.js?v=2.13.0"></script>
   <!-- 主应用：按顺序加载，共享同一个全局作用域（说明见 js/app/core.js 顶部），main.js 必须最后 -->
-  <script src="js/app/core.js?v=2.12.14"></script>
-  <script src="js/app/shell.js?v=2.12.14"></script>
-  <script src="js/app/motion.js?v=2.12.14"></script>
-  <script src="js/app/motion-pack.js?v=2.12.14"></script>
-  <script src="js/app/navigation.js?v=2.12.14"></script>
-  <script src="js/app/live-list.js?v=2.12.14"></script>
-  <script src="js/app/notifications.js?v=2.12.14"></script>
-  <script src="js/app/feed.js?v=2.12.14"></script>
-  <script src="js/app/tabs.js?v=2.12.14"></script>
-  <script src="js/app/compose.js?v=2.12.14"></script>
-  <script src="js/app/posts.js?v=2.12.14"></script>
-  <script src="js/app/social.js?v=2.12.14"></script>
-  <script src="js/vendor/qrcode-generator.js?v=2.12.14"></script>
-  <script src="js/app/share-card.js?v=2.12.14"></script>
-  <script src="js/app/account.js?v=2.12.14"></script>
-  <script src="js/app/settings.js?v=2.12.14"></script>
-  <script src="js/app/ai-chat.js?v=2.12.14"></script>
-  <script src="js/app/ai-subscription.js?v=2.12.14"></script>
-  <script src="js/app/alerts.js?v=2.12.14"></script>
-  <script src="js/app/sync.js?v=2.12.14"></script>
-  <script src="js/app/game.js?v=2.12.14"></script>
-  <script src="js/app/events.js?v=2.12.14"></script>
-  <script src="js/app/main.js?v=2.12.14"></script>
+  <script src="js/app/core.js?v=2.13.0"></script>
+  <script src="js/app/shell.js?v=2.13.0"></script>
+  <script src="js/app/motion.js?v=2.13.0"></script>
+  <script src="js/app/motion-pack.js?v=2.13.0"></script>
+  <script src="js/app/navigation.js?v=2.13.0"></script>
+  <script src="js/app/live-list.js?v=2.13.0"></script>
+  <script src="js/app/notifications.js?v=2.13.0"></script>
+  <script src="js/app/feed.js?v=2.13.0"></script>
+  <script src="js/app/tabs.js?v=2.13.0"></script>
+  <script src="js/app/compose.js?v=2.13.0"></script>
+  <script src="js/app/posts.js?v=2.13.0"></script>
+  <script src="js/app/social.js?v=2.13.0"></script>
+  <script src="js/vendor/qrcode-generator.js?v=2.13.0"></script>
+  <script src="js/app/share-card.js?v=2.13.0"></script>
+  <script src="js/app/account.js?v=2.13.0"></script>
+  <script src="js/app/settings.js?v=2.13.0"></script>
+  <script src="js/app/ai-chat.js?v=2.13.0"></script>
+  <script src="js/app/ai-subscription.js?v=2.13.0"></script>
+  <script src="js/app/alerts.js?v=2.13.0"></script>
+  <script src="js/app/sync.js?v=2.13.0"></script>
+  <script src="js/app/game.js?v=2.13.0"></script>
+  <script src="js/app/events.js?v=2.13.0"></script>
+  <script src="js/app/main.js?v=2.13.0"></script>
 </body>
 </html>

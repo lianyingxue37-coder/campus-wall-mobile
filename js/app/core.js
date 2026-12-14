@@ -61,7 +61,34 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.12.14';
+const APP_VERSION = '2.13.0';
+
+// ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────
+const SCHOOL_CATALOG = [
+  { id: 'zihua', name: '子华中学', short: '子华', fullName: '巩义市子华初级中学', icon: 'icons/school-zihua.png', keywords: ['子华'] },
+  { id: 'sancai', name: '三彩实验', short: '三彩', fullName: '巩义市三彩实验学校', icon: 'icons/school-sancai.png', keywords: ['三彩'] },
+  { id: 'yichu', name: '第一初中', short: '一初', fullName: '巩义市第一初级中学', icon: 'icons/school-yichu.png', keywords: ['第一初', '一初', '巩义一中'] },
+  { id: 'sichu', name: '第四初中', short: '四初', fullName: '巩义市第四初级中学', icon: 'icons/school-sichu.png', keywords: ['第四初', '四初', '巩义四中'] },
+];
+
+function getSchoolById(id) {
+  return SCHOOL_CATALOG.find((s) => s.id === id) || null;
+}
+
+function textMatchesSchoolId(text, schoolId) {
+  const sc = getSchoolById(schoolId);
+  if (!sc) return false;
+  const hay = String(text || '');
+  return sc.keywords.some((kw) => hay.includes(kw));
+}
+
+function detectSchoolFromText(text) {
+  const hay = String(text || '');
+  if (!hay) return null;
+  const matched = SCHOOL_CATALOG.filter((sc) => sc.keywords.some((kw) => hay.includes(kw)));
+  // 仅当明确归属单校时返回（避免「子华 × 三彩 × 一初 × 四初」联校文案误标单校徽）
+  return matched.length === 1 ? matched[0] : null;
+}
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
@@ -205,7 +232,7 @@ const ui = {
   activeTab: 'feed',
   feedScope: 'all',        // 'all' 推荐 | 'friends' 好友
   feedCategory: 'all',
-  feedSchool: 'all',       // 'all' | 'zihua' | 'sancai'
+  feedSchool: 'all',       // 'all' | 'zihua' | 'sancai' | 'yichu' | 'sichu'
   feedSort: 'latest',
   hubTab: 'market',
   hubFilter: '全部',
@@ -216,7 +243,7 @@ const ui = {
   authMode: 'login',       // 'login' | 'register'
   authWelcome: false,      // 登录页是不是打开 App 时自动弹出的那一次
   authChannel: 'phone',    // 'phone' | 'email'
-  authSchool: '子华中学',   // '子华中学' | '三彩实验' | '其他学校'
+  authSchool: '子华中学',   // '子华中学' | '三彩实验' | '第一初中' | '第四初中' | '其他学校'
   editSchool: '子华中学',
   editAvatarBg: '#007AFF',
   editAvatarUrl: '',

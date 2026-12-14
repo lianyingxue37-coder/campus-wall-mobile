@@ -307,11 +307,8 @@ function renderUserProfileSheet(uid) {
   const u = resolveUserProfile(uid);
   const { relation, row } = getFriendshipWith(uid);
   const online = isUserOnline(u.last_seen_at);
-  const schoolCls = String(u.college || '').includes('子华')
-    ? 'zihua'
-    : String(u.college || '').includes('三彩')
-    ? 'sancai'
-    : '';
+  const detectedSc = detectSchoolFromText(u.college || '');
+  const schoolCls = detectedSc ? detectedSc.id : '';
   const userPosts = appState.posts.filter((p) => p.authorId === uid && !p.isAnonymous);
   const userLikes = userPosts.reduce((s, p) => s + (p.likes || 0), 0);
 
@@ -362,7 +359,7 @@ function renderUserProfileSheet(uid) {
           ${isOfficialProfile(u) ? '<span class="official-content-pill">官方</span>' : renderSchoolBadge(u.college)}
           ${relation === 'friend' ? '<span class="verified-chip">✓ 好友</span>' : ''}
         </div>
-        <div class="profile-college">${esc(isOfficialProfile(u) ? '纸飞机官方 · 全双校同步' : u.college || '子华×三彩同学')}</div>
+        <div class="profile-college">${esc(isOfficialProfile(u) ? '纸飞机官方 · 全四校同步' : u.college || '四校联校同学')}</div>
         <div class="x-user-bio">${esc(u.bio || '这位同学很酷，还没有写个性签名～')}</div>
         <div style="display:flex;gap:16px;font-size:13px;color:var(--hig-text-3)" class="tabular-nums">
           <span><strong style="color:var(--hig-text-1)">${userPosts.length}</strong> 条公开动态</span>
