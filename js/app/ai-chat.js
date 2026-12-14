@@ -532,11 +532,13 @@ function renderAiStatusStrip() {
   const rem = Math.max(0, Math.min(lim, Number(st && st.remaining_tokens != null ? st.remaining_tokens : lim)));
   const pct = Math.max(2, Math.round((rem / lim) * 100));
   const isLow = pct <= 18;
-  const plan = isSub ? (st.is_official ? '官方特权 · 今日剩' : '已订阅 · 今日剩') : '免费额度 · 本周剩';
-  const quota = st ? `${formatTok(rem)} / ${formatTok(lim)}` : '每周免费 10万 tok';
+  const trial = !isSub && st?.period === 'trial';
+  const plan = isSub ? (st.is_official ? '官方特权 · 今日剩' : '已订阅 · 今日剩') : trial ? '体验卡剩' : '免费额度 · 本周剩';
+  const quota = trial ? trialBalance(rem) : st ? `${formatTok(rem)} / ${formatTok(lim)}` : '每周免费 10万 tok';
   strip.innerHTML = `
       <div class="ai-quota-meta">
         <span class="ai-quota-label tabular-nums"><span>${st ? plan : 'DeepSeek 大模型'}</span> <span>${esc(quota)}</span></span>
+        ${trial && st.trial_expires_at ? `<span class="trial-until">${trialDate(st.trial_expires_at)} 到期（北京时间）</span>` : ''}
         <div class="ai-quota-bar-track"><div class="ai-quota-bar-fill ${isLow ? 'low' : ''}" style="width:${pct}%"></div></div>
       </div>
       <div class="ai-mode-seg" role="group" aria-label="对话模式">
@@ -822,8 +824,8 @@ async function streamAiReply(request) {
         if (!ownsAiRequest(request)) return;
         if (!reply.content) showAiProgress(deepThink ? '深度思考中' : '思考中');
         if (meta?.quota) {
-          const { used_tokens, limit_tokens, remaining_tokens, period, is_sub } = meta.quota;
-          ui.ai.status = { ...ui.ai.status, used_tokens, limit_tokens, remaining_tokens, period, is_sub };
+          const { used_tokens, limit_tokens, remaining_tokens, period, is_sub, trial_expires_at } = meta.quota;
+          ui.ai.status = { ...ui.ai.status, used_tokens, limit_tokens, remaining_tokens, period, is_sub, trial_expires_at };
           renderAiStatusStrip();
         } else if (meta?.remainingTokens != null && ui.ai.status) {
           ui.ai.status.remaining_tokens = Number(meta.remainingTokens);

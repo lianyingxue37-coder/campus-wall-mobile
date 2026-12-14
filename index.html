@@ -11,6 +11,7 @@
   <title>纸飞机 · 子华 × 三彩校园墙</title>
   <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.14" />
   <link rel="stylesheet" href="styles/landing.css?v=2.12.14" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.12.14" />
 </head>
 <body class="landing">
   <!-- 顶部悬浮液态玻璃导航岛（网站根本交互） -->
@@ -37,6 +38,23 @@
   </header>
 
   <main id="top">
+    <section class="flight-landing" id="inviteLanding" aria-labelledby="inviteGreeting" hidden>
+      <div class="flight-letter">
+        <div class="flight-scene">
+          <img src="icons/invite-flight.webp" width="1600" height="900" alt="蓝色纸飞机从子华飞向三彩" loading="lazy" />
+          <div class="flight-route" aria-hidden="true"><b>子华</b><i></i><b>三彩</b></div>
+        </div>
+        <div class="flight-letter-body">
+          <p class="flight-eyebrow"><span aria-hidden="true"></span> 校园邀请函</p>
+          <h1 id="inviteGreeting" aria-live="polite"><bdi id="inviteNickname">一位同学</bdi><br />邀请你加入纸飞机</h1>
+          <p class="flight-intro">捡到的校卡、没解出的题，或是放学时的晚霞。来和两所学校的同学聊聊。</p>
+          <a class="flight-cta lg-tactile" id="inviteJoin" href="app.html">注册纸飞机账号
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </a>
+          <p class="flight-fineprint" id="inviteTerms">新同学首次正常发帖或评论，邀请人可得一张大肥鱼体验卡，每月最多 3 张。</p>
+        </div>
+      </div>
+    </section>
     <!-- ═══ HERO + 自动演示舞台 ═══ -->
     <section class="hero" id="demo">
       <div class="hero-copy reveal">
@@ -288,6 +306,9 @@
   </footer>
 
   <script src="glass/liquid-glass.js?v=2.12.14"></script>
+  <script src="js/config.js?v=2.12.14"></script>
+  <script src="js/supabase-client.js?v=2.12.14"></script>
+  <script src="js/invite-link.js?v=2.12.14"></script>
   <script src="js/landing.js?v=2.12.14"></script>
 </body>
 </html>

@@ -311,8 +311,12 @@
   async function requestJson(endpoint, options = {}, _retriedAuth = false) {
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
-    const { retrySafe, ...requestOptions } = options;
+    const { retrySafe, expectedUid, ...requestOptions } = options;
     if (!_retriedAuth) await keepTokenFresh(endpoint);
+    // 续期会让出执行权。绑定、用卡等操作不能借到另一个标签页刚登录的账号。
+    if (expectedUid !== undefined && (!expectedUid || getSession()?.user?.id !== expectedUid)) {
+      throw new Error('登录账号已变更，请刷新后再试');
+    }
     const init = {
       ...requestOptions,
       headers: authHeaders(options.headers || {}),
@@ -341,12 +345,28 @@
     return data;
   }
 
-  function rpc(name, payload = {}, retrySafe = true) {
+  // 公开邀请页只用匿名凭据。即使浏览器已登录，也不续期或转发那个账号的会话。
+  async function previewInvitation(code) {
+    const { enabled, anonKey } = getConfig();
+    if (!enabled) throw new Error('云端服务未配置');
+    const res = await fetchAcrossRoutes('/rest/v1/rpc/campus_invite_preview', {
+      method: 'POST',
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_code: code }),
+      referrerPolicy: 'no-referrer',
+      credentials: 'omit',
+    }, true);
+    if (!res.ok) throw new Error('暂时无法读取邀请');
+    return res.json();
+  }
+
+  function rpc(name, payload = {}, retrySafe = true, expectedUid) {
     return requestJson(`/rest/v1/rpc/${name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       retrySafe,
+      expectedUid,
     });
   }
 
@@ -1125,6 +1145,7 @@
     uploadPrivatePostImage,
     resolvePostMedia,
     rpc,
+    previewInvitation,
     mutationId,
     updatePostInteraction,
     submitReport,

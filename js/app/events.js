@@ -58,6 +58,8 @@ const PHONE_CLICK_HANDLERS = [
   handleSearchClick,            // feed.js
   handleComposeMediaClick,      // compose.js
   handleReportClick,            // posts.js
+  CampusInvites.click,          // invites.js
+  handleTrialCardClick,         // trial-wallet.js
   handleAccountClick,           // account.js
   handleComposeSwitchClick,     // compose.js
   handleProfileBadgeClick,      // account.js
@@ -442,6 +444,7 @@ function bindEvents() {
   });
   window.addEventListener('online', () => {
     syncOfflineBanner();
+    CampusInvites.resume();
     notifyToast('网络已恢复，正在同步最新动态', 'green');
     if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
   });

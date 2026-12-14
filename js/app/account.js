@@ -27,7 +27,7 @@ function promptSignUpOnLaunch() {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
   if (getActiveUser() || ui.activeSheet || location.hash) return;
   try {
-    if (sessionStorage.getItem(AUTH_WELCOME_KEY)) return;
+    if (sessionStorage.getItem(AUTH_WELCOME_KEY) && !window.CampusInviteLink?.current()) return;
     sessionStorage.setItem(AUTH_WELCOME_KEY, '1');
   } catch {}
   openAuthSheet('register', { welcome: true });
@@ -67,6 +67,7 @@ function resetToGuest({ closeSheets = true } = {}) {
   ui.ai.deepThink = false;
   // 当前付款单、订单列表、倒计时、到账轮询都属于上一个账号
   resetAiPayState();
+  CampusInvites.reset();
   $('#aiChatInput').value = '';
   $('#chatInput').value = '';
   ui.chatDrafts = {};
@@ -129,7 +130,9 @@ function renderAuthSheet() {
   const resume = ui.authResume;
   $('#authSheetBody').innerHTML = `
       ${
-        ui.authWelcome
+        isReg && window.CampusInviteLink?.current()
+          ? '<p class="auth-welcome-lead flight-auth">收到同学的邀请<br />用新账号注册，首次发帖或评论后，邀请人有机会得体验卡。</p>'
+          : ui.authWelcome
           ? `<p class="auth-welcome-lead">注册后就能发帖、评论和私信同学。<br />已有账号就点「登录账号」。</p>`
           : resume
             ? `<p class="auth-welcome-lead">登录后回到刚才的「${esc(resume.label)}」，已经填好的内容不会丢。</p>`
@@ -402,8 +405,9 @@ function handleAccountClick(e) {
     btn.disabled = true;
     btn.textContent = ui.authMode === 'register' ? '正在注册...' : '正在登录...';
 
+    const registering = ui.authMode === 'register';
     const task =
-      ui.authMode === 'register'
+      registering
         ? Cloud.signUp({
             account,
             channel,
@@ -415,12 +419,13 @@ function handleAccountClick(e) {
         : Cloud.signIn(account, password, channel);
 
     task
-      .then(() => {
+      .then((result) => {
         const resume = ui.authResume;
         ui.authResume = null;
         ui.authForm = null;
         // 登录前留下的付款状态（比如登录失效后没清干净）一律不带给新账号
         resetAiPayState();
+        CampusInvites.afterAuth(registering, result);
         // 从别的页面（比如帖子详情、大肥鱼对话）点进来登录的：退回那一页，写到一半的内容还在
         if (resume && hasSheetToReturnTo()) goBackOneLevel();
         else closeAllSheets();
@@ -431,7 +436,7 @@ function handleAccountClick(e) {
         syncFromCloud(true);
         const meNow = getActiveUser();
         notifyToast(
-          ui.authMode === 'register'
+          registering
             ? `注册成功，欢迎 ${meNow ? meNow.name : ''}`
             : `欢迎回来，${meNow ? meNow.name : ''}`,
           'green'

@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="glass/liquid-glass.css?v=2.12.14" />
   <link rel="stylesheet" href="styles/admin.css?v=2.12.14" />
   <link rel="stylesheet" href="styles/confirmation.css?v=2.12.14" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.12.14" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -399,6 +400,20 @@
             </div>
           </div>
         </div>
+        <div class="card-box invite-admin" id="inviteAdmin" hidden>
+          <div class="card-head">
+            <div>
+              <h2>邀请与体验卡</h2>
+              <p>按邀请人汇总。首次正常发帖或评论后发卡，每人每月最多 3 张。作废记录仍计入已发卡数。</p>
+            </div>
+          </div>
+          <form id="inviteSearch" role="search">
+            <input type="search" class="field-input" maxlength="64" placeholder="邀请人昵称或完整用户 ID" aria-label="按昵称或用户 ID 查找邀请人" id="inviteQuery" />
+            <button type="submit" class="invite-search-btn">查询</button>
+          </form>
+          <div id="inviteAdminStatus" role="status"></div>
+          <div id="inviteAdminList"></div>
+        </div>
       </section>
 
       <!-- PANEL 5：冷启动推广海报生成器（含电话 18530993088 & 官方 QQ 群 1139631444） -->
@@ -549,6 +564,7 @@
   <script src="js/supabase-client.js?v=2.12.14"></script>
   <script src="js/data.js?v=2.12.14"></script>
   <script src="js/confirmation.js?v=2.12.14"></script>
+  <script src="js/admin-invites.js?v=2.12.14"></script>
   <script src="js/admin.js?v=2.12.14"></script>
 </body>
 </html>

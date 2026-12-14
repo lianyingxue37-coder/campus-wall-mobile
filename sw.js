@@ -3,7 +3,7 @@
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.12.14';
+const CACHE_NAME = 'campus-wall-invites-v2.12.14';
 const ASSETS = [
   './manifest.webmanifest',
   './admin-manifest.webmanifest',
@@ -11,9 +11,13 @@ const ASSETS = [
   './glass/liquid-glass.js?v=2.12.14',
   './styles/app.css?v=2.12.14',
   './styles/confirmation.css?v=2.12.14',
+  './styles/invites.css?v=2.12.14',
+  './icons/invite-flight.webp',
   './styles/landing.css?v=2.12.14',
   './styles/admin.css?v=2.12.14',
   './js/config.js?v=2.12.14',
+  './js/invite-link.js?v=2.12.14',
+  './js/app/invites.js?v=2.12.14',
   './js/feedback.js?v=2.12.14',
   './js/moderation.js?v=2.12.14',
   './js/supabase-client.js?v=2.12.14',
@@ -36,6 +40,7 @@ const ASSETS = [
   './js/app/account.js?v=2.12.14',
   './js/app/settings.js?v=2.12.14',
   './js/app/ai-chat.js?v=2.12.14',
+  './js/app/trial-wallet.js?v=2.12.14',
   './js/app/ai-subscription.js?v=2.12.14',
   './js/app/alerts.js?v=2.12.14',
   './js/app/sync.js?v=2.12.14',
@@ -43,6 +48,7 @@ const ASSETS = [
   './js/app/events.js?v=2.12.14',
   './js/app/main.js?v=2.12.14',
   './js/landing.js?v=2.12.14',
+  './js/admin-invites.js?v=2.12.14',
   './js/admin.js?v=2.12.14',
   './icons/icon-180.png',
   './icons/icon-192.png',

@@ -967,12 +967,15 @@
     sc.src = 'icons/school-sancai.png';
   }
 
+  const inviteAdmin = createInviteAdmin(Cloud, esc);
+
   function switchPanel(name) {
     state.panel = name;
     $$('.admin-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${name}`));
     $$('#adminNavTabs .lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
     window.LiquidGlass && window.LiquidGlass.syncTabGroup($('#adminNavTabs'));
     if (name === 'poster') drawPoster();
+    if (name === 'aipay') inviteAdmin.open();
   }
 
   async function enterDashboard() {
@@ -1042,6 +1045,7 @@
       $('#adminThemeBtn').textContent = document.body.classList.contains('theme-dark') ? '☀️' : '🌙';
     });
     $('#adminLogoutBtn').addEventListener('click', () => {
+      inviteAdmin.reset();
       Cloud.signOut();
       $('#adminApp').classList.add('hidden');
       $('#authGate').classList.remove('hidden');

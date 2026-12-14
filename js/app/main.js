@@ -78,8 +78,10 @@ function init() {
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
     syncFromCloud(true);
     syncCloudConfig();
+    CampusInvites.resume();
     // 切回前台（离屏超 10 秒）自动静默拉取最新帖子与消息
     document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') CampusInvites.resume();
       if (document.visibilityState === 'visible' && ui.activeSheet === 'chatSheet' && chatAtEnd()) reachChatEnd();
       if (document.visibilityState === 'visible' && Date.now() - ui.lastCloudSyncAt > 10000) {
         syncFromCloud(true);

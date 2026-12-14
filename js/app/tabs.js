@@ -447,6 +447,7 @@ function renderProfile() {
       </div>`;
 
   $('#profileWrap').innerHTML = `
+      ${me && !IN_SHOWCASE ? '<div id="inviteNotice" role="status"></div>' : ''}
       <div class="school-collab-card">
         <div class="school-collab-logos">
           <img class="school-collab-emblem" src="icons/school-zihua.png" alt="巩义市子华初级中学" />
@@ -460,6 +461,7 @@ function renderProfile() {
       </div>
 
       ${accountCardHtml}
+      ${me && !IN_SHOWCASE ? '<div id="inviteProfile"></div>' : ''}
 
       <div class="settings-group-title">快捷偏好</div>
       <div class="settings-group">
@@ -558,6 +560,7 @@ function renderProfile() {
       </div>
     `;
 
+  if (me && !IN_SHOWCASE) CampusInvites.mount();
   LG.bindTabs($('#profileWrap'));
   requestAnimationFrame(() => LG.syncTabGroup($('#profileTabs')));
 }
