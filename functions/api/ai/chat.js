@@ -34,6 +34,19 @@ const ROLEPLAY_NAME_MAX = 12;
 const ROLEPLAY_PERSONA_MIN = 10;
 const ROLEPLAY_PERSONA_MAX = 500;
 
+// 识别计算/数理化/代码类问题：平时聊天默认走 chat，遇到此类问题自动小幅提档（配置 AI_MODEL_STEM 时走 low 档推理）
+const STEM_CODE_RE = /```|(?:python|javascript|typescript|html|css|sql|java|c\+\+|react|node\.js|代码|编程|函数|算法|报错|bug|调试|方程|不等式|二次函数|勾股|几何|求证|证明|因式分解|化简|计算题|物理|化学|电路|力学|压强|浮力|相对分子质量|化学方程式)|(?:\d+\s*[\+\-\*\/=×÷\^]\s*\d+)/i;
+
+function isStemOrCodePrompt(messages) {
+  const last = Array.isArray(messages) && messages.length ? messages[messages.length - 1] : null;
+  return Boolean(last && last.role === 'user' && STEM_CODE_RE.test(String(last.content || '')));
+}
+
+// 深度思考档位严格限制在 medium / high，绝不超过官方 high 档
+function normalizeThinkLevel(raw) {
+  return String(raw || '').toLowerCase() === 'high' ? 'high' : 'medium';
+}
+
 // 只接受字符串，去掉换行以外的控制字符；人设太短或缺失时视为没开角色扮演
 function cleanRoleplay(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -180,16 +193,19 @@ export async function onRequest(context) {
     if (!rp.allowed) {
       return jsonResp(request, 403, {
         code: 'ROLEPLAY_LOCKED',
-        error: rp.reason === 'expired' ? '月卡已到期，角色扮演暂停了。续费月卡后可以接着聊' : '角色扮演是月卡专属，开通月卡后就能用',
+        error: rp.reason === 'expired'
+          ? '订阅已到期，角色扮演已暂停。续费任意套餐即可接着聊'
+          : '角色扮演为订阅专属功能，开通 Plus / Pro / Max / Ultra 任意套餐即可使用',
       });
     }
   }
   const systemPrompt = buildSystemPrompt(roleplay);
 
   const encoder = new TextEncoder();
+  const thinkLevel = normalizeThinkLevel(body && body.deepThinkLevel);
   const inputChars = cleanMessages.reduce((total, message) => total + message.content.length, systemPrompt.length);
   const inputBudget = Math.ceil(inputChars * 1.2) + 24 * cleanMessages.length + 64;
-  const reservedTokens = inputBudget + (body.deepThink ? 1800 : 1000);
+  const reservedTokens = inputBudget + (body.deepThink ? (thinkLevel === 'high' ? 2400 : 1800) : 1000);
 
   const attemptId = globalThis.crypto?.randomUUID?.();
   let scoped = Boolean(attemptId);
@@ -287,24 +303,67 @@ export async function onRequest(context) {
     const limTxt = formatTokWan(quota && quota.limit_tokens);
     return jsonResp(request, 429, {
       code: 'QUOTA_EXCEEDED',
-      error: reason === 'quota_insufficient' ? '剩余额度不足以处理这段对话，请缩短消息或开启新会话' : isSub
-        ? `今天的 ${limTxt} tok 大模型额度已用完，明天零点自动刷新～`
-        : `本周免费的 ${limTxt} tok 额度已用完啦，升级订阅即可解锁每天 100万 tok 畅聊！`,
+      error: reason === 'quota_insufficient'
+        ? '剩余额度不足以处理这段对话，请缩短消息或开启新会话'
+        : isSub
+          ? quota.period === 'plan'
+            ? `本周期的 ${limTxt} tok 总额度已用完，续费或升级套餐即可叠加新额度～`
+            : `今天的 ${limTxt} tok 大模型额度已用完，明天零点自动刷新～`
+          : `本周免费的 ${limTxt} tok 额度已用完啦，开通 Plus（¥1.9 起）即可解锁 1000万+ tok、深度思考与角色扮演！`,
       quota,
     });
   }
 
-  // 2. 转发 DeepSeek 官方大模型 API（开启 stream_options.include_usage 获取精确账单 Token）
+  // 2. 智能模型路由：
+  //    - 普通随聊走 chat；计算/代码类自动小幅提档（若配了 AI_MODEL_STEM 如 4.1-flash 则带 reasoning_effort: low）
+  //    - 深度思考仅订阅可用，支持中档（medium）/ 高档（high）可调，绝不超过官方 high 档
   const wantDeep = Boolean(body && body.deepThink && quota.is_sub);
-  const model = wantDeep ? 'deepseek-reasoner' : 'deepseek-chat';
+  const stemBoost = !wantDeep && !roleplay && isStemOrCodePrompt(cleanMessages);
+  const customReasoningUrl = String(env?.AI_REASONING_API_URL || '').trim();
+  const customReasoningKey = String(env?.AI_REASONING_API_KEY || '').trim();
+  const customDeepModel = String(env?.AI_MODEL_DEEP || '').trim();
+  const customStemModel = String(env?.AI_MODEL_STEM || '').trim();
+  const customChatModel = String(env?.AI_MODEL_CHAT || '').trim();
+
+  let upstreamUrl = DEEPSEEK_API;
+  let upstreamKey = dsKey;
+  let model = customChatModel || 'deepseek-chat';
+  let reasoningEffort = '';
+  let maxTokens = 1000;
+  let temperature = 0.82;
+
+  if (wantDeep) {
+    model = customDeepModel || 'deepseek-reasoner';
+    maxTokens = thinkLevel === 'high' ? 3200 : 2000;
+    temperature = undefined;
+    if (customDeepModel) {
+      reasoningEffort = thinkLevel; // 严格限定 'medium' | 'high'
+      if (customReasoningUrl) upstreamUrl = customReasoningUrl;
+      if (customReasoningKey) upstreamKey = customReasoningKey;
+    }
+  } else if (stemBoost) {
+    maxTokens = 1400;
+    temperature = 0.55;
+    if (customStemModel) {
+      model = customStemModel;
+      reasoningEffort = 'low';
+      if (customReasoningUrl) upstreamUrl = customReasoningUrl;
+      if (customReasoningKey) upstreamKey = customReasoningKey;
+    }
+  }
+
+  const finalSystemPrompt = wantDeep && !customDeepModel
+    ? `${systemPrompt}\n\n【深度思考档位：${thinkLevel === 'high' ? '高档（请进行完整严密的逐步推导与边界验证）' : '中档（请保持清晰高效的推理节奏，重点讲透核心步骤）'}】`
+    : systemPrompt;
 
   const payload = {
     model,
-    messages: [{ role: 'system', content: systemPrompt }, ...cleanMessages],
+    messages: [{ role: 'system', content: finalSystemPrompt }, ...cleanMessages],
     stream: true,
     stream_options: { include_usage: true },
-    max_tokens: wantDeep ? 1800 : 1000,
-    temperature: wantDeep ? undefined : 0.82,
+    max_tokens: maxTokens,
+    ...(temperature !== undefined ? { temperature } : {}),
+    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
   };
 
   if (clientSignal?.aborted) {
@@ -313,10 +372,10 @@ export async function onRequest(context) {
   }
   let dsRes;
   try {
-    dsRes = await fetch(DEEPSEEK_API, {
+    dsRes = await fetch(upstreamUrl, {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${dsKey}`,
+        authorization: `Bearer ${upstreamKey}`,
         'content-type': 'application/json',
         accept: 'text/event-stream',
       },

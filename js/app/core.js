@@ -61,7 +61,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.14.1';
+const APP_VERSION = '2.15.0';
 
 // ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────
 const SCHOOL_CATALOG = [
@@ -92,6 +92,11 @@ function detectSchoolFromText(text) {
 
 function formatTok(n) {
   const v = Math.max(0, Number(n || 0));
+  if (v >= 100000000) {
+    const yi = v / 100000000;
+    const str = Number.isInteger(yi) ? String(yi) : yi.toFixed(2).replace(/\.?0+$/, '');
+    return `${str}亿 tok`;
+  }
   if (v >= 10000) {
     const wan = v / 10000;
     const str = wan >= 100 || Number.isInteger(wan) ? String(Math.round(wan)) : wan.toFixed(1).replace(/\.0$/, '');
@@ -308,15 +313,16 @@ const ui = {
     messages: [],
     sending: false,
     deepThink: false,
+    deepThinkLevel: 'medium', // 'medium' | 'high'，严格不超过官方 high 档
     scenario: '',
     roleplay: null, // 角色扮演权限 { allowed, until, reason }，null 表示还没查到
-    rpEditor: null, // 正在写人设：{ sessionId, name, persona, locked }
+    rpEditor: null, // 正在写人设：{ sessionId, name, icon, tones, greeting, persona }
     celebrate: null, // 刚到账：套餐页顶部翻出开通徽章 { planName, played }
     status: null,
     plans: [],
     codes: [],
     orders: [],
-    selectedPlanId: 'ai_15d',
+    selectedPlanId: 'ai_pro',
     activeOrder: null,
     countdownTimer: 0,
     pollTimer: 0,

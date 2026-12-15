@@ -396,8 +396,9 @@
     }
 
     const planRowsEl = $('#adminPlanPriceRows');
-    if (planRowsEl && state.payPlans.length) {
-      planRowsEl.innerHTML = state.payPlans
+    const activePricePlans = state.payPlans.filter((p) => p.active !== false);
+    if (planRowsEl && activePricePlans.length) {
+      planRowsEl.innerHTML = activePricePlans
         .map(
           (p) => `
         <div style="display:grid;grid-template-columns:1.2fr 0.8fr 0.8fr;gap:8px;align-items:center">

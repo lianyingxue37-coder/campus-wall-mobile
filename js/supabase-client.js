@@ -1031,7 +1031,7 @@
     }
   }
 
-  async function streamAiChat({ messages, deepThink = false, roleplay = null, onDelta, onMeta, signal, requestId = mutationId(), retriedAuth = false }) {
+  async function streamAiChat({ messages, deepThink = false, deepThinkLevel = 'medium', roleplay = null, onDelta, onMeta, signal, requestId = mutationId(), retriedAuth = false }) {
     const cfg = getConfig();
     const sess = getSession();
     if (!sess || !sess.access_token) throw new Error('请先登录纸飞机校园账号');
@@ -1055,7 +1055,13 @@
       try {
         const r = await fetch(endpoints[i], {
           ...reqInit,
-          body: JSON.stringify({ messages, deepThink: Boolean(deepThink), requestId: lineRequestId, ...(roleplay ? { roleplay } : {}) }),
+          body: JSON.stringify({
+            messages,
+            deepThink: Boolean(deepThink),
+            ...(deepThink ? { deepThinkLevel: deepThinkLevel === 'high' ? 'high' : 'medium' } : {}),
+            requestId: lineRequestId,
+            ...(roleplay ? { roleplay } : {}),
+          }),
         });
         const rct = (r.headers.get('content-type') || '').toLowerCase();
         const isEdgeGeoBlock = (r.status === 401 || r.status === 403) && rct.includes('text/html');

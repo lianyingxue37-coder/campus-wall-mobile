@@ -345,6 +345,13 @@ function openEditProfileSheet() {
 
 // 登录 / 注册 / 编辑资料入口、登录表单与退出登录。
 function handleAccountClick(e) {
+  const guestAuthBtn = e.target.closest('[data-guest-auth]');
+  if (guestAuthBtn) {
+    requireAuth(guestAuthBtn.dataset.guestAuth || '使用此功能', () => {
+      if (ui.activeTab === 'profile') renderProfile();
+    });
+    return true;
+  }
   if (e.target.closest('#openLoginBtn')) {
     openAuthSheet('login');
     return true;

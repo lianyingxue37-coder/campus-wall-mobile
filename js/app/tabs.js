@@ -248,13 +248,15 @@ function renderMessages() {
     const aiSubHint =
       aiSt && aiSt.is_sub
         ? aiSt.is_official
-          ? `官方大模型特权 · 今日剩 ${formatTok(aiSt.remaining_tokens)}`
-          : aiSt.expires_at
-            ? `已订阅至 ${new Date(aiSt.expires_at).toLocaleDateString('zh-CN')} · 今日剩 ${formatTok(aiSt.remaining_tokens)} / ${formatTok(aiSt.limit_tokens)}`
-            : `已订阅 · 今日剩 ${formatTok(aiSt.remaining_tokens)} / ${formatTok(aiSt.limit_tokens)}`
+          ? `官方大模型特权 · 剩余 ${formatTok(aiSt.remaining_tokens)}`
+          : aiSt.period === 'plan'
+            ? `${aiSt.tier_name || '已订阅'} · 本周期剩 ${formatTok(aiSt.remaining_tokens)} / ${formatTok(aiSt.limit_tokens)}`
+            : aiSt.expires_at
+              ? `已订阅至 ${new Date(aiSt.expires_at).toLocaleDateString('zh-CN')} · 今日剩 ${formatTok(aiSt.remaining_tokens)}`
+              : `已订阅 · 剩余 ${formatTok(aiSt.remaining_tokens)}`
         : aiSt
           ? `免费版每周 10万 tok · 本周剩 ${formatTok(aiSt.remaining_tokens)}`
-          : `大语言模型（非普通聊天机器人）· 每周免费 10万 tok`;
+          : `DeepSeek 大模型 · 随聊 / 深度思考 / 角色扮演 · 每周免费 10万 tok`;
     const fishCardHtml = `
         <article class="fish-entry-card lg-tactile" id="openAiFishMsgCard">
           <img class="fish-entry-avatar" src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" />
@@ -269,13 +271,13 @@ function renderMessages() {
           <span style="font-size:13px;font-weight:700;color:var(--hig-blue);flex-shrink:0">开聊 ›</span>
         </article>`;
 
-    // 游客：直接给登录入口，说清登录后能做什么，不显示成「已登录但没消息」
+    // 游客：顶部同样展示蓝色大肥鱼入口（点开可预览随聊/深度思考/角色扮演，发消息时引导登录）
     if (!me && !IN_SHOWCASE) {
-      listEl.innerHTML = `
+      listEl.innerHTML = `${fishCardHtml}
           <div class="empty-box">
             <div style="font-size:28px;margin-bottom:8px" aria-hidden="true">💬</div>
             <div style="font-weight:700;color:var(--hig-text-1);margin-bottom:6px">登录后才能私信同学</div>
-            <div style="margin-bottom:14px">登录后可以和好友 1V1 私信，收到闲置、失物的询问，也能和蓝色大肥鱼聊天。</div>
+            <div style="margin-bottom:14px">登录后可以和好友 1V1 私信、发送私密图片，收到闲置、失物的询问，也能和蓝色大肥鱼畅聊。</div>
             <button type="button" class="cta-chip blue lg-tactile" id="openLoginBtn" style="min-height:44px;padding:0 20px">登录后查看私信</button>
           </div>`;
       return;
@@ -462,7 +464,45 @@ function renderProfile() {
       </div>
 
       ${accountCardHtml}
-      ${me && !IN_SHOWCASE ? '<div id="checkinCard"></div><div id="inviteProfile"></div>' : ''}
+      ${
+        me && !IN_SHOWCASE
+          ? '<div id="checkinCard"></div><div id="inviteProfile"></div>'
+          : !IN_SHOWCASE
+            ? `
+            <div class="guest-growth-stack">
+              <div class="guest-growth-card">
+                <div class="guest-growth-main">
+                  <span class="guest-growth-icon" aria-hidden="true">☀️</span>
+                  <div>
+                    <div class="guest-growth-title">每日签到 · 领积分与限定称号</div>
+                    <div class="guest-growth-sub">每天 +10 积分，连签 7 天解锁「晨光」、80 分可换大肥鱼体验</div>
+                  </div>
+                </div>
+                <button type="button" class="friend-mini-btn primary lg-tactile" data-guest-auth="每日签到">去签到</button>
+              </div>
+              <div class="guest-growth-card invite-accent">
+                <div class="guest-growth-main">
+                  <span class="guest-growth-icon" aria-hidden="true">✈️</span>
+                  <div>
+                    <div class="guest-growth-title">邀请同学 · 领 3 天 50 万 tok 体验卡</div>
+                    <div class="guest-growth-sub">新同学注册并首发帖或评论后，自动送你大肥鱼体验卡（每月最多 3 张）</div>
+                  </div>
+                </div>
+                <button type="button" class="friend-mini-btn soft lg-tactile" data-guest-auth="邀请同学领体验卡">去邀请</button>
+              </div>
+              <div class="guest-growth-card fish-accent">
+                <div class="guest-growth-main">
+                  <img src="icons/blue-fat-fish.png?v=2.7.1" alt="蓝色大肥鱼" width="38" height="38" style="border-radius:50%;object-fit:cover;flex-shrink:0;border:1.5px solid rgba(56,189,248,0.5)" />
+                  <div>
+                    <div class="guest-growth-title">蓝色大肥鱼 · DeepSeek 大模型</div>
+                    <div class="guest-growth-sub">每周免费 10万 tok；开通 Plus（¥1.9 起）解锁深度思考与角色扮演</div>
+                  </div>
+                </div>
+                <button type="button" class="friend-mini-btn soft lg-tactile" id="openAiFishMsgCard">去看看</button>
+              </div>
+            </div>`
+            : ''
+      }
 
       <div class="settings-group-title">快捷偏好</div>
       <div class="settings-group">

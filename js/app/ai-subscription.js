@@ -397,18 +397,20 @@ function renderAiSubBody() {
   const statusState = payPart('status').state;
 
   const statusLine = !me
-    ? '请先登录校园账号后订阅'
+    ? '免费每周 10万 tok · 登录后即可开通 Plus/Pro/Max/Ultra 解锁深度思考与角色扮演'
     : !st && statusState === 'loading'
       ? '正在查询你的额度…'
       : !st && statusState === 'error'
         ? '额度暂时没查到，不影响下单'
     : st && st.is_official
-      ? `你的官方账号已内置超大日额度（每日 ${formatTok(st.limit_tokens)}）`
-      : st && st.is_sub && st.expires_at
-        ? `已开通 · 每日 100万 tok（有效期至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}，续费自动顺延）`
-        : st?.period === 'trial'
-          ? `体验卡剩 ${trialBalance(st.remaining_tokens)} · ${trialDate(st.trial_expires_at)} 到期（北京时间）`
-          : `免费版：每周一 0 点刷新 ${formatTok(st ? st.limit_tokens : 100000)} · 升级后立即享每天 100万 tok + 深度思考`;
+      ? `你的官方账号已内置超大额度（${formatTok(st.limit_tokens)} · 12 会话 · 全功能解锁）`
+      : st && st.is_sub && st.period === 'plan' && st.expires_at
+        ? `已开通 ${st.tier_name || '订阅'} · 本周期剩 ${formatTok(st.remaining_tokens)} / ${formatTok(st.limit_tokens)}（至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}，续费叠加）`
+        : st && st.is_sub && st.expires_at
+          ? `已开通体验订阅 · 今日剩 ${formatTok(st.remaining_tokens)}（至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}）`
+          : st?.period === 'trial'
+            ? `体验卡剩 ${trialBalance(st.remaining_tokens)} · ${trialDate(st.trial_expires_at)} 到期（北京时间）`
+            : `免费版：每周一 0 点刷新 ${formatTok(st ? st.limit_tokens : 100000)} · 升级 Plus（¥1.9 起）立即享 1000万+ tok + 深度思考 + 角色扮演`;
 
   const hasGenericForChannel = (ch) =>
     codes.some((c) => c.channel === ch && Math.abs(Number(c.amount)) < 0.005);
@@ -418,22 +420,38 @@ function renderAiSubBody() {
   const plansHtml = plans
     .map((p) => {
       const selected = ui.ai.selectedPlanId === p.id;
+      const tier = String(p.tier || (p.id === 'ai_ultra' ? 'ultra' : p.id === 'ai_max' ? 'max' : p.id === 'ai_pro' ? 'pro' : 'plus')).toLowerCase();
+      const totalTok = Number(p.total_tokens || (p.days >= 90 ? 500000000 : p.days >= 30 ? 50000000 : 10000000));
+      const maxSess = Number(p.max_sessions || (tier === 'ultra' ? 12 : tier === 'max' ? 8 : tier === 'pro' ? 5 : 3));
       const hasWx = hasChannelForAmount(p.price_cny, 'wechat');
       const hasAli = hasChannelForAmount(p.price_cny, 'alipay');
       const afdianLink = afdianPlanLink(p.id);
       return `
-          <div class="ai-plan-card ${selected ? 'active' : ''}" data-select-ai-plan="${esc(p.id)}">
+          <div class="ai-plan-card tier-${esc(tier)} ${selected ? 'active' : ''}" data-select-ai-plan="${esc(p.id)}">
             <div class="ai-plan-top">
-              <div>
+              <div style="min-width:0">
                 <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                  <span class="ai-tier-badge tier-${esc(tier)}">${esc(tier.toUpperCase())}</span>
                   <strong style="font-size:15.5px;color:var(--hig-text-1)">${esc(p.name)}</strong>
                   ${p.badge ? `<span class="ai-llm-tag">${esc(p.badge)}</span>` : ''}
+                </div>
+                <div class="ai-plan-specs tabular-nums">
+                  <span class="ai-plan-quota-pill">⚡ ${esc(formatTok(totalTok))}</span>
+                  <span class="ai-plan-spec-chip">💬 ${maxSess} 会话</span>
+                  <span class="ai-plan-spec-chip">🧠 深度中/高</span>
+                  <span class="ai-plan-spec-chip">🎭 角色扮演</span>
                 </div>
                 <div style="font-size:12px;color:var(--hig-text-3);margin-top:4px;line-height:1.45">${esc(p.description || 'DeepSeek 大模型驱动（非普通聊天机器人）')}</div>
               </div>
               <div class="ai-plan-price tabular-nums">¥${formatMoney(p.price_cny)}</div>
             </div>
-            ${selected ? payMethodRows(p, hasWx, hasAli, afdianLink) : ''}
+            ${
+              selected
+                ? me
+                  ? payMethodRows(p, hasWx, hasAli, afdianLink)
+                  : `<div style="margin-top:10px"><button type="button" class="friend-mini-btn primary lg-tactile" style="width:100%;height:42px" data-guest-auth="开通 ${esc(p.name)}">登录或注册后立即开通</button></div>`
+                : ''
+            }
           </div>`;
     })
     .join('');
@@ -604,10 +622,12 @@ function renderAiSubBody() {
           </div>
         </div>
         <div class="ai-perks-grid">
-          <div class="ai-perk-item"><span>⚡</span><span>每天 100 万 tok（免费每周 10 万）</span></div>
-          <div class="ai-perk-item"><span>💬</span><span>最多 3 个独立会话（免费单会话）</span></div>
+          <div class="ai-perk-item"><span>⚡</span><span>1000万～5亿 tok 超大额度池</span></div>
+          <div class="ai-perk-item"><span>💬</span><span>多会话扩容（3 / 5 / 8 / 12 个）</span></div>
+          <div class="ai-perk-item"><span>🧠</span><span>深度思考（中/高双档可调）</span></div>
+          <div class="ai-perk-item"><span>🎭</span><span>角色扮演全套模板 + 自定义人设</span></div>
           <div class="ai-perk-item"><span class="title-badge-icon blue-seal" style="margin:0;width:16px;height:16px">${renderBadgeSvg('ai_plus')}</span><span>赠送 X 风格专属蓝标称号</span></div>
-          <div class="ai-perk-item"><span>🧠</span><span>解锁深度思考推理模式</span></div>
+          <div class="ai-perk-item"><span>🎁</span><span>免费 10万/周 + 邀请 50万体验卡照常</span></div>
         </div>
       </div>
 
@@ -629,10 +649,13 @@ function renderAiSubBody() {
 
 // 返回没加载成功的部分；没登录时返回 null
 async function openAiSubSheet() {
-  if (!requireAuth('订阅蓝色大肥鱼大模型', () => openAiSubSheet())) return null;
   ui.ai.celebrate = null;
   ui.ai.trialFeedback = '';
   openSheet('aiSubSheet');
+  if (!getActiveUser()) {
+    renderAiSubBody();
+    return null;
+  }
   return refreshAiSubData();
 }
 
