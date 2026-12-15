@@ -1743,7 +1743,7 @@ body.reduce-fx .hot-rank::after {
   margin-bottom: 5px;
 }
 .comment-author { font-weight: 600; color: var(--hig-text-1); }
-.comment-time { color: var(--hig-text-4); }
+.comment-time { color: var(--hig-text-3); } /* text-4 在白底只有 3.26:1 */
 .comment-text { font-size: 14px; line-height: 1.5; color: var(--hig-text-2); }
 .comment-foot {
   display: flex;
@@ -6633,3 +6633,64 @@ body.theme-dark .draft-clear-hint.on { color: #ff6961; }
   font-size: 13px;
   text-align: center;
 }
+
+/* ─── 楼中楼和 @提及（js/app/mentions.js） ─── */
+.comment-item.is-reply {
+  margin-left: 22px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hig-divider);
+}
+.comment-reply-to { color: var(--hig-text-2); font-weight: 600; }
+.comment-mention { color: #0066cc; font-weight: 600; }
+.theme-dark .comment-mention { color: #6cb4ff; }
+.reply-chip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 0 16px;
+  background: var(--lg-bg-sheet);
+  border-top: 0.5px solid var(--hig-divider);
+  color: var(--hig-text-2);
+  font-size: 13.5px;
+}
+.reply-chip[hidden], .mention-picker[hidden] { display: none; }
+.reply-chip strong { color: var(--hig-text-1); }
+.reply-chip button {
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--hig-text-2);
+  font-size: 20px;
+  cursor: pointer;
+}
+.reply-chip button:focus-visible { outline: 3px solid #0066cc; outline-offset: -6px; border-radius: 50%; }
+.mention-picker {
+  flex-shrink: 0;
+  max-height: 232px;
+  overflow-y: auto;
+  padding: 6px 10px;
+  background: var(--lg-bg-sheet);
+  border-top: 0.5px solid var(--hig-divider);
+}
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--hig-text-1);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.mention-option.is-active { background: var(--hig-blue-soft); }
+.mention-at { color: #0066cc; font-weight: 700; }
+.theme-dark .mention-at { color: #6cb4ff; }
+.mention-empty { margin: 8px 4px; font-size: 13px; color: var(--hig-text-2); line-height: 1.5; }

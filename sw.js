@@ -46,6 +46,7 @@ const ASSETS = [
   './js/app/checkin.js?v=2.12.14',
   './js/app/compose-photos.js?v=2.12.14',
   './js/app/chat-images.js?v=2.12.14',
+  './js/app/mentions.js?v=2.12.14',
   './js/app/ai-subscription.js?v=2.12.14',
   './js/app/alerts.js?v=2.12.14',
   './js/app/sync.js?v=2.12.14',

@@ -345,9 +345,15 @@
         </div>
       </div>
       <div class="sheet-body" id="detailSheetBody"></div>
+      <div class="mention-picker" id="mentionPicker" role="listbox" aria-label="选择要 @ 的同学" hidden></div>
+      <div class="reply-chip" id="replyChip" hidden>
+        <span>回复 <strong data-reply-name></strong></span>
+        <button type="button" id="cancelReplyBtn" aria-label="不回复了，改成直接评论">×</button>
+      </div>
       <form class="sheet-composer" id="commentForm">
         <button type="button" class="filter-chip lg-tactile" id="commentAnonToggle" title="切换匿名评论">实名</button>
-        <input type="text" id="commentInput" placeholder="写下温暖的评论..." autocomplete="off" />
+        <input type="text" id="commentInput" placeholder="写下温暖的评论..." autocomplete="off"
+          aria-autocomplete="list" aria-controls="mentionPicker" aria-expanded="false" />
         <button type="submit" class="send-circle-btn lg-tactile" aria-label="发送评论">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
         </button>
@@ -655,6 +661,7 @@
   <script src="js/app/checkin.js?v=2.12.14"></script>
   <script src="js/app/compose-photos.js?v=2.12.14"></script>
   <script src="js/app/chat-images.js?v=2.12.14"></script>
+  <script src="js/app/mentions.js?v=2.12.14"></script>
   <script src="js/app/ai-subscription.js?v=2.12.14"></script>
   <script src="js/app/alerts.js?v=2.12.14"></script>
   <script src="js/app/sync.js?v=2.12.14"></script>

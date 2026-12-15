@@ -644,7 +644,10 @@
               time: global.CampusData ? global.CampusData.formatRelativeTime(new Date(c.created_at).getTime()) : '刚刚',
               text: c.content || '',
               likes: Number(c.likes_count || 0),
-               liked: Boolean(c.liked),
+              liked: Boolean(c.liked),
+              parentId: c.parent_id || '',
+              replyTo: c.reply_to || '',
+              mentionUids: Array.isArray(c.mention_uids) ? c.mention_uids : [],
             }))
         : [],
     };
@@ -790,7 +793,34 @@
         author_name: comment.author,
         is_anonymous: Boolean(comment.isAnonymous),
         content: comment.text,
+        // 楼中楼和 @（v2_13_threads_migration.sql）：只在用到时才带，旧数据库不认识这两列
+        ...(comment.replyTo ? { reply_to: comment.replyTo } : {}),
+        ...(comment.mentionUids?.length ? { mention_uids: comment.mentionUids } : {}),
     });
+  }
+
+  // 「回复了你」「@了你」。数据库还没装这套时返回 null；帖子按 feed 的同一套遮罩返回，通知点开时不在列表里也能打开
+  async function fetchMentions() {
+    let rows;
+    try {
+      rows = await rpc('campus_my_mentions');
+    } catch (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
+    if (!Array.isArray(rows)) return [];
+    const posts = (await resolvePostMedia(rows.map((r) => r.post).filter(Boolean))).map(mapFeedRow);
+    return rows.map((r) => ({
+      id: r.id,
+      postId: r.post_id,
+      kind: r.kind === 'reply' ? 'reply' : 'mention',
+      authorId: r.author_id || '',
+      author: r.author_name || '同学',
+      isAnonymous: Boolean(r.is_anonymous),
+      text: r.content || '',
+      createdAt: new Date(r.created_at).getTime() || Date.now(),
+      post: posts.find((p) => p.id === r.post_id) || null,
+    }));
   }
 
   async function deleteComment(commentId) {
@@ -1166,6 +1196,7 @@
     uploadChatImage,
     signPrivatePaths,
     resolvePostMedia,
+    fetchMentions,
     rpc,
     previewInvitation,
     mutationId,

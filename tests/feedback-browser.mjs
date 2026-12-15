@@ -407,6 +407,8 @@ async function fixture({
         return respond({ ok: true, again: false, points: c.points, expires_at: '2026-12-15T16:00:00Z' });
       }
       // 禁言：state.mute 是 campus_my_mute 的返回；state.modLog 有值才算数据库加了禁言和溯源
+      // 楼中楼和 @：state.mentions 是 campus_my_mentions 的返回，没给时当数据库还没装
+      if (name === 'campus_my_mentions') return state.mentions ? respond(state.mentions) : missing();
       if (name === 'campus_my_mute') {
         state.muteChecks = (state.muteChecks || 0) + 1;
         return state.mute ? respond(state.mute) : missing();
@@ -561,7 +563,10 @@ async function fixture({
         }
         return respond(state.posts);
       }
-      if (name === 'campus_comments' && method === 'POST') (state.commentWrites = state.commentWrites || []).push(v);
+      if (name === 'campus_comments' && method === 'POST') {
+        (state.commentWrites = state.commentWrites || []).push(v);
+        return respond([{ ...v, created_at: new Date().toISOString() }]);
+      }
       return respond([]);
     }
     if (
@@ -3593,6 +3598,108 @@ async function ChatImage() {
   await close();
 }
 
+// v2.13 楼中楼和 @提及：回复挂在楼下、回复的回复写明回复谁；@ 列表只给本帖实名参与者和好友；
+// 通知里匿名不露身份，点开较早的帖子也能定位到评论；数据库没装时退回旧的「回复 @名字：」
+async function Threads() {
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const top = 'c0000000-0000-4000-a000-000000000001';
+  const r1 = 'c0000000-0000-4000-a000-000000000002';
+  const r2 = 'c0000000-0000-4000-a000-000000000003';
+  const base = post(postId, 'study', '期末复习资料谁有？', {});
+  base.campus_comments = [
+    { id: top, author_id: peer, author_name: '小禾', content: '我有一份', created_at: ago(5), parent_id: null, reply_to: null, mention_uids: [] },
+    { id: r1, author_id: newcomer, author_name: '阿青', content: '能分享吗', created_at: ago(4), parent_id: top, reply_to: top, mention_uids: [] },
+    { id: 'c0000000-0000-4000-a000-000000000004', author_id: null, author_name: '匿名同学', is_anonymous: true, content: '路过', created_at: ago(3.5), parent_id: null, reply_to: null, mention_uids: [] },
+    { id: r2, author_id: peer, author_name: '小禾', content: '可以呀', created_at: ago(3), parent_id: top, reply_to: r1, mention_uids: [] },
+  ];
+  const oldId = 'dddddddd-dddd-4ddd-addd-0000000000aa';
+  const oldCmt = 'c0000000-0000-4000-a000-0000000000aa';
+  const oldPost = { ...post(oldId, 'confess', '很早以前的表白帖', {}), author_id: null, author_name: '匿名同学', is_anonymous: true, created_at: ago(60 * 24 * 9) };
+  oldPost.campus_comments = [
+    { id: 'c0000000-0000-4000-a000-0000000000ab', author_id: me, author_name: '小叶', content: '加油', created_at: ago(60 * 24 * 8), parent_id: null, reply_to: null, mention_uids: [] },
+    { id: oldCmt, author_id: null, author_name: '匿名同学', is_anonymous: true, content: '谢谢你的鼓励', created_at: ago(60), parent_id: 'c0000000-0000-4000-a000-0000000000ab', reply_to: 'c0000000-0000-4000-a000-0000000000ab', mention_uids: [] },
+  ];
+  const mentions = [{
+    id: oldCmt, post_id: oldId, kind: 'reply', author_id: null, author_name: '匿名同学', is_anonymous: true,
+    content: '谢谢你的鼓励', created_at: ago(60), post: oldPost,
+  }];
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({ posts: [base], mentions });
+  await visible('#feedList .post-card');
+  await page.evaluate((id) => openDetailSheet(id), postId);
+  await visible('#detailSheet.open');
+  const rows = () => page.$$eval('#detailSheetBody [data-comment-row]', (els) => els.map((el) => [el.dataset.commentRow, el.classList.contains('is-reply')]));
+  assert.deepEqual(await rows(), [[top, false], [r1, true], [r2, true], ['c0000000-0000-4000-a000-000000000004', false]]);
+  await has(`[data-comment-row="${r2}"] .comment-text`, '回复 阿青：可以呀');
+  assert.equal(await page.locator(`[data-comment-row="${r1}"] .comment-reply-to`).count(), 0, '直接回复楼主那条不写「回复谁」');
+  pass('楼中楼：回复排在所在的楼下面并缩进，回复的回复写明回复谁');
+
+  await click(`[data-reply-comment="${r1}"]`);
+  await visible('#replyChip');
+  await has('#replyChip', '回复 阿青');
+  assert.equal(await get('#commentInput').getAttribute('placeholder'), '回复 阿青…');
+  await page.locator('#commentInput').pressSequentially('好的 @');
+  await visible('#mentionPicker');
+  const names = await page.$$eval('#mentionPicker [role=option]', (els) => els.map((el) => el.textContent.replace('@', '').trim()));
+  assert.deepEqual(names.sort(), ['小禾', '阿青'].sort(), '只有实名参与者，没有匿名同学，也没有自己');
+  await page.keyboard.type('禾');
+  assert.equal(await page.locator('#mentionPicker [role=option]').count(), 1);
+  assert.equal(await get('#commentInput').getAttribute('aria-activedescendant'), 'mentionOpt0');
+  await page.keyboard.press('Enter');
+  await idle('#mentionPicker');
+  assert.equal(await get('#commentInput').inputValue(), '好的 @小禾 ');
+  assert.equal(await page.locator('#detailSheet.open').count(), 1, '回车选人不会把评论发出去');
+  await capture('threads-reply');
+  await page.keyboard.type('一起看');
+  await click('#commentForm .send-circle-btn');
+  await page.waitForFunction(() => document.querySelector('#replyChip')?.hidden);
+  const sent = state.commentWrites.at(-1);
+  assert.equal(sent.reply_to, r1);
+  assert.deepEqual(sent.mention_uids, [peer]);
+  assert.equal(sent.parent_id, undefined, '楼层由服务端算，前端不写');
+  assert.equal(await get('#commentInput').inputValue(), '');
+  pass('点「回复」出现「回复 某某 ×」；打 @ 弹出本帖实名参与者，方向键和回车选人；发出去带上回复对象和 @ 的人');
+
+  await page.locator('#commentInput').fill('');
+  await page.locator('#commentInput').pressSequentially('@小禾 @阿青 ');
+  await page.evaluate(() => {
+    ['小禾', '阿青', '甲', '乙', '丙', '丁'].forEach((n, i) => mentionState.picks.set(n, `00000000-0000-4000-a000-00000000000${i}`));
+    document.querySelector('#commentInput').value = '@小禾 @阿青 @甲 @乙 @丙 @丁 都来';
+  });
+  const before = state.commentWrites.length;
+  await click('#commentForm .send-circle-btn');
+  await has('#toastText', '一条评论最多 @ 5 个人');
+  assert.equal(state.commentWrites.length, before);
+  await click(`[data-reply-comment="${top}"]`);
+  await click('#cancelReplyBtn');
+  await idle('#replyChip');
+  pass('超过 5 个 @ 不发并说明；回复可以取消');
+
+  await page.evaluate(() => closeAllSheets());
+  await idle('#detailSheet.open');
+  await click('[data-tab="messages"]');
+  await click('#msgSegment [data-msgtab="notifs"]');
+  const card = page.locator(`[data-open-notif="mention_${oldCmt}"]`);
+  await card.waitFor();
+  assert.ok((await card.textContent()).includes('匿名同学 回复了你'));
+  await card.click();
+  await visible('#detailSheet.open');
+  await has('#detailSheetBody', '很早以前的表白帖');
+  await visible(`[data-comment-row="${oldCmt}"].comment-flash`);
+  pass('通知：「匿名同学 回复了你」；点开不在列表里的较早帖子，并定位到那条回复');
+  await close();
+
+  const legacy = await fixture({ posts: [base] });
+  await legacy.visible('#feedList .post-card');
+  await legacy.page.evaluate((id) => openDetailSheet(id), postId);
+  await legacy.visible('#detailSheet.open');
+  await legacy.click(`[data-reply-comment="${r1}"]`);
+  assert.equal(await legacy.get('#commentInput').inputValue(), '回复 @阿青：');
+  await legacy.page.locator('#commentInput').pressSequentially('@');
+  assert.equal(await legacy.page.locator('#mentionPicker').isHidden(), true);
+  pass('数据库还没装楼中楼：回复照旧填「回复 @名字：」，不弹 @ 列表');
+  await legacy.close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -3668,6 +3775,7 @@ try {
   await run(Checkin);
   await run(MultiPhoto);
   await run(ChatImage);
+  await run(Threads);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(DeepLinkMissing);

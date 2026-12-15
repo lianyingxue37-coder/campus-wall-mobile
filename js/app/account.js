@@ -82,6 +82,7 @@ function resetToGuest({ closeSheets = true } = {}) {
   $('#aiStatusStrip').replaceChildren();
   social.friendships = [];
   social.messages = [];
+  social.mentions = [];
   if (!IN_SHOWCASE) {
     appState.chats = [];
     appState.blockedUsers = [];

@@ -64,6 +64,7 @@ async function syncSocialData() {
     if (!me) {
       social.friendships = [];
       social.messages = [];
+      social.mentions = [];
       alertState.initialized = false;
       alertState.uid = '';
       updateUnreadBadge();
@@ -71,13 +72,20 @@ async function syncSocialData() {
     }
 
     if (appState.preferences.showOnline !== false) Cloud.touchPresence();
-    const [friendships, cloudMsgs, myPayOrders, blocks] = await Promise.all([
+    const [friendships, cloudMsgs, myPayOrders, blocks, mentions] = await Promise.all([
       Cloud.fetchFriendships().catch(() => null),
       Cloud.fetchMessages(260).catch(() => null),
       Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => null) : Promise.resolve(null),
       Cloud.fetchBlocks().catch(() => null),
+      Cloud.fetchMentions ? Cloud.fetchMentions().catch(() => undefined) : Promise.resolve(null),
     ]);
     if (request !== socialRequest || getActiveUser()?.id !== me.id) return;
+    // 楼中楼和 @：null 表示数据库还没装，undefined 是这次没拿到（保持原样）
+    if (mentions === null) ui.threadsReady = false;
+    else if (Array.isArray(mentions)) {
+      ui.threadsReady = true;
+      social.mentions = mentions;
+    }
     if (Array.isArray(myPayOrders)) ui.ai.orders = myPayOrders;
     if (Array.isArray(friendships)) social.friendships = friendships;
     if (Array.isArray(blocks)) {
