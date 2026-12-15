@@ -245,7 +245,7 @@ function renderEditProfileSheet(me, gradeVal) {
             return `
                 <div class="entitlement-card ${equipped ? 'equipped' : ''}">
                   <div class="entitlement-left">
-                    <span class="title-badge-icon lg" style="margin:0">${info.svg}</span>
+                    <span class="title-badge-icon lg" style="margin:0">${renderBadgeSvg(info.id)}</span>
                     <div style="min-width:0">
                       <div class="entitlement-name">${esc(info.fullTitle)} <span class="verified-chip" style="font-size:10px;padding:1px 6px">已解锁</span></div>
                       <div class="entitlement-desc">${esc(info.desc)}</div>
@@ -292,7 +292,7 @@ function renderEditProfileSheet(me, gradeVal) {
         ${
         me.isOfficial
           ? `<div class="official-compose-banner" style="margin-bottom:10px">
-                 <span class="title-badge-icon lg" style="margin:0">${ENTITLEMENT_CATALOG.official.svg}</span>
+                 <span class="title-badge-icon lg" style="margin:0">${renderBadgeSvg('official')}</span>
                  <div>
                    <div style="font-size:13px;font-weight:700;color:var(--hig-text-1)">官方认证账户 · 免校区分区绑定</div>
                    <div style="font-size:11.5px;color:var(--hig-text-3);margin-top:2px">无需选择单校校徽，你的所有公开发帖自动作为全站官方内容展示。</div>

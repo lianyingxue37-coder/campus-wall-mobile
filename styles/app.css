@@ -1744,11 +1744,24 @@ body.reduce-fx .hot-rank::after {
 .comment-head {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: 8px;
   font-size: 12.5px;
   margin-bottom: 5px;
 }
-.comment-author { font-weight: 600; color: var(--hig-text-1); }
-.comment-time { color: var(--hig-text-3); } /* text-4 在白底只有 3.26:1 */
+.comment-author {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  font-weight: 600;
+  color: var(--hig-text-1);
+}
+.comment-author .title-badge-icon {
+  margin-left: 0;
+  vertical-align: middle;
+}
+.comment-time { color: var(--hig-text-3); flex-shrink: 0; } /* text-4 在白底只有 3.26:1 */
 .comment-text { font-size: 14px; line-height: 1.5; color: var(--hig-text-2); }
 .comment-foot {
   display: flex;

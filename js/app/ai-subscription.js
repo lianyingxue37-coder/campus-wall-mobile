@@ -606,7 +606,7 @@ function renderAiSubBody() {
         <div class="ai-perks-grid">
           <div class="ai-perk-item"><span>⚡</span><span>每天 100 万 tok（免费每周 10 万）</span></div>
           <div class="ai-perk-item"><span>💬</span><span>最多 3 个独立会话（免费单会话）</span></div>
-          <div class="ai-perk-item"><span class="title-badge-icon blue-seal" style="margin:0;width:16px;height:16px">${ENTITLEMENT_CATALOG.ai_plus.svg}</span><span>赠送 X 风格专属蓝标称号</span></div>
+          <div class="ai-perk-item"><span class="title-badge-icon blue-seal" style="margin:0;width:16px;height:16px">${renderBadgeSvg('ai_plus')}</span><span>赠送 X 风格专属蓝标称号</span></div>
           <div class="ai-perk-item"><span>🧠</span><span>解锁深度思考推理模式</span></div>
         </div>
       </div>

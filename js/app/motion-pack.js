@@ -526,7 +526,7 @@ function paidBadgeHtml(celebrate) {
   return `
     <div class="ai-paid-card" role="status">
       <div class="ai-paid-badge${celebrate.played ? '' : ' flip-in'}" aria-hidden="true">
-        <span class="title-badge-icon blue-seal">${ENTITLEMENT_CATALOG.ai_plus.svg}</span>
+        <span class="title-badge-icon blue-seal">${renderBadgeSvg('ai_plus')}</span>
       </div>
       <div class="ai-paid-text">
         <strong>${esc(name)}已开通</strong>

@@ -61,7 +61,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.14.0';
+const APP_VERSION = '2.14.1';
 
 // ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────
 const SCHOOL_CATALOG = [
@@ -143,13 +143,25 @@ function isAiSubProfileActive(p) {
   return new Date(exp).getTime() > Date.now();
 }
 
+let badgeSvgSeq = 0;
+
+function renderBadgeSvg(id) {
+  const item = id && ENTITLEMENT_CATALOG[id];
+  if (!item || !item.svg) return '';
+  // 为每次渲染生成独立渐变 ID，避免隐藏页签/弹窗内的同名 <linearGradient> 导致评论区徽章雪花与樱花渐变丢失
+  const suffix = `_b${++badgeSvgSeq}`;
+  return item.svg
+    .replace(/id="(pf[A-Za-z0-9]+)"/g, (_, gid) => `id="${gid}${suffix}"`)
+    .replace(/url\(#(pf[A-Za-z0-9]+)\)/g, (_, gid) => `url(#${gid}${suffix})`);
+}
+
 function renderTitleBadge(equippedTitle, size = 'sm', profile = null) {
   const id = String(equippedTitle || '').trim();
   const item = id && ENTITLEMENT_CATALOG[id];
   if (!item) return '';
   if (id === 'ai_plus' && profile && !isAiSubProfileActive(profile)) return '';
   const extraCls = id === 'ai_plus' ? 'blue-seal' : '';
-  return `<span class="title-badge-icon ${size === 'lg' ? 'lg' : ''} ${extraCls}" data-badge-info="${esc(item.id)}" title="${esc(item.fullTitle)}" role="img" aria-label="${esc(item.fullTitle)}">${item.svg}</span>`;
+  return `<span class="title-badge-icon ${size === 'lg' ? 'lg' : ''} ${extraCls}" data-badge-info="${esc(item.id)}" title="${esc(item.fullTitle)}" role="img" aria-label="${esc(item.fullTitle)}">${renderBadgeSvg(item.id)}</span>`;
 }
 
 function renderAvatarInner(avatarUrl, fallbackText) {

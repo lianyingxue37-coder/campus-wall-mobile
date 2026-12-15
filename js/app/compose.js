@@ -416,7 +416,7 @@ function renderComposeForm(preserveFields = true) {
       ${
       getActiveUser() && getActiveUser().isOfficial
         ? `<div class="official-compose-banner">
-               <span class="title-badge-icon lg" style="margin:0">${ENTITLEMENT_CATALOG.official.svg}</span>
+               <span class="title-badge-icon lg" style="margin:0">${renderBadgeSvg('official')}</span>
                <div style="min-width:0">
                  <div style="font-size:13px;font-weight:800;color:var(--hig-text-1)">官方直发特权已激活 · 免校区分区</div>
                  <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:2px">你发布的内容将自动标为「官方内容」，无单校校徽限制并在子华 × 三彩 × 一初 × 四初全域展示。</div>

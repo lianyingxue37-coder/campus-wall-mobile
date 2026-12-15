@@ -83,11 +83,15 @@ function renderDetailSheet(post, highlightCommentId = '') {
           const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
           const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
           const cmtProf = !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
-          const cmtBadge = cmtProf ? renderTitleBadge(cmtProf.equipped_title, 'sm', cmtProf) : '';
+          const isOfficialCmt = Boolean(cmtProf && isOfficialProfile(cmtProf));
+          const cmtBadge = cmtProf
+            ? renderTitleBadge(cmtProf.equipped_title || (isOfficialCmt ? 'official' : ''), 'sm', cmtProf)
+            : '';
+          const cmtOfficialPill = isOfficialCmt ? '<span class="official-content-pill">官方</span>' : '';
           return `
           <div class="comment-item${isReply ? ' is-reply' : ''} ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
             <div class="comment-head">
-              <span class="comment-author">${esc(c.author)}${cmtBadge} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
+              <span class="comment-author">${esc(c.author)}${cmtBadge}${cmtOfficialPill}${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
               <span class="comment-time">${esc(c.time)}</span>
             </div>
             <div class="comment-text">${replyTarget ? `<span class="comment-reply-to">回复 ${esc(replyTarget.author)}：</span>` : ''}${renderCommentText(c)}</div>
