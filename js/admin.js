@@ -202,6 +202,8 @@
       api('/rest/v1/campus_pay_plans?order=sort_order.asc').catch(() => []),
       api('/rest/v1/rpc/campus_admin_get_notify', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null),
       api('/rest/v1/campus_pay_callback_logs?order=created_at.desc&limit=20').catch(() => []),
+      // 顺便确认数据库有没有禁言和溯源；没有的话「处理作者」不出现
+      moderation.probe(),
     ]);
     state.posts = Array.isArray(posts) ? await Cloud.resolvePostMedia(posts) : [];
     state.reports = Array.isArray(reports) ? reports : [];
@@ -724,6 +726,7 @@
             }
             <button type="button" class="btn-ghost btn-danger lg-tactile" data-post-op="delete" data-id="${p.id}">🗑️ 永久删除</button>
           </div>
+          ${moderation.tools({ post: p.id, anonymous: p.is_anonymous, summary: p.is_anonymous ? '处理匿名作者' : '处理作者' })}
           <div class="admin-reply-row">
             <input class="field-input" data-reply-input="${p.id}" placeholder="以「纸飞机小助手」官方身份快捷回复该帖..." />
             <button type="button" class="btn-ghost lg-tactile" style="height:34px;padding:0 14px;font-size:12.5px" data-post-op="reply" data-id="${p.id}">💬 官方回复</button>
@@ -734,9 +737,12 @@
                    ${comments
                      .map(
                        (c) => `
-                     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;color:var(--hig-text-2)">
-                       <span><strong>${esc(c.author_name)}</strong>：${esc(c.content)}</span>
-                       <button type="button" class="btn-ghost btn-danger" style="height:26px;padding:0 9px;font-size:11.5px" data-del-comment="${c.id}">删评</button>
+                     <div class="admin-comment-row">
+                       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;color:var(--hig-text-2)">
+                         <span><strong>${esc(c.author_name)}</strong>：${esc(c.content)}</span>
+                         <button type="button" class="btn-ghost btn-danger" style="height:26px;padding:0 9px;font-size:11.5px" data-del-comment="${c.id}">删评</button>
+                       </div>
+                       ${moderation.tools({ post: p.id, comment: c.id, anonymous: c.is_anonymous, summary: c.is_anonymous ? '处理匿名评论者' : '处理评论者' })}
                      </div>`
                      )
                      .join('')}
@@ -772,6 +778,7 @@
             ${post ? `<button type="button" class="btn-ghost btn-danger lg-tactile" data-report-op="remove" data-rid="${r.id}" data-pid="${post.id}">删除该违规帖</button>` : ''}
             <button type="button" class="btn-ghost lg-tactile" data-report-op="dismiss" data-rid="${r.id}">移除记录</button>
           </div>
+          ${post ? moderation.tools({ post: post.id, anonymous: post.is_anonymous, summary: post.is_anonymous ? '处理匿名作者' : '处理作者' }) : ''}
         </article>`;
       })
       .join('');
@@ -812,6 +819,7 @@
         const hasOfficial = ents.includes('official');
         const hasAiSub = Boolean(u.ai_expires_at && new Date(u.ai_expires_at).getTime() > Date.now());
         const aiExpLabel = hasAiSub ? ` · 🐟AI至 ${new Date(u.ai_expires_at).toLocaleDateString('zh-CN')}` : '';
+        const muted = Boolean(u.muted_until && Date.parse(u.muted_until) > Date.now());
         const avatarInner = u.avatar_url
           ? `<img src="${esc(u.avatar_url)}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%" />`
           : esc((u.nickname || '校').slice(0, 1));
@@ -827,6 +835,7 @@
               ${hasOfficial ? officialSvg : ''}
               ${online ? '<span class="online-dot-inline" title="5 分钟内在线"></span>' : ''}
               <span style="font-size:12px;font-weight:500;color:var(--hig-text-3);margin-left:4px">${esc(u.college)}${esc(aiExpLabel)}</span>
+              <span class="badge mute-badge" data-mute-badge="${esc(u.id)}" ${muted ? '' : 'hidden'}>${muted ? esc(moderation.muteLabel(u.muted_until)) : ''}</span>
             </div>
             <div style="font-size:12.5px;color:var(--hig-text-3)">账号：${esc(u.email)} · 花名：${esc(u.anon_alias)} · 发帖 ${pCount} 条</div>
             ${u.bio ? `<div style="font-size:12px;color:var(--hig-text-2);margin-top:2px">签名：${esc(u.bio)}</div>` : ''}
@@ -839,6 +848,7 @@
           </button>
           <span style="font-size:12px;color:var(--hig-text-4)" class="tabular-nums">注册于 ${D.formatRelativeTime(new Date(u.created_at).getTime())}</span>
         </div>
+        ${moderation.tools({ uid: u.id, summary: muted ? '解除禁言 / 改禁言' : '禁言 / 封号' })}
       </article>`;
       })
       .join('');
@@ -1036,12 +1046,20 @@
     s4.src = 'icons/school-sichu.png';
   }
 
+  const inviteAdmin = createInviteAdmin(Cloud, esc);
+  const redeemAdmin = createRedeemAdmin(Cloud, esc);
+  const moderation = createModerationAdmin(Cloud, esc, toast);
+
   function switchPanel(name) {
     state.panel = name;
     $$('.admin-panel').forEach((p) => p.classList.toggle('active', p.id === `panel-${name}`));
     $$('#adminNavTabs .lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.panel === name));
     window.LiquidGlass && window.LiquidGlass.syncTabGroup($('#adminNavTabs'));
     if (name === 'poster') drawPoster();
+    if (name === 'aipay') {
+      redeemAdmin.open();
+      inviteAdmin.open();
+    }
   }
 
   async function enterDashboard() {
@@ -1111,6 +1129,9 @@
       $('#adminThemeBtn').textContent = document.body.classList.contains('theme-dark') ? '☀️' : '🌙';
     });
     $('#adminLogoutBtn').addEventListener('click', () => {
+      inviteAdmin.reset();
+      redeemAdmin.reset();
+      moderation.reset();
       Cloud.signOut();
       $('#adminApp').classList.add('hidden');
       $('#authGate').classList.remove('hidden');

@@ -1748,7 +1748,7 @@ body.reduce-fx .hot-rank::after {
   margin-bottom: 5px;
 }
 .comment-author { font-weight: 600; color: var(--hig-text-1); }
-.comment-time { color: var(--hig-text-4); }
+.comment-time { color: var(--hig-text-3); } /* text-4 在白底只有 3.26:1 */
 .comment-text { font-size: 14px; line-height: 1.5; color: var(--hig-text-2); }
 .comment-foot {
   display: flex;
@@ -1790,6 +1790,34 @@ body.reduce-fx .hot-rank::after {
   border-radius: 999px;
   cursor: pointer;
 }
+
+/* 禁言提示（js/app/mute.js）：插在发帖正文、评论框、私信快捷回复的上方 */
+.mute-banner {
+  flex-shrink: 0;
+  margin: 8px 14px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: #fff1e0;
+  color: #6b3300;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+.theme-dark .mute-banner { background: #3d2511; color: #ffd8b0; }
+.mute-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: #a84b00;
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 800;
+  vertical-align: -2px;
+}
+.theme-dark .mute-mark { background: #ffb36b; color: #3d2511; }
+.send-circle-btn:disabled, .quick-reply-chip:disabled { opacity: .45; cursor: default; }
 
 .sheet-composer {
   flex-shrink: 0;
@@ -6826,3 +6854,261 @@ body.theme-dark .inline-error {
 body.theme-dark .post-expand-btn {
   color: #4da3ff;
 }
+
+/* ─── 发帖多图（js/app/compose-photos.js）和帖子配图宫格（feed.js 的 renderPostMedia） ─── */
+.photo-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.photo-tile, .photo-add {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.photo-tile {
+  background: var(--hig-fill, rgba(120, 128, 144, 0.14));
+  cursor: grab;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.photo-tile:focus-visible { outline: 3px solid #0066cc; outline-offset: 2px; }
+.photo-tile.is-dragging { z-index: 2; cursor: grabbing; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); }
+.photo-tile:first-child::before {
+  content: "封面";
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 1;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+/* 删除键看起来是 26px 的圆，点到的范围是 44px */
+.photo-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  padding: 6px 6px 0 0;
+  border: none;
+  background: none;
+  display: grid;
+  place-items: start end;
+  cursor: pointer;
+}
+.photo-remove-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+.photo-remove:focus-visible { outline: none; }
+.photo-remove:focus-visible .photo-remove-dot { outline: 3px solid #0066cc; outline-offset: 1px; }
+.photo-progress {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.55) var(--p, 0%), rgba(0, 0, 0, 0.32) var(--p, 0%));
+  color: #fff;
+  font-size: 14px;
+}
+.photo-done {
+  position: absolute;
+  left: auto;
+  right: 6px;
+  bottom: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #12803d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.photo-add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1.5px dashed var(--hig-border-strong);
+  color: var(--hig-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 44px;
+}
+.photo-add-plus { font-size: 24px; line-height: 1; color: #0066cc; }
+.theme-dark .photo-add-plus { color: #6cb4ff; }
+.photo-add:focus-within { outline: 3px solid #0066cc; outline-offset: 2px; }
+.photo-hint { margin: 8px 2px 10px; font-size: 12.5px; color: var(--hig-text-2); line-height: 1.5; }
+.media-picker[hidden] { display: none; }
+
+.post-media-grid {
+  display: grid;
+  gap: 4px;
+  margin-top: 11px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.post-media-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.post-media-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.post-media-grid .post-media {
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  aspect-ratio: 1;
+  min-height: 0;
+}
+.post-media-grid .post-media img { width: 100%; height: 100%; }
+.post-media-grid .post-media[data-img="failed"]::after { content: "没加载出来"; font-size: 12px; }
+
+/* 大图预览：多图时两侧切换键和「2 / 5」 */
+.lightbox .lightbox-nav {
+  top: 50%;
+  right: auto;
+  left: 10px;
+  margin-top: -22px;
+  font-size: 30px;
+  line-height: 1;
+}
+.lightbox .lightbox-nav.next { left: auto; right: 10px; }
+.lightbox .lightbox-nav[hidden], .lightbox-count[hidden] { display: none; }
+.lightbox .lightbox-nav:disabled { opacity: 0.35; cursor: default; }
+#lightboxStatus.is-quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.lightbox-count {
+  position: absolute;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(36, 36, 40, 0.72);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* ─── 私信发图（js/app/chat-images.js）：输入栏左边的图片键，气泡里固定方形缩略图 ─── */
+.chat-image-btn {
+  width: 44px;
+  height: 44px;
+  margin: 0 -4px 0 -6px;
+  border: none;
+  border-radius: 50%;
+  background: none;
+  color: var(--hig-blue);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+.chat-image-btn:disabled { opacity: .45; cursor: default; }
+.chat-image-btn:focus-visible { outline: 3px solid #0066cc; outline-offset: -3px; }
+.bubble-image {
+  width: min(200px, 56vw);
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0.5px solid var(--hig-border);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--hig-fill, rgba(120, 128, 144, 0.14));
+  cursor: zoom-in;
+}
+.bubble-row.me .bubble-image { border-bottom-right-radius: 5px; }
+.bubble-row.peer .bubble-image { border-bottom-left-radius: 5px; }
+.bubble-image img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bubble-image:focus-visible { outline: 3px solid #0066cc; outline-offset: 2px; }
+.bubble-image.is-empty {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  cursor: default;
+  color: var(--hig-text-2);
+  font-size: 13px;
+  text-align: center;
+}
+
+/* ─── 楼中楼和 @提及（js/app/mentions.js） ─── */
+.comment-item.is-reply {
+  margin-left: 22px;
+  padding-left: 12px;
+  border-left: 2px solid var(--hig-divider);
+}
+.comment-reply-to { color: var(--hig-text-2); font-weight: 600; }
+.comment-mention { color: #0066cc; font-weight: 600; }
+.theme-dark .comment-mention { color: #6cb4ff; }
+.reply-chip {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 6px 0 16px;
+  background: var(--lg-bg-sheet);
+  border-top: 0.5px solid var(--hig-divider);
+  color: var(--hig-text-2);
+  font-size: 13.5px;
+}
+.reply-chip[hidden], .mention-picker[hidden] { display: none; }
+.reply-chip strong { color: var(--hig-text-1); }
+.reply-chip button {
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--hig-text-2);
+  font-size: 20px;
+  cursor: pointer;
+}
+.reply-chip button:focus-visible { outline: 3px solid #0066cc; outline-offset: -6px; border-radius: 50%; }
+.mention-picker {
+  flex-shrink: 0;
+  max-height: 232px;
+  overflow-y: auto;
+  padding: 6px 10px;
+  background: var(--lg-bg-sheet);
+  border-top: 0.5px solid var(--hig-divider);
+}
+.mention-option {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: var(--hig-text-1);
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+}
+.mention-option.is-active { background: var(--hig-blue-soft); }
+.mention-at { color: #0066cc; font-weight: 700; }
+.theme-dark .mention-at { color: #6cb4ff; }
+.mention-empty { margin: 8px 4px; font-size: 13px; color: var(--hig-text-2); line-height: 1.5; }

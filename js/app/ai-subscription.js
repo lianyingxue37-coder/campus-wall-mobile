@@ -33,6 +33,13 @@ const PAY_PARTS = {
     }),
     apply: (v) => { ui.ai.status = v; },
   },
+  // 签到积分（checkin.js）：结果存在 checkinState 里，这里不用另外保存
+  points: { label: '积分', load: loadCheckinStatus, apply: () => {} },
+  wallet: {
+    label: '卡包',
+    load: loadTrialWallet,
+    apply: (v) => { ui.ai.trialWallet = v; },
+  },
   plans: { label: '套餐', load: () => Cloud.fetchPayPlans(), apply: (v) => { if (v && v.length) ui.ai.plans = v; } },
   codes: { label: '收款码', load: () => Cloud.fetchPayCodes(), apply: (v) => { ui.ai.codes = v || []; } },
   orders: { label: '订单记录', load: () => Cloud.fetchMyPayOrders(), apply: (v) => { ui.ai.orders = v || []; } },
@@ -49,14 +56,18 @@ function payPart(part) {
 }
 
 async function loadPayPart(part, epoch) {
+  // 同账号快速刷新或刚启用卡后，不让更早发出的慢请求覆盖新余额。
+  const loading = payPart(part);
+  const uid = getActiveUser()?.id;
+  const stale = () => payStale(epoch) || payPart(part) !== loading || getActiveUser()?.id !== uid;
   try {
     const value = await PAY_PARTS[part].load();
-    if (payStale(epoch)) return false;
+    if (stale()) return false;
     PAY_PARTS[part].apply(value);
     ui.ai.load[part] = { state: 'ok', at: Date.now() };
     return true;
   } catch {
-    if (payStale(epoch)) return false;
+    if (stale()) return false;
     ui.ai.load[part] = { state: 'error', at: payPart(part).at };
     return false;
   }
@@ -206,6 +217,11 @@ function resetAiPayState() {
   ui.ai.activeOrder = null;
   ui.ai.orders = [];
   ui.ai.load = {};
+  ui.ai.status = null;
+  ui.ai.trialWallet = null;
+  ui.ai.trialBusy = false;
+  ui.ai.trialFeedback = '';
+  ui.ai.redeem = null;
   ui.ai.payerNote = null;
   ui.ai.celebrate = null;
   ui.ai.afdianOpenedAt = 0;
@@ -390,7 +406,9 @@ function renderAiSubBody() {
       ? `你的官方账号已内置超大日额度（每日 ${formatTok(st.limit_tokens)}）`
       : st && st.is_sub && st.expires_at
         ? `已开通 · 每日 100万 tok（有效期至 ${new Date(st.expires_at).toLocaleDateString('zh-CN')}，续费自动顺延）`
-        : `免费版：每周一 0 点刷新 ${formatTok(st ? st.limit_tokens : 100000)} · 升级后立即享每天 100万 tok + 深度思考`;
+        : st?.period === 'trial'
+          ? `体验卡剩 ${trialBalance(st.remaining_tokens)} · ${trialDate(st.trial_expires_at)} 到期（北京时间）`
+          : `免费版：每周一 0 点刷新 ${formatTok(st ? st.limit_tokens : 100000)} · 升级后立即享每天 100万 tok + 深度思考`;
 
   const hasGenericForChannel = (ch) =>
     codes.some((c) => c.channel === ch && Math.abs(Number(c.amount)) < 0.005);
@@ -593,6 +611,9 @@ function renderAiSubBody() {
         </div>
       </div>
 
+      ${me ? renderTrialWallet() : ''}
+      ${me ? renderRedeemBox() : ''}
+      ${me ? renderPointsBox() : ''}
       ${plansNote}
       <div class="ai-plan-list">${plansHtml}</div>
       ${qrHtml}
@@ -610,6 +631,7 @@ function renderAiSubBody() {
 async function openAiSubSheet() {
   if (!requireAuth('订阅蓝色大肥鱼大模型', () => openAiSubSheet())) return null;
   ui.ai.celebrate = null;
+  ui.ai.trialFeedback = '';
   openSheet('aiSubSheet');
   return refreshAiSubData();
 }

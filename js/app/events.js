@@ -75,6 +75,8 @@ const PHONE_CLICK_HANDLERS = [
   handleSearchClick,            // feed.js
   handleComposeMediaClick,      // compose.js
   handleReportClick,            // posts.js
+  CampusInvites.click,          // invites.js
+  handleTrialCardClick,         // trial-wallet.js
   handleAccountClick,           // account.js
   handleComposeSwitchClick,     // compose.js
   handleProfileBadgeClick,      // account.js
@@ -488,6 +490,7 @@ function bindEvents() {
   });
   window.addEventListener('online', () => {
     syncOfflineBanner();
+    CampusInvites.resume();
     notifyToast('网络已恢复，正在同步最新动态', 'green');
     if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);
   });
@@ -698,17 +701,12 @@ function bindEvents() {
     if (e.target && e.target.id === 'composeFileInput' && e.target.files && e.target.files[0]) {
       const input = e.target;
       const uid = getActiveUser()?.id;
+      const files = Array.from(input.files);
       input.disabled = true;
-      setComposeProgress('正在压缩图片');
+      setComposeProgress(files.length > 1 ? `正在压缩 ${files.length} 张图片` : '正在压缩图片');
+      let result = null;
       try {
-        const compressed = await Mod.compressImageFile(input.files[0]);
-        if (!input.isConnected || uid !== getActiveUser()?.id) return;
-        ui.compose.uploadedPhoto = compressed;
-        ui.compose.mediaId = '';
-        renderComposeForm();
-        if (ui.activeSheet === 'composeSheet') notifyToast(`图片压缩完成（${compressed.sizeKB} KB）`, 'green');
-      } catch (err) {
-        if (input.isConnected && ui.activeSheet === 'composeSheet') notifyToast(err.message || '图片读取失败', 'orange');
+        result = await addComposePhotos(files);
       } finally {
         if (input.isConnected) {
           input.disabled = false;
@@ -716,6 +714,17 @@ function bindEvents() {
           setComposeProgress();
         }
       }
+      if (uid !== getActiveUser()?.id || ui.activeSheet !== 'composeSheet') return;
+      if (result.added) ui.compose.mediaId = '';
+      renderComposeForm();
+      saveComposeDraft();
+      // 结果写在图片区下面，不弹窗
+      const notes = [];
+      if (result.added) notes.push(`已加上 ${result.added} 张，共 ${composePhotos().length} 张`);
+      if (result.dropped) notes.push(`最多 ${MAX_COMPOSE_PHOTOS} 张，多选的 ${result.dropped} 张没加上`);
+      if (result.failed.length) notes.push(`${result.failed.length} 张没读出来（${result.failed[0]}），换一张试试`);
+      const hint = $('#composePhotoHint');
+      if (hint && notes.length) hint.textContent = notes.join('；');
     }
   });
 

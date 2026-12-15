@@ -311,8 +311,12 @@
   async function requestJson(endpoint, options = {}, _retriedAuth = false) {
     const cfg = getConfig();
     if (!cfg.enabled) throw new Error('云端服务未配置');
-    const { retrySafe, ...requestOptions } = options;
+    const { retrySafe, expectedUid, ...requestOptions } = options;
     if (!_retriedAuth) await keepTokenFresh(endpoint);
+    // 续期会让出执行权。绑定、用卡等操作不能借到另一个标签页刚登录的账号。
+    if (expectedUid !== undefined && (!expectedUid || getSession()?.user?.id !== expectedUid)) {
+      throw new Error('登录账号已变更，请刷新后再试');
+    }
     const init = {
       ...requestOptions,
       headers: authHeaders(options.headers || {}),
@@ -341,12 +345,28 @@
     return data;
   }
 
-  function rpc(name, payload = {}, retrySafe = true) {
+  // 公开邀请页只用匿名凭据。即使浏览器已登录，也不续期或转发那个账号的会话。
+  async function previewInvitation(code) {
+    const { enabled, anonKey } = getConfig();
+    if (!enabled) throw new Error('云端服务未配置');
+    const res = await fetchAcrossRoutes('/rest/v1/rpc/campus_invite_preview', {
+      method: 'POST',
+      headers: { apikey: anonKey, Authorization: `Bearer ${anonKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_code: code }),
+      referrerPolicy: 'no-referrer',
+      credentials: 'omit',
+    }, true);
+    if (!res.ok) throw new Error('暂时无法读取邀请');
+    return res.json();
+  }
+
+  function rpc(name, payload = {}, retrySafe = true, expectedUid) {
     return requestJson(`/rest/v1/rpc/${name}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
       retrySafe,
+      expectedUid,
     });
   }
 
@@ -624,7 +644,10 @@
               time: global.CampusData ? global.CampusData.formatRelativeTime(new Date(c.created_at).getTime()) : '刚刚',
               text: c.content || '',
               likes: Number(c.likes_count || 0),
-               liked: Boolean(c.liked),
+              liked: Boolean(c.liked),
+              parentId: c.parent_id || '',
+              replyTo: c.reply_to || '',
+              mentionUids: Array.isArray(c.mention_uids) ? c.mention_uids : [],
             }))
         : [],
     };
@@ -696,6 +719,26 @@
     return `private:${path}`;
   }
 
+  // 私信图片：传到私有桶 chat/<我的 uid>/<消息编号>.jpg。409 说明上次已经传上了（重试）
+  async function uploadChatImage(blob, fileId, onProgress) {
+    const uid = getSession()?.user?.id;
+    if (!uid) throw new Error('请先登录校园账号');
+    const path = `chat/${uid}/${fileId}.jpg`;
+    const response = await fetchAcrossRoutes(`/storage/v1/object/campus-private-media/${path}`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
+      body: blob,
+    }, false, onProgress);
+    if (!response.ok && response.status !== 409) throw new Error('图片上传失败');
+    return path;
+  }
+
+  // 给一批私有路径签名（和帖子私密图共用缓存），返回 路径 → 地址；没权限或不存在的不在里面
+  async function signPrivatePaths(paths) {
+    const rows = await resolvePostMedia(paths.map((path) => ({ media_urls: [`private:${path}`] })));
+    return new Map(paths.map((path, i) => [path, rows[i]?.media_urls?.[0]]).filter(([, url]) => url));
+  }
+
   async function uploadImage(blob, prefix = 'post', onProgress) {
     const cfg = getConfig();
     if (!cfg.enabled || !blob) return null;
@@ -750,7 +793,34 @@
         author_name: comment.author,
         is_anonymous: Boolean(comment.isAnonymous),
         content: comment.text,
+        // 楼中楼和 @（v2_13_threads_migration.sql）：只在用到时才带，旧数据库不认识这两列
+        ...(comment.replyTo ? { reply_to: comment.replyTo } : {}),
+        ...(comment.mentionUids?.length ? { mention_uids: comment.mentionUids } : {}),
     });
+  }
+
+  // 「回复了你」「@了你」。数据库还没装这套时返回 null；帖子按 feed 的同一套遮罩返回，通知点开时不在列表里也能打开
+  async function fetchMentions() {
+    let rows;
+    try {
+      rows = await rpc('campus_my_mentions');
+    } catch (error) {
+      if (error.status === 404) return null;
+      throw error;
+    }
+    if (!Array.isArray(rows)) return [];
+    const posts = (await resolvePostMedia(rows.map((r) => r.post).filter(Boolean))).map(mapFeedRow);
+    return rows.map((r) => ({
+      id: r.id,
+      postId: r.post_id,
+      kind: r.kind === 'reply' ? 'reply' : 'mention',
+      authorId: r.author_id || '',
+      author: r.author_name || '同学',
+      isAnonymous: Boolean(r.is_anonymous),
+      text: r.content || '',
+      createdAt: new Date(r.created_at).getTime() || Date.now(),
+      post: posts.find((p) => p.id === r.post_id) || null,
+    }));
   }
 
   async function deleteComment(commentId) {
@@ -1123,8 +1193,12 @@
     updateCommentLikes,
     setPostAction,
     uploadPrivatePostImage,
+    uploadChatImage,
+    signPrivatePaths,
     resolvePostMedia,
+    fetchMentions,
     rpc,
+    previewInvitation,
     mutationId,
     updatePostInteraction,
     submitReport,

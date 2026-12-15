@@ -13,9 +13,10 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.13.3" />
-  <link rel="stylesheet" href="styles/app.css?v=2.13.3" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.13.3" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.14.0" />
+  <link rel="stylesheet" href="styles/app.css?v=2.14.0" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.14.0" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.14.0" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -364,9 +365,15 @@
         </div>
       </div>
       <div class="sheet-body" id="detailSheetBody"></div>
+      <div class="mention-picker" id="mentionPicker" role="listbox" aria-label="选择要 @ 的同学" hidden></div>
+      <div class="reply-chip" id="replyChip" hidden>
+        <span>回复 <strong data-reply-name></strong></span>
+        <button type="button" id="cancelReplyBtn" aria-label="不回复了，改成直接评论">×</button>
+      </div>
       <form class="sheet-composer" id="commentForm">
         <button type="button" class="filter-chip lg-tactile" id="commentAnonToggle" title="切换匿名评论">实名</button>
-        <input type="text" id="commentInput" placeholder="写下温暖的评论..." autocomplete="off" />
+        <input type="text" id="commentInput" placeholder="写下温暖的评论..." autocomplete="off"
+          aria-autocomplete="list" aria-controls="mentionPicker" aria-expanded="false" />
         <button type="submit" class="send-circle-btn lg-tactile" aria-label="发送评论">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
         </button>
@@ -392,6 +399,10 @@
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="我放学后校门口见！">校门口见</button>
       </div>
       <form class="sheet-composer" id="chatForm">
+        <button type="button" class="chat-image-btn lg-tactile" id="chatImageBtn" aria-label="发图片">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>
+        </button>
+        <input type="file" id="chatImageInput" accept="image/jpeg,image/png,image/webp" hidden />
         <input type="text" id="chatInput" placeholder="发条校内消息..." autocomplete="off" maxlength="600" />
         <button type="submit" class="send-circle-btn lg-tactile" aria-label="发送私信">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
@@ -600,6 +611,9 @@
       <button type="button" aria-label="关闭预览" autofocus>×</button>
       <img id="lightboxImg" alt="校园墙配图" draggable="false" />
       <span id="lightboxStatus" role="status"></span>
+      <button type="button" class="lightbox-nav prev" id="lightboxPrev" aria-label="上一张" hidden>‹</button>
+      <button type="button" class="lightbox-nav next" id="lightboxNext" aria-label="下一张" hidden>›</button>
+      <span class="lightbox-count tabular-nums" id="lightboxCount" aria-hidden="true" hidden></span>
     </dialog>
 
     <!-- iOS 风格顶部悬浮新消息弹窗（私信 / 好友申请 / 通知 / 蓝标到账实时直达） -->
@@ -636,36 +650,45 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.13.3"></script>
-  <script src="js/config.js?v=2.13.3"></script>
-  <script src="js/feedback.js?v=2.13.3"></script>
-  <script src="js/moderation.js?v=2.13.3"></script>
-  <script src="js/supabase-client.js?v=2.13.3"></script>
-  <script src="js/data.js?v=2.13.3"></script>
-  <script src="js/confirmation.js?v=2.13.3"></script>
+  <script src="glass/liquid-glass.js?v=2.14.0"></script>
+  <script src="js/config.js?v=2.14.0"></script>
+  <script src="js/feedback.js?v=2.14.0"></script>
+  <script src="js/moderation.js?v=2.14.0"></script>
+  <script src="js/supabase-client.js?v=2.14.0"></script>
+  <script src="js/invite-link.js?v=2.14.0"></script>
+  <script src="js/data.js?v=2.14.0"></script>
+  <script src="js/confirmation.js?v=2.14.0"></script>
   <!-- 主应用：按顺序加载，共享同一个全局作用域（说明见 js/app/core.js 顶部），main.js 必须最后 -->
-  <script src="js/app/core.js?v=2.13.3"></script>
-  <script src="js/app/shell.js?v=2.13.3"></script>
-  <script src="js/app/motion.js?v=2.13.3"></script>
-  <script src="js/app/motion-pack.js?v=2.13.3"></script>
-  <script src="js/app/navigation.js?v=2.13.3"></script>
-  <script src="js/app/live-list.js?v=2.13.3"></script>
-  <script src="js/app/notifications.js?v=2.13.3"></script>
-  <script src="js/app/feed.js?v=2.13.3"></script>
-  <script src="js/app/tabs.js?v=2.13.3"></script>
-  <script src="js/app/compose.js?v=2.13.3"></script>
-  <script src="js/app/posts.js?v=2.13.3"></script>
-  <script src="js/app/social.js?v=2.13.3"></script>
-  <script src="js/vendor/qrcode-generator.js?v=2.13.3"></script>
-  <script src="js/app/share-card.js?v=2.13.3"></script>
-  <script src="js/app/account.js?v=2.13.3"></script>
-  <script src="js/app/settings.js?v=2.13.3"></script>
-  <script src="js/app/ai-chat.js?v=2.13.3"></script>
-  <script src="js/app/ai-subscription.js?v=2.13.3"></script>
-  <script src="js/app/alerts.js?v=2.13.3"></script>
-  <script src="js/app/sync.js?v=2.13.3"></script>
-  <script src="js/app/game.js?v=2.13.3"></script>
-  <script src="js/app/events.js?v=2.13.3"></script>
-  <script src="js/app/main.js?v=2.13.3"></script>
+  <script src="js/app/core.js?v=2.14.0"></script>
+  <script src="js/app/shell.js?v=2.14.0"></script>
+  <script src="js/app/motion.js?v=2.14.0"></script>
+  <script src="js/app/motion-pack.js?v=2.14.0"></script>
+  <script src="js/app/navigation.js?v=2.14.0"></script>
+  <script src="js/app/live-list.js?v=2.14.0"></script>
+  <script src="js/app/notifications.js?v=2.14.0"></script>
+  <script src="js/app/feed.js?v=2.14.0"></script>
+  <script src="js/app/tabs.js?v=2.14.0"></script>
+  <script src="js/app/compose.js?v=2.14.0"></script>
+  <script src="js/app/posts.js?v=2.14.0"></script>
+  <script src="js/app/social.js?v=2.14.0"></script>
+  <script src="js/vendor/qrcode-generator.js?v=2.14.0"></script>
+  <script src="js/app/share-card.js?v=2.14.0"></script>
+  <script src="js/app/invites.js?v=2.14.0"></script>
+  <script src="js/app/account.js?v=2.14.0"></script>
+  <script src="js/app/settings.js?v=2.14.0"></script>
+  <script src="js/app/ai-chat.js?v=2.14.0"></script>
+  <script src="js/app/trial-wallet.js?v=2.14.0"></script>
+  <script src="js/app/redeem.js?v=2.14.0"></script>
+  <script src="js/app/mute.js?v=2.14.0"></script>
+  <script src="js/app/checkin.js?v=2.14.0"></script>
+  <script src="js/app/compose-photos.js?v=2.14.0"></script>
+  <script src="js/app/chat-images.js?v=2.14.0"></script>
+  <script src="js/app/mentions.js?v=2.14.0"></script>
+  <script src="js/app/ai-subscription.js?v=2.14.0"></script>
+  <script src="js/app/alerts.js?v=2.14.0"></script>
+  <script src="js/app/sync.js?v=2.14.0"></script>
+  <script src="js/app/game.js?v=2.14.0"></script>
+  <script src="js/app/events.js?v=2.14.0"></script>
+  <script src="js/app/main.js?v=2.14.0"></script>
 </body>
 </html>

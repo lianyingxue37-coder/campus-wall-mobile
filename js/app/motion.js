@@ -604,16 +604,24 @@ function copyWithTextarea(text) {
 }
 
 // 只放大已展示的图片，不重新签名。退出预览时释放图片地址和拖动状态。
+// 多图帖：左右滑、左右方向键或两侧按钮切换，往下拖关闭。
 function openPhotoPreview(thumbnail) {
   const box = $('#lightbox');
   if (box.classList.contains('open')) return;
   const image = $('#lightboxImg');
   const status = $('#lightboxStatus');
-  const start = thumbnail.getBoundingClientRect();
+  const prevBtn = $('#lightboxPrev');
+  const nextBtn = $('#lightboxNext');
+  const count = $('#lightboxCount');
+  const group = thumbnail.closest('.post-media-grid');
+  const items = group ? Array.from(group.querySelectorAll('[data-zoom-img]')) : [thumbnail];
+  let index = Math.max(0, items.indexOf(thumbnail));
+  let start = thumbnail.getBoundingClientRect();
   const closeBtn = box.querySelector('button');
   let pointer = null;
   let dragged = false;
   let animation;
+  let slideFrom = 0;
   const finish = () => {
     animation?.cancel();
     box.classList.remove('open');
@@ -622,13 +630,33 @@ function openPhotoPreview(thumbnail) {
     image.removeAttribute('src');
     image.style.transform = '';
     status.textContent = '';
+    status.classList.remove('is-quiet');
+    prevBtn.hidden = nextBtn.hidden = count.hidden = true;
+    prevBtn.onclick = nextBtn.onclick = null;
     box.onclick = box.onkeydown = box.onclose = null;
     box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = null;
-    if (thumbnail.isConnected) thumbnail.focus({ preventScroll: true });
+    const back = items[index];
+    if (back?.isConnected) back.focus({ preventScroll: true });
   };
   const dismiss = () => {
     if (box.open && box.close) box.close();
     else finish();
+  };
+  // dir：-1 从左边进来，1 从右边进来，0 是第一次打开（从缩略图放大）
+  const show = (i, dir = 0) => {
+    if (i < 0 || i >= items.length) return;
+    index = i;
+    slideFrom = dir;
+    if (dir) start = { width: 0 };
+    const many = items.length > 1;
+    prevBtn.hidden = nextBtn.hidden = count.hidden = !many;
+    prevBtn.disabled = index === 0;
+    nextBtn.disabled = index === items.length - 1;
+    count.textContent = `${index + 1} / ${items.length}`;
+    status.classList.remove('is-quiet');
+    status.textContent = many ? `正在加载第 ${index + 1} 张，共 ${items.length} 张` : '正在加载图片';
+    image.hidden = true;
+    image.src = items[index].dataset.zoomImg;
   };
   box.onclose = finish;
   box.classList.add('open');
@@ -643,15 +671,31 @@ function openPhotoPreview(thumbnail) {
     if (e.key === 'Escape') {
       e.preventDefault();
       dismiss();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      show(index + (e.key === 'ArrowLeft' ? -1 : 1), e.key === 'ArrowLeft' ? -1 : 1);
     }
   };
-  status.textContent = '正在加载图片';
-  image.hidden = true;
-  image.onerror = () => { status.textContent = '图片加载失败，请关闭后重试'; };
+  prevBtn.onclick = (e) => { e.stopPropagation(); show(index - 1, -1); };
+  nextBtn.onclick = (e) => { e.stopPropagation(); show(index + 1, 1); };
+  image.onerror = () => {
+    status.classList.remove('is-quiet');
+    status.textContent = items.length > 1 ? '这张没加载出来，可以先看别的，或关闭后重试' : '图片加载失败，请关闭后重试';
+  };
   image.onload = () => {
-    status.textContent = '';
+    // 加载好以后，第几张只读给读屏软件听（画面上有底部的「3 / 5」）
+    status.classList.add('is-quiet');
+    status.textContent = items.length > 1 ? `第 ${index + 1} 张，共 ${items.length} 张` : '';
     image.hidden = false;
-    if (!motionAllowed() || !start.width || pointer) return;
+    if (!motionAllowed() || pointer) return;
+    if (slideFrom) {
+      animation = playMotion(image, [
+        { transform: `translateX(${slideFrom * 48}px)`, opacity: 0.35 },
+        { transform: 'none', opacity: 1 },
+      ], { duration: 240, easing: springEasing('snappy') });
+      return;
+    }
+    if (!start.width) return;
     const end = image.getBoundingClientRect();
     if (!end.width || !end.height) return;
     const dx = start.left - end.left + (start.width - end.width) / 2;
@@ -662,8 +706,10 @@ function openPhotoPreview(thumbnail) {
       { transform: 'none', opacity: 1 },
     ], { duration: 330, easing: springEasing('smooth') });
   };
-  image.src = thumbnail.dataset.zoomImg;
+  show(index);
+  const isNav = (target) => target === closeBtn || target.closest?.('.lightbox-nav');
   box.onclick = (e) => {
+    if (isNav(e.target) && e.target !== closeBtn) return;
     if (!dragged || e.target === closeBtn || e.detail === 0) dismiss();
     dragged = false;
   };
@@ -674,27 +720,35 @@ function openPhotoPreview(thumbnail) {
       image.style.transform = '';
       return;
     }
-    if (e.target === closeBtn || e.button !== 0) return;
+    if (isNav(e.target) || e.button !== 0) return;
     dragged = false;
     pointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
     box.setPointerCapture?.(e.pointerId);
   };
   box.onpointermove = (e) => {
     if (e.pointerId !== pointer?.id) return;
+    const dx = e.clientX - pointer.x;
     const dy = e.clientY - pointer.y;
-    if (Math.abs(dy) <= 8 && !dragged) return;
+    if (Math.max(Math.abs(dx), Math.abs(dy)) <= 8 && !dragged) return;
     dragged = true;
     animation?.cancel();
-    if (motionAllowed()) image.style.transform = `translateY(${Math.max(0, dy)}px) scale(${1 - Math.min(.16, Math.abs(dy) / 1250)})`;
+    if (!motionAllowed()) return;
+    // 横着拖切换（只有多图时），竖着往下拖关闭
+    if (items.length > 1 && Math.abs(dx) > Math.abs(dy)) image.style.transform = `translateX(${dx}px)`;
+    else image.style.transform = `translateY(${Math.max(0, dy)}px) scale(${1 - Math.min(.16, Math.abs(dy) / 1250)})`;
   };
   box.onpointerup = box.onpointercancel = (e) => {
     if (e.pointerId !== pointer?.id) return;
     const dy = e.clientY - pointer.y;
-    const dx = Math.abs(e.clientX - pointer.x);
+    const dx = e.clientX - pointer.x;
     pointer = null;
-    if (e.type === 'pointerup' && dy > 82 && dy > dx) return dismiss();
+    if (e.type === 'pointerup' && dy > 82 && dy > Math.abs(dx)) return dismiss();
     const from = image.style.transform;
     image.style.transform = '';
+    if (e.type === 'pointerup' && items.length > 1 && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy)) {
+      const to = index + (dx < 0 ? 1 : -1);
+      if (to >= 0 && to < items.length) return show(to, dx < 0 ? 1 : -1);
+    }
     if (from && motionAllowed()) animation = playMotion(image, [{ transform: from }, { transform: 'none' }],
       { duration: 220, easing: springEasing('snappy') });
   };

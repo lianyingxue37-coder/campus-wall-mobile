@@ -87,7 +87,7 @@ function saveComposeDraft() {
     tags: $('#composeTags')?.value ?? ui.compose.draftTags,
     fields: formOpen ? composeFieldValues() : ui.compose.draftFields || {},
     mediaId: ui.compose.mediaId || '',
-    hadPhoto: Boolean(ui.compose.uploadedPhoto || ui.compose.photoLost),
+    hadPhoto: Boolean(composePhotos().length || ui.compose.photoLost),
     savedAt: Date.now(),
   };
   if (draftHasContent(draft)) {
@@ -116,7 +116,7 @@ function applyComposeDraft(draft, { anonymous = false } = {}) {
   // 记录公开时的匿名选择，临时切到好友圈时不覆盖它。
   ui.compose.isAnonymous = anonymous || (draft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon)));
   ui.compose.mediaId = draft?.mediaId && D.MEDIA_MAP[draft.mediaId] ? draft.mediaId : '';
-  ui.compose.uploadedPhoto = null;
+  ui.compose.photos = [];
   ui.compose.photoLost = Boolean(draft?.hadPhoto);
   ui.compose.draftText = draft?.text || '';
   ui.compose.draftTags = draft?.tags || '';
@@ -220,6 +220,7 @@ function openComposeSheet(presetType, { anonymous = false } = {}) {
   applyComposeDraft(loadComposeDraft(ui.compose.type), { anonymous });
   renderComposeForm(false);
   openSheet('composeSheet');
+  refreshMute();
 }
 
 function renderComposeForm(preserveFields = true) {
@@ -392,14 +393,14 @@ function renderComposeForm(preserveFields = true) {
       ${
       ui.compose.draftText || ui.compose.restored
         ? `<div class="draft-banner">
-               <span>📝 ${ui.compose.uploadedPhoto ? '文字和选项已自动保存；实拍图存不进草稿' : '已自动保存这份草稿，随时可继续编辑'}</span>
+               <span>📝 ${composePhotos().length ? '文字和选项已自动保存；图片存不进草稿' : '已自动保存这份草稿，随时可继续编辑'}</span>
                <button type="button" id="clearDraftBtn" class="draft-clear-btn">清空这份</button>
              </div>`
         : ''
     }
       ${
-      ui.compose.photoLost && !ui.compose.uploadedPhoto
-        ? `<div class="draft-banner warn" role="status"><span>上次选的实拍图没能存进草稿，需要的话请重新选一张</span></div>`
+      ui.compose.photoLost && !composePhotos().length
+        ? `<div class="draft-banner warn" role="status"><span>上次选的图片没能存进草稿，需要的话请重新选</span></div>`
         : ''
     }
       ${
@@ -437,33 +438,16 @@ function renderComposeForm(preserveFields = true) {
       ${renderTagField('composeTags', ui.compose.draftTags || '', '校园日常 期末冲刺')}
 
       <div class="field-card">
-        <label class="field-label">附加图片（支持手机相册真图压缩上传或校园内置配图）</label>
-        <div class="upload-photo-row">
-          <label class="upload-photo-btn lg-tactile" for="composeFileInput">
-            <span>📷 从相册选图 / 拍照</span>
-            <input type="file" id="composeFileInput" accept="image/*" hidden />
-          </label>
-          <span style="font-size:11.5px;color:var(--hig-text-3)">自动压缩 ≤ 1200px</span>
-        </div>
-        ${
-        ui.compose.uploadedPhoto
-          ? `<div class="uploaded-preview">
-                 <img src="${ui.compose.uploadedPhoto.dataUrl}" alt="已选实拍图" />
-                 <div class="uploaded-preview-bar">
-                   <span class="tabular-nums">实拍原图已压缩 · ${ui.compose.uploadedPhoto.sizeKB} KB</span>
-                   <button type="button" id="removeUploadedPhotoBtn" style="border:none;background:transparent;color:#ff453a;font-weight:700;cursor:pointer">移除 ✕</button>
-                 </div>
-               </div>`
-          : ''
-      }
-        <div class="media-picker">
-          <div class="media-thumb ${!ui.compose.uploadedPhoto && ui.compose.mediaId === '' ? 'selected' : ''}" data-pick-media="">
+        <label class="field-label">图片（最多 ${MAX_COMPOSE_PHOTOS} 张，也可以用校园内置配图）</label>
+        ${renderComposePhotos()}
+        <div class="media-picker" ${composePhotos().length ? 'hidden' : ''}>
+          <div class="media-thumb ${ui.compose.mediaId === '' ? 'selected' : ''}" data-pick-media="">
             <div style="height:52px;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--hig-text-3)">无配图</div>
             <span>纯文字</span>
           </div>
           ${D.MEDIA_PRESETS.map(
           (m) => `
-            <div class="media-thumb ${!ui.compose.uploadedPhoto && ui.compose.mediaId === m.id ? 'selected' : ''}" data-pick-media="${m.id}">
+            <div class="media-thumb ${ui.compose.mediaId === m.id ? 'selected' : ''}" data-pick-media="${m.id}">
               <img src="${esc(m.url)}" alt="${esc(m.label)}" />
               <span>${esc(m.label)}</span>
             </div>
@@ -686,7 +670,7 @@ function setComposeProgress(label = '', percent = null, failed = false) {
   bar.hidden = failed;
   if (percent == null) bar.removeAttribute('value');
   else bar.value = percent;
-  button.disabled = Boolean(label && !failed);
+  button.disabled = Boolean(label && !failed) || Boolean(currentMute());
   button.textContent = failed ? '重试' : label ? '处理中' : composePublishLabel();
 }
 
@@ -700,7 +684,7 @@ function showUploadProgress(loaded, total) {
 let publishingPost = false;
 let pendingPostUpload = null;
 async function submitNewPost() {
-  if (publishingPost || $('#submitPostBtn').disabled) return;
+  if (publishingPost || blockedByMute('composeSheet') || $('#submitPostBtn').disabled) return;
   const content = ($('#composeText') && $('#composeText').value || '').trim();
   const modCheck = Mod ? Mod.checkContent(content) : { ok: Boolean(content), reason: '请先输入要发布的内容' };
   if (!modCheck.ok) {
@@ -779,10 +763,10 @@ async function submitNewPost() {
 
   // 保留表单，等云端确认后再清除草稿。
   const tempId = `post_${Date.now()}`;
-  const uploadedPhotoRef = ui.compose.uploadedPhoto;
+  const photos = composePhotos();
   let initialMedia = [];
-  if (uploadedPhotoRef) {
-    initialMedia = [uploadedPhotoRef.dataUrl];
+  if (photos.length) {
+    initialMedia = photos.map((p) => p.dataUrl);
   } else if (ui.compose.mediaId && D.MEDIA_MAP[ui.compose.mediaId]) {
     initialMedia = [D.MEDIA_MAP[ui.compose.mediaId]];
   }
@@ -828,7 +812,8 @@ async function submitNewPost() {
     bookmarked: false,
     comments: [],
   };
-  const submissionKey = JSON.stringify({ ...newPost, id: null, createdAt: null });
+  // 图片用各自的编号算：顺序变了、删了加了都算另一次发布
+  const submissionKey = JSON.stringify({ ...newPost, id: null, createdAt: null, media: photos.length ? photos.map((p) => p.key) : initialMedia });
   const isRetry = pendingPostUpload?.owner === me.id && pendingPostUpload.key === submissionKey;
   if (Mod && !isRetry) {
     const rate = Mod.checkRateLimit('post', 4000);
@@ -847,35 +832,51 @@ async function submitNewPost() {
         pendingPostUpload = { owner: me.id, key: submissionKey, id: Cloud.mutationId(), fileId: Cloud.mutationId() };
       }
       const upload = pendingPostUpload;
-      if (initialMedia[0] && !upload.media) setComposeProgress('正在上传图片');
-      if (uploadedPhotoRef && uploadedPhotoRef.blob && !upload.media) {
-        upload.media = privateMedia
-          ? await Cloud.uploadPrivatePostImage(uploadedPhotoRef.blob, upload.id, upload.fileId, showUploadProgress)
-          : await Cloud.uploadImage(uploadedPhotoRef.blob, 'post', showUploadProgress);
-      }
-      if (privateMedia && !upload.media && initialMedia[0]) {
+      if (photos.length) {
+        // 一张一张传，每张有自己的进度；传过的重试时跳过
+        upload.photoMedia = await uploadComposePhotos(upload, privateMedia, (label, percent, fileDone) => {
+          if (pendingPostUpload !== upload) return;
+          setComposeProgress(label, percent);
+          // 云朵动效：传输中箭头往上飘，这一张传完打勾（motion-pack.js）
+          $('#composeProgress').dataset.stage = fileDone ? 'done' : 'up';
+        });
+        if (getActiveUser()?.id !== me.id || pendingPostUpload !== upload) return;
+      } else if (initialMedia[0] && !upload.media) setComposeProgress('正在上传图片');
+      if (privateMedia && !photos.length && !upload.media && initialMedia[0]) {
         const preset = await (await fetch(initialMedia[0])).blob();
         const compressed = await Mod.compressImageFile(preset);
         if (getActiveUser()?.id !== me.id) return;
         upload.media = await Cloud.uploadPrivatePostImage(compressed.blob, upload.id, upload.fileId, showUploadProgress);
       }
       if (getActiveUser()?.id !== me.id || pendingPostUpload !== upload) return;
-      setComposeProgress(upload.media ? '图片已就绪，正在发布动态' : '正在发布动态');
+      setComposeProgress(upload.media || upload.photoMedia ? '图片已就绪，正在发布动态' : '正在发布动态');
       const saved = await Cloud.createPost({
         ...newPost,
-        media: upload.media ? [upload.media] : privateMedia ? [] : initialMedia,
+        media: upload.photoMedia || (upload.media ? [upload.media] : privateMedia ? [] : initialMedia),
       }, upload.id);
       if (getActiveUser()?.id !== me.id || pendingPostUpload !== upload) return;
       pendingPostUpload = null;
       newPost.id = saved.id;
+      if (!privateMedia && upload.photoMedia) newPost.media = upload.photoMedia;
       if (!privateMedia && upload.media) newPost.media = [upload.media];
     } catch (error) {
       if (getActiveUser()?.id !== me.id) return;
       saveComposeDraft();
+      if (isMuteError(error)) {
+        setComposeProgress();
+        refreshMute(true);
+        notifyToast(`没发出去，草稿已保留：${error.message}`, 'orange');
+        return;
+      }
+      const allUp = pendingPostUpload?.media || (photos.length && photos.every((p) => p.media));
       // 原因直接写在发帖页的进度条里，不再另弹提示条
-      setComposeProgress(pendingPostUpload?.media
-        ? `没发出去：${error.message}。图片已上传，点「重试」直接发布`
-        : `没发出去：${error.message}。内容都还在，点「重试」再发一次`, null, true);
+      setComposeProgress(
+        allUp
+          ? `没发出去：${error.message}。图片已上传，点「重试」直接发布`
+          : `没发出去：${error.message}。内容都还在，点「重试」再发一次（已传的图片不用重传）`,
+        null,
+        true
+      );
       shakeElement($('#submitPostBtn'));
       fx('warn');
       return;
@@ -895,6 +896,7 @@ async function submitNewPost() {
   ui.compose.draftTags = '';
   ui.compose.restored = false;
   ui.compose.photoLost = false;
+  ui.compose.photos = [];
   save();
   const doneText = isFriendsOnly ? `已发给好友：「${typeLabel}」，好友会看到你的昵称`
     : isAnon ? `已匿名发布到「${typeLabel}」` : `已发布到「${typeLabel}」`;
@@ -978,18 +980,24 @@ function handleComposeMediaClick(e) {
   const mThumb = e.target.closest('[data-pick-media]');
   if (mThumb) {
     ui.compose.mediaId = mThumb.dataset.pickMedia;
-    ui.compose.uploadedPhoto = null;
     ui.compose.photoLost = false;
     renderComposeForm();
     saveComposeDraft();
     return true;
   }
 
-  if (e.target.closest('#removeUploadedPhotoBtn')) {
-    ui.compose.uploadedPhoto = null;
+  const removeBtn = e.target.closest('[data-remove-photo]');
+  if (removeBtn) {
+    if (publishingPost) return true;
+    const at = removeComposePhoto(removeBtn.dataset.removePhoto);
     ui.compose.photoLost = false;
     renderComposeForm();
     saveComposeDraft();
+    // 焦点落到原来位置的下一张（没有就落到「加图」）
+    const next = document.querySelectorAll('#composePhotoGrid .photo-tile')[at] || document.querySelector('#composePhotoGrid .photo-add');
+    next?.focus({ preventScroll: true });
+    const hint = document.querySelector('#composePhotoHint');
+    if (hint) hint.textContent = `已删除第 ${at + 1} 张，还剩 ${composePhotos().length} 张`;
     return true;
   }
   return false;

@@ -9,8 +9,9 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.13.3" />
-  <link rel="stylesheet" href="styles/landing.css?v=2.13.3" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.14.0" />
+  <link rel="stylesheet" href="styles/landing.css?v=2.14.0" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.14.0" />
 </head>
 <body class="landing">
   <!-- 顶部悬浮液态玻璃导航岛（网站根本交互） -->
@@ -40,6 +41,23 @@
   </header>
 
   <main id="top">
+    <section class="flight-landing" id="inviteLanding" aria-labelledby="inviteGreeting" hidden>
+      <div class="flight-letter">
+        <div class="flight-scene">
+          <img src="icons/invite-flight.webp" width="1600" height="900" alt="蓝色纸飞机从子华飞向三彩" loading="lazy" />
+          <div class="flight-route" aria-hidden="true"><b>子华</b><i></i><b>三彩</b></div>
+        </div>
+        <div class="flight-letter-body">
+          <p class="flight-eyebrow"><span aria-hidden="true"></span> 校园邀请函</p>
+          <h1 id="inviteGreeting" aria-live="polite"><bdi id="inviteNickname">一位同学</bdi><br />邀请你加入纸飞机</h1>
+          <p class="flight-intro">捡到的校卡、没解出的题，或是放学时的晚霞。来和两所学校的同学聊聊。</p>
+          <a class="flight-cta lg-tactile" id="inviteJoin" href="app.html">注册纸飞机账号
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12h16m-7-7 7 7-7 7"/></svg>
+          </a>
+          <p class="flight-fineprint" id="inviteTerms">新同学首次正常发帖或评论，邀请人可得一张大肥鱼体验卡，每月最多 3 张。</p>
+        </div>
+      </div>
+    </section>
     <!-- ═══ HERO + 自动演示舞台 ═══ -->
     <section class="hero" id="demo">
       <div class="hero-copy reveal">
@@ -52,7 +70,7 @@
           </span>
           <span>主打服务 · 子华 × 三彩 × 一初 × 四初</span>
         </div>
-        <span class="hero-kicker"><span class="kicker-dot"></span><span id="heroVersion" class="tabular-nums">v2.13.3</span> · 四校联校全覆盖（子华/三彩/一初/四初） / 「蓝色大肥鱼」DeepSeek 大模型 / X 风格交互</span>
+        <span class="hero-kicker"><span class="kicker-dot"></span><span id="heroVersion" class="tabular-nums">v2.14.0</span> · 四校联校全覆盖（子华/三彩/一初/四初） / 「蓝色大肥鱼」DeepSeek 大模型 / X 风格交互</span>
         <h1 class="hero-title">一只纸飞机，<br />飞跃巩义四校。</h1>
         <p class="hero-sub">专为<strong>巩义市子华初级中学</strong>、<strong>三彩实验学校</strong>、<strong>第一初级中学</strong>与<strong>第四初级中学</strong>打造的联校校园墙（也欢迎周边同学一起交流）。右侧为原应用等比例缩小演示（不可交互），点击左侧章节或下方任意功能卡片即可跳转专属演示。</p>
         <div class="hero-ctas">
@@ -95,7 +113,7 @@
                 <iframe
                   class="device-app"
                   id="demoFrame"
-                  data-src="app.html?showcase=1&v=2.13.3"
+                  data-src="app.html?showcase=1&v=2.14.0"
                   title="纸飞机校园墙原应用等比例演示"
                   tabindex="-1"
                   aria-hidden="true"
@@ -325,7 +343,10 @@
     </div>
   </footer>
 
-  <script src="glass/liquid-glass.js?v=2.13.3"></script>
-  <script src="js/landing.js?v=2.13.3"></script>
+  <script src="glass/liquid-glass.js?v=2.14.0"></script>
+  <script src="js/config.js?v=2.14.0"></script>
+  <script src="js/supabase-client.js?v=2.14.0"></script>
+  <script src="js/invite-link.js?v=2.14.0"></script>
+  <script src="js/landing.js?v=2.14.0"></script>
 </body>
 </html>

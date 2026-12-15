@@ -333,20 +333,7 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
   ctx.fill();
   ctx.restore();
 
-  const qr = qrcode(0, 'M');
-  qr.addData(link);
-  qr.make();
-  const count = qr.getModuleCount();
-  const cell = Math.floor(qrBox / count);
-  const qrSize = cell * count;
-  const qrX = cardX + 40 + Math.floor((qrBox - qrSize) / 2);
-  const qrTop = qrY + Math.floor((qrH - qrSize) / 2);
-  ctx.fillStyle = SHARE_INK;
-  for (let r = 0; r < count; r += 1) {
-    for (let c = 0; c < count; c += 1) {
-      if (qr.isDark(r, c)) ctx.fillRect(qrX + c * cell, qrTop + r * cell, cell, cell);
-    }
-  }
+  drawShareQr(ctx, link, cardX + 40, qrY, qrBox, qrH);
   const qrTextX = cardX + 40 + qrBox + 36;
   ctx.fillStyle = SHARE_INK;
   ctx.font = shareFont(800, 38);
@@ -413,6 +400,123 @@ function renderShareCardActions() {
   `;
 }
 
+function drawShareQr(ctx, link, x, y, w, h, margin = 0) {
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  const count = qr.getModuleCount();
+  const cell = Math.floor(Math.min(w, h) / (count + margin * 2));
+  const left = x + Math.floor((w - cell * count) / 2);
+  const top = y + Math.floor((h - cell * count) / 2);
+  ctx.fillStyle = SHARE_INK;
+  for (let r = 0; r < count; r += 1) {
+    for (let c = 0; c < count; c += 1) {
+      if (qr.isDark(r, c)) ctx.fillRect(left + c * cell, top + r * cell, cell, cell);
+    }
+  }
+}
+
+// 邀请函的二维码只包含随机码。上下留出四格以上白边，按整数像素绘制，方便聊天转发后识别。
+async function drawInvitePoster(link, name) {
+  const canvas = document.createElement('canvas');
+  canvas.width = SHARE_W;
+  canvas.height = 1440;
+  const ctx = canvas.getContext('2d');
+  const [scene, logo] = await Promise.all([
+    loadShareImage('icons/invite-flight.webp'), loadShareImage('icons/icon-192.png'),
+  ]);
+  const ink = '#132e56';
+  const blue = '#075fc5';
+  const muted = '#4f637e';
+  const text = (label, x, y, size, weight = 500, color = ink) => {
+    ctx.fillStyle = color;
+    ctx.font = shareFont(weight, size);
+    ctx.fillText(label, x, y);
+  };
+  const bg = ctx.createLinearGradient(0, 0, 1080, 1440);
+  bg.addColorStop(0, '#c7defa');
+  bg.addColorStop(.48, '#f2f6ff');
+  bg.addColorStop(1, '#ffe9d7');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, SHARE_W, canvas.height);
+  ctx.save();
+  ctx.shadowBlur = 58;
+  ctx.shadowColor = 'rgba(41,75,114,.14)';
+  ctx.shadowOffsetY = 24;
+  ctx.fillStyle = '#fff';
+  shareRoundRect(ctx, 48, 48, 984, 1344, 58);
+  ctx.fill();
+  ctx.restore();
+  ctx.save();
+  shareRoundRect(ctx, 48, 48, 984, 1344, 58);
+  ctx.clip();
+  if (scene) {
+    ctx.drawImage(scene, 48, 48, 984, 554);
+  } else if (logo) {
+    ctx.drawImage(logo, 380, 192, 320, 320);
+  }
+  const fade = ctx.createLinearGradient(0, 520, 0, 602);
+  fade.addColorStop(0, 'rgba(255,255,255,0)');
+  fade.addColorStop(1, '#fff');
+  ctx.fillStyle = fade;
+  ctx.fillRect(48, 520, 984, 83);
+  ctx.restore();
+  if (logo) {
+    ctx.save();
+    shareRoundRect(ctx, 102, 95, 58, 58, 13);
+    ctx.clip();
+    ctx.drawImage(logo, 102, 95, 58, 58);
+    ctx.restore();
+  }
+  text('纸飞机', logo ? 174 : 104, 138, 36, 800);
+  ctx.textAlign = 'right';
+  text('子华  ×  三彩', 970, 138, 31, 700);
+  ctx.textAlign = 'left';
+  ctx.font = shareFont(700, 46);
+  const nickname = wrapShareText(ctx, String(name).replace(/\s+/g, ' ').trim(), 843, 1).lines[0];
+  text(nickname || '一位同学', 115, 678, 46, 700, blue);
+  text('邀请你加入纸飞机', 110, 797, 98, 850);
+  text('分享校园日常，问一道题，找一位搭子。', 115, 895, 42, 500, muted);
+  ctx.save();
+  ctx.strokeStyle = '#c6d7ed';
+  ctx.lineWidth = 3;
+  ctx.setLineDash([14, 12]);
+  ctx.beginPath();
+  ctx.moveTo(85, 984);
+  ctx.lineTo(995, 984);
+  ctx.stroke();
+  ctx.restore();
+  for (const edge of [48, 1032]) {
+    ctx.beginPath();
+    ctx.arc(edge, 984, 23, 0, 2 * Math.PI);
+    ctx.fillStyle = bg;
+    ctx.fill();
+  }
+  drawShareQr(ctx, link, 83, 1010, 350, 350, 4);
+  text('扫码注册纸飞机账号', 460, 1120, 50, 800);
+  text('在浏览器就能打开', 460, 1196, 37, 500, muted);
+  text('也可以用 QQ 或微信扫一扫', 460, 1255, 37, 500, muted);
+  text(new URL(link).host, 460, 1326, 29, 650, blue);
+  return canvas;
+}
+
+function resetShareCard() {
+  shareCardJob += 1;
+  if (shareCardResult) URL.revokeObjectURL(shareCardResult.url);
+  shareCardResult = null;
+  $('#shareCardSheetBody')?.replaceChildren();
+}
+
+async function openInvitePoster(link, name) {
+  return showGeneratedCard({
+    link, filename: 'campuswall-invitation.png', title: '邀请海报',
+    tip: '海报含你的昵称和邀请二维码，分享前请确认。',
+    summary: '纸飞机校园邀请函，扫码注册纸飞机账号',
+    fallback: '复制邀请链接',
+    draw: () => drawInvitePoster(link, name),
+  });
+}
+
 async function openShareCard(postId) {
   const post = appState.posts.find((p) => p.id === postId);
   if (!post) return;
@@ -420,52 +524,50 @@ async function openShareCard(postId) {
     notifyToast('这是好友可见的帖子，只有作者本人能生成分享图', 'orange');
     return;
   }
-  const job = ++shareCardJob;
   const link = publicPostUrl(post.id);
-  if (shareCardResult) URL.revokeObjectURL(shareCardResult.url);
-  shareCardResult = null;
+  return showGeneratedCard({
+    link, filename: `campuswall-post-${String(post.id).slice(0, 8)}.png`, title: '分享图',
+    tip: '发到群里后，同学扫码就能直接打开这条帖子',
+    summary: `${post.type ? postTypeLabel(post) : '帖子'}，${post.author || '匿名同学'}：${String(post.content || '').slice(0, 40)}`,
+    fallback: '复制帖子链接',
+    draw: () => drawShareCard(post, link),
+    retry: () => drawShareCard(post, link, { withImage: false }),
+  });
+}
+
+async function showGeneratedCard({ link, filename, title, tip, summary, fallback, draw, retry }) {
+  resetShareCard();
+  const job = shareCardJob;
+  $('#shareCardSheet .sheet-title').textContent = title;
+  $('#shareCardSheet').setAttribute('aria-label', title);
   $('#shareCardSheetBody').innerHTML = `
     <div class="share-card-stage" aria-busy="true">
-      <div class="share-card-loading" role="status">正在生成分享图…</div>
+      <div class="share-card-loading" role="status">正在生成${title}…</div>
     </div>
-    <p class="share-card-tip">发到群里后，同学扫码就能直接打开这条帖子</p>
+    <p class="share-card-tip">${esc(tip)}</p>
     <div class="share-card-actions" id="shareCardActions"></div>
   `;
   openSheet('shareCardSheet');
-
-  let canvas;
-  try {
-    canvas = await drawShareCard(post, link);
-  } catch {
-    canvas = null;
-  }
-  let blob = null;
-  try {
-    if (canvas) blob = await canvasToBlob(canvas);
-  } catch {
-    blob = null;
-  }
-  // 配图的服务器不让画布导出时，去掉配图再画一次
-  if (!blob) {
+  let blob;
+  // 帖子配图的服务器不让画布导出时，去掉配图再画一次。
+  for (const render of [draw, retry]) {
+    if (!render || job !== shareCardJob) break;
     try {
-      canvas = await drawShareCard(post, link, { withImage: false });
-      blob = await canvasToBlob(canvas);
-    } catch {
-      blob = null;
-    }
+      blob = await canvasToBlob(await render());
+      if (blob) break;
+    } catch {}
   }
   if (job !== shareCardJob || ui.activeSheet !== 'shareCardSheet') return;
   const stage = $('#shareCardSheetBody .share-card-stage');
   if (!stage) return;
   stage.removeAttribute('aria-busy');
   if (!blob) {
-    stage.innerHTML = `<div class="share-card-loading">分享图没有生成出来。可以先点「复制帖子链接」发到群里。</div>`;
+    stage.innerHTML = `<div class="share-card-loading">${title}没有生成出来。可以先点「${fallback}」发到群里。</div>`;
     return;
   }
   const url = URL.createObjectURL(blob);
-  shareCardResult = { blob, url, filename: `campuswall-post-${String(post.id).slice(0, 8)}.png`, link };
-  const summary = `${post.type ? postTypeLabel(post) : '帖子'}，${post.author || '匿名同学'}：${String(post.content || '').slice(0, 40)}`;
-  stage.innerHTML = `<img class="share-card-img" src="${url}" alt="${esc(`分享图预览。${summary}`)}" />`;
+  shareCardResult = { blob, url, filename, link };
+  stage.innerHTML = `<img class="share-card-img" src="${url}" alt="${esc(`${title}预览。${summary}`)}" />`;
   renderShareCardActions();
 }
 
@@ -478,6 +580,7 @@ async function sendShareCard(button) {
     if (native && !native.missing) {
       const data = await blobToBase64(result.blob);
       const saved = await native.Filesystem.writeFile({ path: result.filename, data, directory: 'CACHE' });
+      if (result !== shareCardResult) return;
       // 只带图片不带文字：微信收到「图片 + 文字」时会提示获取资源失败
       await native.Share.share({ files: [saved.uri], dialogTitle: '把分享图发给…' });
     } else {

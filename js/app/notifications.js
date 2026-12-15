@@ -88,7 +88,7 @@ function buildAllNotifications() {
     // 3. 收到特殊私信互动（戳一戳 / 约一局《断链》 / 转发帖子）
     if (me && Array.isArray(social.messages)) {
       social.messages
-        .filter((m) => m.receiver_id === me.id && m.msg_type && m.msg_type !== 'text' && !isUserBlocked(m.sender_id))
+        .filter((m) => m.receiver_id === me.id && ['poke', 'game_invite', 'post_share'].includes(m.msg_type) && !isUserBlocked(m.sender_id))
         .slice(-20)
         .forEach((m) => {
           const u = resolveUserProfile(m.sender_id);
@@ -121,6 +121,39 @@ function buildAllNotifications() {
     }
   }
 
+  // 4A. 「回复了你」「@了你」（楼中楼和 @提及）。匿名评论只显示「匿名同学」，服务端已经抹掉了 uid
+  const mentionIds = new Set();
+  if (me && prefs.notifyComment !== false && Array.isArray(social.mentions)) {
+    social.mentions.forEach((m) => {
+      if (m.authorId && isUserBlocked(m.authorId)) return;
+      mentionIds.add(m.id);
+      const nid = `mention_${m.id}`;
+      const prof = m.authorId ? resolveUserProfile(m.authorId) : null;
+      const isReply = m.kind === 'reply';
+      items.push({
+        id: nid,
+        category: 'engage',
+        kind: 'comment',
+        badgeBg: isReply ? 'var(--hig-blue)' : 'var(--hig-indigo)',
+        badgeIcon: isReply ? '↩' : '@',
+        actorId: m.authorId,
+        actorName: m.author,
+        actorCollege: prof ? prof.college : '',
+        actorBg: m.isAnonymous ? '#AF52DE' : (prof && prof.avatar_bg) || '#007AFF',
+        titleHtml: isReply
+          ? `<strong>${esc(m.author)}</strong> 回复了你`
+          : `<strong>${esc(m.author)}</strong> 在${m.post ? `「${postTypeLabel(m.post)}」` : '评论'}里 @了你`,
+        quote: `「${m.text}」${m.post ? `\n原帖：${m.post.content}` : ''}`,
+        ctaHint: '打开原帖并定位评论 ›',
+        postId: m.postId,
+        commentId: m.id,
+        timeTs: m.createdAt,
+        time: D.formatRelativeTime(m.createdAt),
+        unread: !isNotifRead(nid),
+      });
+    });
+  }
+
   // 4. 我的帖子收到的真实评论与点赞互动（X 风格：直接跳原帖并高亮目标评论）
   if (me) {
     const myPosts = (appState.posts || []).filter((p) => p.authorId === me.id);
@@ -129,6 +162,7 @@ function buildAllNotifications() {
         post.comments.forEach((c) => {
           if (c.authorId && c.authorId === me.id) return;
           if (c.authorId && isUserBlocked(c.authorId)) return;
+          if (mentionIds.has(c.id)) return; // 已经作为「回复了你 / @了你」出现过
           const nid = `cmt_${post.id}_${c.id}`;
           const prof = c.authorId && !c.isAnonymous ? resolveUserProfile(c.authorId) : null;
           items.push({
@@ -408,6 +442,11 @@ function openNotificationItem(item) {
   if (item.kind === 'update' && ui.latestRelease) {
     openUpdateModal(ui.latestRelease);
     return;
+  }
+  // 回复和 @ 可能在较早的帖子里，列表里没有：用通知里带回来的那份（同样遮罩过）
+  if (item.postId && !appState.posts.some((p) => p.id === item.postId)) {
+    const extra = social.mentions?.find((m) => m.postId === item.postId)?.post;
+    if (extra) appState.posts.push(extra);
   }
   if (item.postId && appState.posts.some((p) => p.id === item.postId)) {
     openDetailSheet(item.postId, item.commentId || '');

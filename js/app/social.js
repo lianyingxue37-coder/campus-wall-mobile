@@ -95,6 +95,7 @@ function openChatSheet(chatId) {
     delete ui.chatDrafts[chatId];
   }
   openSheet('chatSheet');
+  refreshMute();
 }
 
 function chatAtEnd() {
@@ -148,12 +149,15 @@ function renderChatMessages(chat, jumpToEnd = false) {
                 } else if (m.msgType === 'post_share' && m.postId) {
                   specialHtml = `<div class="bubble-special-card" data-chat-open-post="${esc(m.postId)}">✈️ <strong>转发的纸飞机动态</strong><br/>点击查看原帖详情 ›</div>`;
                 }
+                const isImage = m.msgType === 'image';
+                const canRetry = !isImage || chatImageRetryable(m);
                 return `
                   <div class="bubble-row ${m.from}${previousIds.has(m.id) ? ' existing' : ''}" data-chat-msg="${esc(m.id)}">
-                    <div class="bubble">${esc(m.text)}${specialHtml}</div>
+                    ${isImage ? renderChatImage(m) : `<div class="bubble">${esc(m.text)}${specialHtml}</div>`}
                     <span class="bubble-time tabular-nums" aria-live="polite">${esc(m.time)}
-                      ${m.delivery === 'pending' ? ' · 发送中' : ''}
-                      ${m.delivery === 'failed' ? ` · ${chatRetryButton(m)}` : ''}
+                      ${m.delivery === 'pending' ? ` · 发送中${chatImageProgress(m)}` : ''}
+                      ${m.delivery === 'failed' && canRetry ? ` · ${chatRetryButton(m)}` : ''}
+                      ${m.delivery === 'failed' && !canRetry ? ' · 没发出去' : ''}
                     </span>
                   </div>
                 `;
@@ -164,6 +168,7 @@ function renderChatMessages(chat, jumpToEnd = false) {
     </div>
   `;
   ensureRetryTicker();
+  loadChatImages(chat);
   if (follow) {
     reachChatEnd();
     body.scrollTop = body.scrollHeight;
@@ -184,6 +189,7 @@ function renderChatMessages(chat, jumpToEnd = false) {
 function sendChatText(text, extra = {}) {
   const chat = extra.chat || appState.chats.find((c) => c.id === ui.activeChatId);
   if (!text || !chat) return false;
+  if (blockedByMute(ui.activeSheet === 'chatSheet' ? 'chatSheet' : '')) return false;
 
   const msgType = extra.msgType || 'text';
   const postId = extra.postId || '';
@@ -246,6 +252,8 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
   if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
   if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) renderChatMessages(chat, jumpToEnd);
   try {
+    // 图片先传上去，消息内容是图片路径；重试时传过的不再传
+    if (message.msgType === 'image') await uploadChatImageFor(message);
     await Cloud.sendMessage({
       id: message.id, receiverId: chat.peerId, content: message.text, msgType: message.msgType,
       contextBadge: chat.contextBadge || '好友私聊', postId: message.postId,
@@ -268,7 +276,12 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
       const wait = retryCooldownMs(message.failCount);
       message.retryAt = Date.now() + wait;
       if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
-      notifyToast(`消息发送失败：${error.message}。${wait / 1000} 秒后可以重试`, 'orange');
+      if (isMuteError(error)) {
+        refreshMute(true);
+        notifyToast(`${message.msgType === 'image' ? '图片' : '消息'}发送失败：${error.message}`, 'orange');
+      } else {
+        notifyToast(`${message.msgType === 'image' ? '图片' : '消息'}发送失败：${error.message}。${wait / 1000} 秒后可以重试`, 'orange');
+      }
     }
   }
   if (getActiveUser()?.id !== uid) return;
@@ -566,7 +579,13 @@ function handleForwardAndFriendClick(e) {
   if (retryMessage) {
     const chat = appState.chats.find((item) => item.id === ui.activeChatId);
     const message = chat?.messages.find((item) => item.id === retryMessage.dataset.retryMessage);
-    if (message?.delivery === 'failed' && !retrySecondsLeft(message.retryAt || 0)) deliverChatMessage(chat, message);
+    if (
+      message?.delivery === 'failed' &&
+      !retrySecondsLeft(message.retryAt || 0) &&
+      (message.msgType !== 'image' || chatImageRetryable(message))
+    ) {
+      deliverChatMessage(chat, message);
+    }
     return true;
   }
   if (e.target.closest('[data-chat-launch-game]')) {

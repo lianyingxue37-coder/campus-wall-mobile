@@ -54,6 +54,7 @@ await once(server, 'listening');
 server.unref();
 const origin = 'http://127.0.0.1:' + server.address().port;
 const me = 'aaaaaaaa-aaaa-4aaa-aaaa-aaaaaaaaaaaa';
+const newcomer = 'cccccccc-cccc-4ccc-accc-cccccccccccc';
 const peer = 'bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb';
 const postId = 'dddddddd-dddd-4ddd-addd-000000000001';
 const secretId = 'dddddddd-dddd-4ddd-addd-000000000002';
@@ -302,6 +303,10 @@ async function fixture({
               stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify(event) + '\n\n'));
               if (finish) stream.close();
             };
+            // 回复结束时边缘函数补发的结算结果（functions/api/ai/chat.js 的 zhifeiji_quota）
+            s.quota = (quota) => {
+              stream.enqueue(new TextEncoder().encode('data: ' + JSON.stringify({ zhifeiji_quota: quota }) + '\n\n'));
+            };
             resolve(new Response(body, { headers: { 'content-type': 'text/event-stream' } }));
           };
         });
@@ -328,7 +333,13 @@ async function fixture({
         body: "window.CAMPUS_BACKEND_CONFIG={supabaseUrl:location.origin, supabaseAnonKey:'local-fixture'};",
       });
     if (pathname.startsWith('/storage/v1/object/')) {
-      if (pathname.includes('/sign/')) return respond([]);
+      if (pathname.includes('/sign/') && method === 'GET')
+        return route.fulfill({ status: 200, contentType: 'image/png', body: png });
+      if (pathname.includes('/sign/')) {
+        const paths = (req.postDataJSON()?.paths || []).filter(p => p.startsWith('chat/'));
+        state.signed = [...(state.signed || []), ...paths];
+        return respond(paths.map(path => ({ path, signedURL: `/object/sign/campus-private-media/${path}?token=t` })));
+      }
       return route.continue();
     }
     if (pathname === '/auth/v1/token') {
@@ -339,11 +350,129 @@ async function fixture({
         user: { id: me, email: 'review@example.test', user_metadata: { nickname: '小叶' } },
       });
     }
+    // 注册：返回一个新账号。邀请绑定要用到这次注册返回的 uid
+    if (pathname === '/auth/v1/signup') {
+      const body = req.postDataJSON();
+      state.signups = [...(state.signups || []), body];
+      const user = { id: newcomer, email: body.email, user_metadata: body.data };
+      return respond({ access_token: 'newcomer-token', refresh_token: 'newcomer-refresh', expires_in: 3600, user });
+    }
     if (pathname.startsWith('/rest/v1/')) {
       const v = req.postData() ? req.postDataJSON() : {};
       const name = pathname.split('/').pop();
       if (state.failSave && req.method() !== 'GET' && ['campus_save_profile', 'campus_profiles', 'campus_posts', 'campus_submit_report', 'campus_set_block'].includes(name))
         return respond({ message: '网络不稳定' }, 400);
+      // 邀请和体验卡：没给对应 state 时按「线上还没执行迁移」回 404
+      const missing = () => respond({ code: 'PGRST202', message: 'Could not find the function public.' + name }, 404);
+      const invite = state.invite || {};
+      if (name === 'campus_invite_preview') return invite.preview ? respond(invite.preview) : missing();
+      if (name === 'campus_invite_bind') {
+        state.binds = [...(state.binds || []), { ...v, auth: req.headers().authorization }];
+        if (invite.failBind) return respond({ message: '模拟断网' }, 503);
+        return invite.bind ? respond(invite.bind) : missing();
+      }
+      if (name === 'campus_invite_dashboard') {
+        if (invite.failDashboard) return respond({ message: '模拟失败' }, 500);
+        return invite.dashboard ? respond(invite.dashboard) : missing();
+      }
+      if (name === 'campus_trial_wallet') return invite.wallet ? respond(invite.wallet) : missing();
+      if (name === 'campus_trial_activate') {
+        state.activations = [...(state.activations || []), v];
+        await sleep(state.delay);
+        if (!invite.activate) return missing();
+        const card = invite.wallet?.cards.find(c => c.id === v.p_card);
+        if (invite.activate.ok && card) Object.assign(card, { state: 'active', expires_at: invite.activate.expires_at });
+        return respond(invite.activate);
+      }
+      if (name === 'campus_admin_invites') {
+        state.adminInviteQueries = [...(state.adminInviteQueries || []), v];
+        return invite.admin ? respond(invite.admin) : missing();
+      }
+      if (name === 'campus_admin_invite_cards') return invite.adminCards ? respond(invite.adminCards) : missing();
+      // 兑换码：state.redeem 是「码 → 兑换结果」，没列出的码按不存在处理
+      if (name === 'campus_redeem_code') {
+        state.redeemCalls = [...(state.redeemCalls || []), v];
+        await sleep(state.delay);
+        if (!state.redeem) return missing();
+        if (state.redeem.fail) return respond({ message: '模拟断网' }, 503);
+        return respond(state.redeem[v.p_code] || { ok: false, state: 'invalid' });
+      }
+      if (name === 'campus_admin_redeem_list') {
+        if (!state.redeemAdmin) return missing();
+        return respond({ items: state.redeemAdmin.items, has_more: false });
+      }
+      if (name === 'campus_admin_redeem_create') {
+        state.redeemCreates = [...(state.redeemCreates || []), v];
+        const codes = Array.from({ length: v.p_count }, (_, i) => 'NEWCDE' + 'ABCDEFGHJK'[i] + 'MNPQR');
+        state.redeemAdmin.items.unshift(...codes.map(code => ({
+          code, days: v.p_days, max_uses: v.p_max_uses, used_count: 0, note: v.p_note, active: true,
+          created_at: new Date().toISOString(),
+        })));
+        return respond({ ok: true, codes, days: v.p_days, max_uses: v.p_max_uses });
+      }
+      if (name === 'campus_admin_redeem_set_active') {
+        state.redeemToggles = [...(state.redeemToggles || []), v];
+        const item = state.redeemAdmin.items.find(i => i.code === v.p_code);
+        if (item) item.active = v.p_active;
+        return respond(item ? { ok: true, active: v.p_active } : { ok: false, state: 'not_found' });
+      }
+      // 签到：state.checkin 是 campus_checkin_status 的返回；没有就当数据库还没加签到
+      if (name === 'campus_checkin_status') {
+        if (!state.checkin) return missing();
+        if (state.checkinStatusFail) return respond({ message: '模拟失败' }, 503);
+        return respond(state.checkin);
+      }
+      if (name === 'campus_checkin') {
+        state.checkinCalls = (state.checkinCalls || 0) + 1;
+        await sleep(state.delay);
+        if (state.checkinFail) return respond({ message: '模拟断网' }, 503);
+        const c = state.checkin;
+        if (c.checked_today) return respond({ ...c, ok: true, already: true });
+        const streak = c.streak + 1;
+        const reward = streak % 7 === 0 ? 30 : 10;
+        const unlocked = streak === 7 ? ['sunshine_7d'] : streak === 21 ? ['paperplane_star'] : [];
+        Object.assign(c, { streak, points: c.points + reward, checked_today: true, next_reward: (streak + 1) % 7 === 0 ? 30 : 10 });
+        return respond({ ...c, ok: true, already: false, reward, unlocked });
+      }
+      if (name === 'campus_points_redeem_ai') {
+        state.pointRedeems = [...(state.pointRedeems || []), v];
+        await sleep(state.delay);
+        if (state.pointRedeemFail) return respond({ message: '模拟断网' }, 503);
+        const c = state.checkin;
+        if (c.points < 80) return respond({ ok: false, state: 'not_enough', points: c.points, need: 80 - c.points });
+        c.points -= 80;
+        return respond({ ok: true, again: false, points: c.points, expires_at: '2026-12-15T16:00:00Z' });
+      }
+      // 禁言：state.mute 是 campus_my_mute 的返回；state.modLog 有值才算数据库加了禁言和溯源
+      // 楼中楼和 @：state.mentions 是 campus_my_mentions 的返回，没给时当数据库还没装
+      if (name === 'campus_my_mentions') return state.mentions ? respond(state.mentions) : missing();
+      if (name === 'campus_my_mute') {
+        state.muteChecks = (state.muteChecks || 0) + 1;
+        return state.mute ? respond(state.mute) : missing();
+      }
+      if (name === 'campus_admin_moderation_log') {
+        if (!state.modLog) return missing();
+        return respond({ items: state.modLog, has_more: false });
+      }
+      if (name === 'campus_admin_reveal_author') {
+        state.reveals = [...(state.reveals || []), v];
+        state.modLog.unshift({ id: 100 + state.modLog.length, action: 'reveal', target_uid: peer, target_name: '小禾',
+          post_id: v.p_post, comment_id: v.p_comment, admin_name: '小叶', created_at: new Date().toISOString() });
+        return respond({ ok: true, uid: peer, nickname: '小禾', college: '模拟班级', muted_until: null, mute_reason: '' });
+      }
+      if (name === 'campus_admin_mute_author' || name === 'campus_admin_set_mute') {
+        state.mutes = [...(state.mutes || []), { name, ...v }];
+        const until = v.p_hours ? new Date(Date.now() + v.p_hours * 3600e3).toISOString() : null;
+        state.modLog.unshift({ id: 100 + state.modLog.length, action: v.p_hours ? 'mute' : 'unmute', target_uid: peer,
+          target_name: '小禾', hours: v.p_hours, reason: v.p_reason, admin_name: '小叶', created_at: new Date().toISOString() });
+        return respond({ ok: true, muted_until: until });
+      }
+      if (name === 'campus_admin_trial_revoke') {
+        state.revokes = [...(state.revokes || []), v];
+        const card = invite.adminCards?.cards.find(c => c.id === v.p_card);
+        if (card) Object.assign(card, { state: 'revoked', remaining_tokens: 0 });
+        return respond({ ok: true, state: 'revoked' });
+      }
       if (name === 'campus_feed') {
         state.feeds++;
         if (state.feedDelay) await sleep(state.feedDelay);
@@ -388,7 +517,7 @@ async function fixture({
           (!v.p_category || p.type === v.p_category) && (!kw || (p.college + ' ' + p.content).includes(kw))));
       }
       if (name === 'campus_my_profile') return respond([people[0]]);
-      if (name === 'campus_profiles' || name === 'campus_admin_profiles') return respond(people);
+      if (name === 'campus_profiles' || name === 'campus_admin_profiles') return respond(state.people || people);
       if (name === 'campus_settings' && method === 'POST') {
         state.settings.push(v);
         await sleep(state.delay);
@@ -424,6 +553,10 @@ async function fixture({
       if (name === 'campus_pay_order_claim') {
         (state.claims = state.claims || []).push(v);
         return respond({ ok: true });
+      }
+      if (name === 'campus_ai_status' && state.aiStatus) {
+        if (state.aiStatusDelay) await sleep(state.aiStatusDelay);
+        return respond(state.aiStatus);
       }
       if (name === 'campus_ai_status')
         return respond({
@@ -474,11 +607,15 @@ async function fixture({
         if (method === 'POST') {
           state.writes.push(v);
           await sleep(state.delay);
-          if (state.failPost) return respond({ message: '发布失败' }, 400);
+          if (state.failPost) return respond({ message: state.failPost === true ? '发布失败' : state.failPost }, 400);
           state.posts.unshift({ ...v, created_at: new Date().toISOString(), campus_comments: [] });
           return respond([v]);
         }
         return respond(state.posts);
+      }
+      if (name === 'campus_comments' && method === 'POST') {
+        (state.commentWrites = state.commentWrites || []).push(v);
+        return respond([{ ...v, created_at: new Date().toISOString() }]);
       }
       return respond([]);
     }
@@ -747,7 +884,7 @@ async function Message() {
   };
   await open();
   await fill('#chatInput', '晚点在门口见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn');
   await has('#chatSheetBody', '发送中');
   assert.equal(await page.locator('.paper-plane-flight').count(), 0);
   await visible('[data-retry-message]');
@@ -832,9 +969,9 @@ async function Race() {
   assert.equal(state.deliveries[0].id, state.deliveries[1].id);
   pass('快捷消息等待写入再提示，重试沿用编号，不缓存自动生成的内容');
   await fill('#chatInput', '周末再见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn');
   await fill('#chatInput', '周末再见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn');
   await has('#toastText', '正在发送');
   await page.evaluate(() => syncSocialData());
   await has('#chatSheetBody', '发送中');
@@ -940,7 +1077,7 @@ async function Compose() {
   await fill('#f_opt1', '图书馆');
   await fill('#f_opt2', '教学楼');
   await get('#composeFileInput').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
-  await visible('.uploaded-preview img');
+  await visible('#composePhotoGrid .photo-tile img');
   assert.equal(await get('#f_opt1').inputValue(), '图书馆');
   assert.equal(await get('#f_opt2').inputValue(), '教学楼');
   await click('[data-compose-vis=friends]');
@@ -2607,7 +2744,7 @@ async function Drafts() {
   });
   assert.equal(await get('#f_price').inputValue(), '20');
   assert.equal(await get('#composeText').inputValue(), '九成新台灯');
-  await has('#composeSheetBody', '实拍图没能存进草稿');
+  await has('#composeSheetBody', '图片没能存进草稿');
   pass('重新打开回到上次写的那份；从集市入口进来打开闲置那份；选过的实拍图提醒重新选');
 
   await page.evaluate(() => { closeAllSheets(); openSettingsSheet(); });
@@ -2892,6 +3029,777 @@ async function LoginResume() {
   assert.equal(await g.page.evaluate(() => mockAI.requests.length), 0);
   pass('在大肥鱼里没登录就发送：登录后退回对话，写好的问题还在输入框里，没有自动发出');
   await g.close();
+}
+
+// v2.13 邀请同学送大肥鱼体验卡：数据库由 Codex 写（tests/backend/invites.test.mjs），这里测页面
+const inviteCode = 'K7M2P9QX4R8T3VWB';
+const inviteDash = (over = {}) => ({
+  ready: true, code: inviteCode, earned: 1, pending: 2, completed: 1, full: 0, muted: 0,
+  monthly_limit: 3, month: '2026-12', waiting: [{ label: '同学**23' }, { label: '同学**07' }], ...over,
+});
+const trialCard = (over = {}) => ({
+  id: 'eeeeeeee-eeee-4eee-aeee-000000000001', days: 3, tokens: 500000, remaining_tokens: 500000,
+  state: 'ready', expires_at: null, ...over,
+});
+const freeWeek = { remaining_tokens: 80000, limit_tokens: 100000, used_tokens: 20000, is_sub: false, period: 'week', enabled: true };
+
+async function Invite() {
+  // 1. 官网邀请页：显示邀请人昵称，按钮带着邀请码进 App 注册
+  const g = await fixture({ guest: true, invite: { preview: { nickname: '小叶' }, bind: { ok: true, state: 'bound' } } });
+  await g.page.goto(origin + '/index.html?invite=' + inviteCode.toLowerCase(), { waitUntil: 'domcontentloaded' });
+  await g.visible('#inviteLanding');
+  await g.has('#inviteNickname', '小叶');
+  assert.equal(await g.get('#inviteJoin').getAttribute('href'), 'app.html?invite=' + inviteCode);
+  assert.equal(await g.page.title(), '一封校园邀请函 · 纸飞机');
+  await g.capture('invite-landing');
+  pass('官网邀请页：写明「小叶 邀请你加入纸飞机」，「注册纸飞机账号」带着邀请码进 App');
+
+  // 2. 进 App 注册：注册页写明收到邀请，注册成功后用新账号绑定这个码
+  await g.click('#inviteJoin');
+  await g.visible('#authSheet.open');
+  await g.has('#authSheetBody', '收到同学的邀请');
+  assert.ok(!(await g.page.url()).includes('invite='), '地址栏去掉邀请码');
+  await g.capture('invite-register');
+  await g.fill('#authNickInput', '新同学');
+  await g.click('[data-auth-channel=phone]');
+  await g.fill('#authAccountInput', '13900139000');
+  await g.fill('#authPassInput', 'abcdef');
+  await g.click('#authSubmitBtn');
+  await g.page.waitForFunction(() => document.querySelector('#authSheet.open') === null);
+  await g.page.waitForTimeout(400);
+  const state = g.state;
+  assert.equal(state.binds?.length, 1, '注册后绑定一次');
+  assert.equal(state.binds[0].p_code, inviteCode);
+  assert.equal(state.binds[0].auth, 'Bearer newcomer-token', '用新注册的账号绑定');
+  assert.equal(await g.page.evaluate(() => localStorage.getItem('campus_invite_intent_v1')), null);
+  await g.click('[data-tab=profile]');
+  await g.has('#inviteNotice', '已接受邀请');
+  pass('从邀请链接注册：用新账号绑定一次，暂存的邀请码随即清掉，「我的」页写明已接受邀请');
+  await g.close();
+
+  // 链接失效：照常注册，只在「我的」页写一句不算邀请
+  const bad = await fixture({ guest: true, invite: { bind: { ok: false, state: 'invalid' } } });
+  await bad.page.goto(origin + '/app.html?invite=' + inviteCode, { waitUntil: 'domcontentloaded' });
+  await bad.visible('#authSheet.open');
+  await bad.click('[data-auth-channel=phone]');
+  await bad.fill('#authAccountInput', '13900139000');
+  await bad.fill('#authPassInput', 'abcdef');
+  await bad.click('#authSubmitBtn');
+  await bad.page.waitForFunction(() => document.querySelector('#authSheet.open') === null);
+  await bad.click('[data-tab=profile]');
+  await bad.has('#inviteNotice', '邀请链接已失效，这次注册不算邀请');
+  pass('邀请链接失效：注册照常完成，「我的」页只写一句「这次注册不算邀请」');
+  await bad.close();
+
+  // 3. 「我的」页邀请卡片：进度、复制链接、邀请海报、满额
+  const { page, state: st, get, click, visible, has, capture, close } = await fixture({
+    invite: { dashboard: inviteDash() },
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('[data-tab=profile]');
+  await has('#inviteProfile', '本月已得 1 / 3 张');
+  await has('#inviteProfile', '1 人已发言 · 2 人待发言');
+  assert.equal(await get('#inviteLog').isHidden(), true);
+  await click('[data-invite=details]');
+  await has('#inviteLog', '同学**23');
+  assert.equal(await get('[data-invite=details]').getAttribute('aria-expanded'), 'true');
+  await capture('invite-profile');
+  await click('[data-invite=copy]');
+  await page.waitForFunction(() => window.fakeClipboard);
+  assert.equal(await page.evaluate(() => window.fakeClipboard), 'https://campus-wall-mobile.edgeone.dev/?invite=' + inviteCode);
+  await has('#toastText', '邀请链接已复制');
+  pass('「我的」页邀请卡：本月已得几张、谁还没发言（昵称打码）；复制的是公开网址的邀请链接');
+
+  await click('[data-invite=poster]');
+  await visible('#shareCardSheet.open');
+  await has('#shareCardSheet .sheet-title', '邀请海报');
+  await visible('#shareCardSheetBody .share-card-img');
+  await capture('invite-poster');
+  await page.evaluate(() => closeAllSheets());
+  pass('生成邀请海报：沿用分享图的出图和保存按钮');
+
+  st.invite.dashboard = inviteDash({ earned: 3, full: 1 });
+  await click('[data-invite=refresh]');
+  await has('#inviteProfile', '本月 3 张已领满，下月 1 日起再邀请会继续得卡');
+  await click('[data-invite=details]');
+  await has('#inviteLog', '本月满额未发卡 1 张');
+  pass('当月 3 张领满：写明下月 1 日再继续得卡，满额未发的也列出来');
+
+  // 4. 卡包：领到的卡手动启用才计时
+  st.aiStatus = { ...freeWeek };
+  st.invite.wallet = { cards: [trialCard()], is_sub: false, enabled: true, period: 'week' };
+  st.invite.activate = { ok: true, state: 'active', expires_at: new Date(Date.now() + 72 * 3600e3).toISOString() };
+  await click('[data-invite=wallet]');
+  await visible('#aiSubSheet.open');
+  await has('#trialWallet', '1 张待使用');
+  await has('#trialWallet', '合计 50 万 tok');
+  await capture('invite-wallet');
+  await click('[data-use-trial]');
+  await has('#campusConfirmDetail', '72 小时');
+  await click('.campus-confirm [value=accept]');
+  await has('#trialWallet', '体验卡已启用');
+  assert.deepEqual(st.activations, [{ p_card: trialCard().id }]);
+  await has('#trialWallet', '使用中');
+  pass('卡包：点「使用 3 天体验卡」先确认，启用的就是确认的那一张，启用后显示使用中');
+  await page.evaluate(() => closeAllSheets());
+  await close();
+
+  // 订阅中的同学：按钮不可用并写明原因
+  const sub = await fixture({ invite: { wallet: { cards: [trialCard()], is_sub: true, enabled: true, period: 'day' } } });
+  await sub.visible('#feedList .post-card');
+  await sub.page.evaluate(() => openAiSubSheet());
+  await sub.has('#trialWallet', '订阅到期后再用');
+  assert.equal(await sub.get('[data-use-trial]').isDisabled(), true);
+  pass('付费订阅有效期内：体验卡按钮不可用，写明「订阅到期后再用」');
+  await sub.close();
+
+  // 5. 大肥鱼页顶部：用卡时显示卡里剩多少和到期时间
+  const t = await fixture({
+    aiStatus: { remaining_tokens: 320000, limit_tokens: 500000, used_tokens: 180000, is_sub: false, period: 'trial',
+      trial_expires_at: '2026-12-16T12:00:00Z', enabled: true },
+  });
+  await t.visible('#feedList .post-card');
+  await t.page.evaluate(() => hideForegroundBanner());
+  await t.click('#openAiFishTopBtn');
+  await t.visible('#aiChatSheet.open');
+  await t.has('.ai-quota-label', '体验卡剩');
+  await t.has('.ai-quota-label', '320,000 tok');
+  await t.has('#aiChatSheet', '12/16 20:00 到期（北京时间）');
+  pass('大肥鱼页顶部：用卡期间显示「体验卡剩 320,000 tok」和到期时间');
+  const reply = async (n, quota) => {
+    await t.fill('#aiChatInput', '第' + n + '个问题');
+    await t.click('#aiSendBtn');
+    await t.page.waitForFunction(n => mockAI.requests.length === n, n);
+    await t.page.evaluate(q => { mockAI.headers(); mockAI.write('好的'); mockAI.quota(q); mockAI.write('', true); }, quota);
+    await t.idle('#aiStopBtn');
+  };
+  const settled = { ok: true, period: 'trial', limit_tokens: 500000, is_sub: false };
+  // 服务器上的额度晚 1.5 秒才读回来：这之间顶部用的是回复结束时的结算结果
+  t.state.aiStatusDelay = 1500;
+  t.state.aiStatus = { ...t.state.aiStatus, used_tokens: 181000, remaining_tokens: 319000 };
+  await reply(1, { ...settled, used_tokens: 181000, remaining_tokens: 319000 });
+  await t.has('.ai-quota-label', '319,000 tok');
+  assert.ok((await t.get('#aiChatSheet').innerText()).includes('12/16 20:00 到期（北京时间）'), '读回额度之前到期时间也在');
+  await t.page.waitForTimeout(1600);
+  t.state.aiStatus = { ...freeWeek };
+  await reply(2, { ...settled, used_tokens: 500000, remaining_tokens: 0 });
+  await t.has('.ai-quota-label', '免费额度 · 本周剩');
+  pass('用卡聊天：答完一句余额马上跟着变、到期时间一直在；卡用完后换回「免费额度 · 本周剩」');
+  await t.close();
+
+  // 6. 线上还没执行迁移：不出现邀请卡和卡包，也不报错
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.page.evaluate(() => hideForegroundBanner());
+  await old.click('[data-tab=profile]');
+  await old.page.waitForTimeout(500);
+  assert.equal((await old.get('#inviteProfile').innerText()).trim(), '');
+  await old.page.evaluate(() => openAiSubSheet());
+  await old.visible('#aiSubSheet.open');
+  await old.page.waitForTimeout(400);
+  assert.equal(await old.page.locator('#trialWallet').count(), 0);
+  pass('数据库还没加邀请：「我的」页不出现邀请卡，订阅页不出现卡包，其他照常');
+  await old.close();
+}
+
+async function InviteAdmin() {
+  const people = { items: [{ id: me, nickname: '小叶', total: 4, issued: 3, full_count: 1, muted: 0, waiting: 0 }], has_more: false };
+  const cards = { cards: [trialCard({ issued_at: '2026-12-13T02:00:00Z' })] };
+  const { page, state, click, visible, has, capture, close } = await fixture({ admin: true, invite: { admin: people, adminCards: cards } });
+  await visible('#adminApp:not(.hidden)');
+  await click('[data-panel=aipay]');
+  await visible('#inviteAdmin');
+  await has('#inviteAdminList', '小叶');
+  await has('#inviteAdminList', '满额未发');
+  await click('[data-invite-cards="0"]');
+  await has('#inviteCardList0', '待使用 · 3 天体验卡');
+  await capture('invite-admin');
+  await click('[data-invite-revoke="0"]');
+  await has('#campusConfirmDetail', '作废后这张卡剩下的额度立即失效');
+  await click('.campus-confirm [value=cancel]');
+  assert.equal(state.revokes, undefined, '取消不作废');
+  await click('[data-invite-revoke="0"]');
+  await click('.campus-confirm [value=accept]');
+  await has('#inviteAdminStatus', '体验卡已作废');
+  await has('#inviteCardList0', '已作废');
+  assert.deepEqual(state.revokes, [{ p_card: trialCard().id }]);
+  pass('后台「订单与AI」：按邀请人看邀请数、已发卡、满额未发；作废卡先确认，取消不动');
+  await close();
+}
+
+// v2.13 大肥鱼兑换码（订阅页输入框 + 后台批量生成）
+async function Redeem() {
+  const { page, state, get, click, fill, visible, has, capture, close } = await fixture({
+    aiStatus: { ...freeWeek },
+    redeem: {
+      ABCDEFGHJKLM: { ok: true, state: 'ok', days: 3, expires_at: '2026-12-17T04:00:00Z' },
+      TOOMANYTRIES: { ok: false, state: 'throttled' },
+      USEDCODEUSED: { ok: false, state: 'used' },
+    },
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => openAiSubSheet());
+  await visible('#redeemInput');
+  assert.equal(await get('#redeemSubmit').isDisabled(), true, '没填满 12 位不能点');
+  await page.locator('#redeemInput').pressSequentially(' abcd efgh-jkl');
+  assert.equal(await get('#redeemInput').inputValue(), 'ABCD-EFGH-JKL');
+  assert.equal(await get('#redeemSubmit').isDisabled(), true);
+  await page.evaluate(() => renderAiSubBody());
+  assert.equal(await get('#redeemInput').inputValue(), 'ABCD-EFGH-JKL', '重画订阅页后输入还在');
+  pass('兑换码输入：自动转大写、去空格、4 位一组加横线；没填满 12 位按钮不可用；重画页面输入不丢');
+
+  await fill('#redeemInput', 'zzzz zzzz zzzz');
+  await click('#redeemSubmit');
+  await has('#redeemNote', '没有这个兑换码，请检查是否输错字符');
+  assert.equal(await page.locator('#redeemNote .redeem-mark').count(), 1, '报错不只靠颜色');
+  assert.equal(await get('#redeemInput').inputValue(), 'ZZZZ-ZZZZ-ZZZZ', '输错的码留着方便改');
+  await capture('redeem-error');
+  await page.locator('#redeemInput').press('End');
+  await page.locator('#redeemInput').press('Backspace');
+  await has('#redeemNote', '12 位字母和数字');
+  for (const [code, text] of [['TOOMANYTRIES', '试错太多次，1 小时后再试'], ['USEDCODEUSED', '你已经用过这个兑换码了']]) {
+    await fill('#redeemInput', code);
+    await click('#redeemSubmit');
+    await has('#redeemNote', text);
+  }
+  pass('兑换失败：原因写在输入框下面（不存在 / 用过 / 试错太多次），带感叹号；改码后提示复原');
+
+  state.aiStatus = { remaining_tokens: 1000000, limit_tokens: 1000000, used_tokens: 0, is_sub: true, period: 'day',
+    expires_at: '2026-12-17T04:00:00Z', enabled: true };
+  await fill('#redeemInput', 'abcd-efgh-jklm');
+  await click('#redeemSubmit');
+  await has('#redeemNote', '已开通到12月17日');
+  assert.equal(await get('#redeemInput').inputValue(), '');
+  assert.deepEqual(state.redeemCalls.at(-1), { p_code: 'ABCDEFGHJKLM' }, '发给服务端的是去掉横线的 12 位');
+  await has('#aiSubBody', '已开通 · 每日 100万 tok');
+  await capture('redeem-ok');
+  pass('兑换成功：输入框下面写「已开通到 12 月 17 日」，订阅状态跟着刷新成已开通');
+
+  const calls = state.redeemCalls.length;
+  state.redeem.fail = true;
+  await fill('#redeemInput', 'ABCDEFGHJKLM');
+  await click('#redeemSubmit');
+  await has('#redeemNote', '没确认兑换结果');
+  assert.equal(state.redeemCalls.length, calls + 1, '断网不自动重发，免得第二次说「已用过」');
+  pass('断网：不自动重发，提示先刷新看有没有开通');
+  await close();
+
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.page.evaluate(() => openAiSubSheet());
+  await old.fill('#redeemInput', 'ABCDEFGHJKLM');
+  await old.click('#redeemSubmit');
+  await old.has('#redeemNote', '兑换码还没开放');
+  pass('数据库还没加兑换码：提示还没开放，不报错');
+  await old.close();
+}
+
+async function RedeemAdmin() {
+  const items = [{ code: 'OLDCODEAAAAA', days: 7, max_uses: 5, used_count: 2, note: '老师活动', active: true, created_at: '2026-12-13T02:00:00Z' }];
+  const { page, state, get, click, fill, visible, has, capture, close } = await fixture({ admin: true, redeemAdmin: { items } });
+  await visible('#adminApp:not(.hidden)');
+  await click('[data-panel=aipay]');
+  await visible('#redeemAdmin');
+  await has('#redeemList', 'OLDC-ODEA-AAAA');
+  await has('#redeemList', '7 天 · 已用 2 / 5 · 老师活动');
+  await fill('#redeemCount', '3');
+  await page.selectOption('#redeemDays', '1');
+  await fill('#redeemUses', '20');
+  await fill('#redeemNoteInput', 'QQ 群 12 月');
+  await click('#redeemCreateBtn');
+  await visible('#redeemMade');
+  await has('#redeemMade', '已生成 3 个 1 天兑换码（每个可用 20 次）');
+  assert.deepEqual(state.redeemCreates, [{ p_count: 3, p_days: 1, p_max_uses: 20, p_note: 'QQ 群 12 月' }]);
+  await click('#redeemCopyAll');
+  await has('#redeemCopyAll', '已复制');
+  assert.equal(await page.evaluate(() => window.fakeClipboard), 'NEWC-DEAM-NPQR\nNEWC-DEBM-NPQR\nNEWC-DECM-NPQR');
+  await has('#redeemList', 'NEWC-DEAM-NPQR');
+  await capture('redeem-admin');
+  pass('后台生成兑换码：填数量、天数、次数、备注；生成后一键复制全部（一行一个），列表马上出现');
+
+  await click('[data-redeem-toggle=OLDCODEAAAAA]');
+  await has('#redeemAdminStatus', '已停用');
+  await has('[data-code=OLDCODEAAAAA]', '重新启用');
+  await click('[data-redeem-toggle=OLDCODEAAAAA]');
+  await has('#redeemAdminStatus', '已重新启用');
+  assert.deepEqual(state.redeemToggles, [{ p_code: 'OLDCODEAAAAA', p_active: false }, { p_code: 'OLDCODEAAAAA', p_active: true }]);
+  await fill('#redeemCount', '60');
+  await click('#redeemCreateBtn');
+  await has('#redeemAdminStatus', '数量填 1 到 50 之间的整数');
+  assert.equal(state.redeemCreates.length, 1);
+  pass('后台停用 / 重新启用兑换码；数量超出范围直接说明，不发请求');
+  await close();
+}
+
+// v2.13 禁言：输入区上方直接说明，发送按钮不可用；服务端拒绝后马上补上提示
+async function Mute() {
+  const soon = new Date(Date.now() + 26 * 3600e3);
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    mute: { muted: true, until: soon.toISOString(), reason: '多次发布广告', banned: false },
+  });
+  await visible('#feedList .post-card');
+  const bj = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+    .formatToParts(soon).reduce((o, p) => ({ ...o, [p.type]: p.value }), {});
+  const when = `${bj.month}月${bj.day}日 ${Number(bj.hour)}点`;
+  await page.evaluate(() => openComposeSheet('study'));
+  await has('#composeSheet .mute-banner', `你被禁言到${when}，原因：多次发布广告`);
+  assert.equal(await get('#submitPostBtn').isDisabled(), true);
+  assert.equal(await page.locator('#composeSheet .mute-banner .mute-mark').count(), 1, '不只靠颜色');
+  await fill('#composeText', '想发个广告');
+  await page.evaluate(() => submitNewPost());
+  assert.equal(state.writes.length, 0, '没发请求');
+  await capture('mute-compose');
+  pass('被禁言：打开发帖时正文上方写明禁言到几点、原因，发布按钮不可用，草稿照样能写');
+
+  await page.evaluate(() => closeAllSheets());
+  await page.evaluate((id) => openDetailSheet(id), postId);
+  await has('#detailSheet .mute-banner', '原因：多次发布广告');
+  assert.equal(await get('#commentForm .send-circle-btn').isDisabled(), true);
+  await fill('#commentInput', '顶');
+  await page.locator('#commentInput').press('Enter');
+  await page.waitForTimeout(300);
+  assert.equal((state.commentWrites || []).length, 0);
+  await page.evaluate(() => closeAllSheets());
+  await click('[data-tab="messages"]');
+  await click('[data-open-chat]');
+  await visible('#chatSheet.open');
+  await has('#chatSheet .mute-banner', '期间不能发帖、评论和私信');
+  assert.equal(await get('#chatForm .send-circle-btn').isDisabled(), true);
+  assert.equal(await page.locator('#quickReplyBar button:enabled').count(), 0, '快捷回复也停用');
+  await fill('#chatInput', '在吗');
+  await page.locator('#chatInput').press('Enter');
+  await page.waitForTimeout(300);
+  assert.equal(state.deliveries.length, 0);
+  await capture('mute-chat');
+  pass('被禁言：评论框、私信框上方同样提示，回车和快捷回复都发不出去');
+
+  // 到点自动恢复：不用重开页面
+  await page.evaluate(() => { ui.mute.data.until = new Date(Date.now() + 600).toISOString(); applyMuteState(); });
+  await idle('#chatSheet .mute-banner');
+  assert.equal(await get('#chatForm .send-circle-btn').isDisabled(), false);
+  assert.equal(await page.locator('#quickReplyBar button:disabled').count(), 0);
+  pass('禁言到点后提示自动消失，发送按钮恢复');
+  await close();
+
+  // 打开时还没被禁言，发布时被服务端拒绝：提示条马上补上，按钮不再显示「重试」
+  const late = await fixture({ mute: { muted: false } });
+  await late.visible('#feedList .post-card');
+  await late.page.evaluate(() => openComposeSheet('study'));
+  await late.idle('#composeSheet .mute-banner');
+  late.state.mute = { muted: true, until: soon.toISOString(), reason: '刷屏', banned: false };
+  late.state.failPost = `你被禁言到${when}，原因：刷屏`;
+  await late.fill('#composeText', '再发一条');
+  await late.click('#submitPostBtn');
+  await late.has('#composeSheet .mute-banner', '原因：刷屏');
+  assert.equal(await late.get('#submitPostBtn').isDisabled(), true);
+  assert.notEqual(await late.get('#submitPostBtn').textContent(), '重试');
+  assert.equal(await late.get('#composeText').inputValue(), '再发一条', '草稿留着');
+  pass('发布时才被服务端拒绝：马上补上禁言提示，草稿保留，不提示「重试」');
+  await late.close();
+
+  const ban = await fixture({ mute: { muted: true, until: new Date(Date.now() + 3650 * 864e5).toISOString(), reason: '', banned: true } });
+  await ban.visible('#feedList .post-card');
+  await ban.page.evaluate(() => openComposeSheet('study'));
+  await ban.has('#composeSheet .mute-banner', '这个账号已被停用，不能发帖、评论和私信');
+  await ban.close();
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.page.evaluate(() => openComposeSheet('study'));
+  await old.page.waitForTimeout(400);
+  assert.equal(await old.page.locator('.mute-banner').count(), 0);
+  assert.equal(await old.get('#submitPostBtn').isDisabled(), false);
+  pass('封号写明账号已停用；数据库还没加禁言时不出提示、不影响发帖');
+  await old.close();
+}
+
+async function ModerationAdmin() {
+  const anonPost = { ...post('anon-post', 'secret', '匿名吐槽食堂', { hugs: 0 }), author_name: '匿名同学', is_anonymous: true,
+    campus_comments: [{ id: 'anon-cmt', author_id: peer, author_name: '匿名同学', is_anonymous: true, content: '同感', created_at: new Date().toISOString() }] };
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    admin: true,
+    modLog: [{ id: 1, action: 'mute', target_uid: peer, target_name: '小禾', hours: 24, reason: '刷屏', admin_name: '小叶', created_at: '2026-12-13T02:00:00Z' }],
+    posts: [anonPost, ...seed().posts],
+    people: [people[0], { ...people[1], muted_until: new Date(Date.now() + 5 * 3600e3).toISOString(), mute_reason: '刷屏' }],
+  });
+  await visible('#adminApp:not(.hidden)');
+  await click('[data-panel=posts]');
+  const card = page.locator('#adminPostList .item-card').filter({ hasText: '匿名吐槽食堂' });
+  await card.locator('summary', { hasText: '处理匿名作者' }).click();
+  assert.equal(state.reveals, undefined, '列表里不批量拉真实作者');
+  await card.locator('button', { hasText: '查看真实作者' }).first().click();
+  await has('#adminPostList .mod-who', '真实作者：小禾 · 模拟班级');
+  assert.deepEqual(state.reveals, [{ p_post: 'anon-post', p_comment: null }]);
+  await card.locator('[data-mod-reason]').first().fill('辱骂同学');
+  await card.locator('button', { hasText: '禁言 7 天' }).first().click();
+  await has('#adminPostList .mod-status', '已禁言到');
+  assert.deepEqual(state.mutes[0], { name: 'campus_admin_mute_author', p_post: 'anon-post', p_comment: null, p_hours: 168, p_reason: '辱骂同学' });
+  await capture('moderation-post');
+  pass('后台匿名帖：点「查看真实作者」才查（每次留痕），按帖子禁言 7 天并写原因');
+
+  await card.locator('button', { hasText: '封号' }).first().click();
+  await has('dialog.campus-confirm', '这个账号将不能发帖、评论和私信');
+  await click('dialog.campus-confirm [value=cancel]');
+  await idle('dialog.campus-confirm');
+  assert.equal(state.mutes.length, 1, '取消后不封');
+  await card.locator('button', { hasText: '封号' }).first().click();
+  await click('dialog.campus-confirm [value=accept]');
+  await has('#adminPostList .mod-status', '已封号');
+  assert.equal(state.mutes[1].p_hours, 87600);
+  await card.locator('summary', { hasText: '处理匿名评论者' }).click();
+  await card.locator('.admin-comment-row button', { hasText: '查看真实作者' }).click();
+  assert.deepEqual(state.reveals[1], { p_post: 'anon-post', p_comment: 'anon-cmt' });
+  pass('封号先弹确认框写明后果，取消就不封；匿名评论也能单独查看作者');
+
+  await click('[data-panel=reports]');
+  await visible('#modLog');
+  await has('#modLogList', '封号：小禾');
+  await has('#modLogList', '查看了匿名评论的真实作者：小禾');
+  await has('#modLogList', '禁言 24 小时：小禾，原因：刷屏');
+  await click('[data-panel=users]');
+  const row = page.locator('#adminUserList .item-card').filter({ hasText: '小禾' });
+  assert.match(await row.locator('[data-mute-badge]').textContent(), /^禁言到 /);
+  assert.equal(await page.locator('#adminUserList [data-mute-badge]:visible').count(), 1, '没被禁言的不显示');
+  await row.locator('summary', { hasText: '解除禁言 / 改禁言' }).click();
+  await row.locator('button', { hasText: '解除禁言' }).click();
+  await row.locator('.mod-status', { hasText: '已解除禁言' }).waitFor();
+  assert.equal(await row.locator('[data-mute-badge]').isHidden(), true);
+  await capture('moderation-users');
+  assert.deepEqual(state.mutes.at(-1), { name: 'campus_admin_set_mute', p_uid: peer, p_hours: 0, p_reason: '' });
+  pass('处理记录按时间倒序列出查看、禁言、封号；用户列表标出禁言中的账号，可以按账号解除');
+  await close();
+
+  const old = await fixture({ admin: true });
+  await old.visible('#adminApp:not(.hidden)');
+  await old.click('[data-panel=posts]');
+  await old.visible('#adminPostList .item-card');
+  assert.equal(await old.page.locator('.mod-tools').count(), 0);
+  assert.equal(await old.get('#modLog').isHidden(), true);
+  pass('数据库还没加禁言和溯源：后台不出现处理按钮和处理记录');
+  await old.close();
+}
+
+// v2.13 每日签到：「我的」页小卡片 + 订阅页积分兑换
+async function Checkin() {
+  const base = { points: 60, streak: 6, checked_today: false, next_reward: 30, ai_day_cost: 80,
+    titles: { sunshine_7d: false, paperplane_star: false } };
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({ checkin: { ...base } });
+  await visible('#feedList .post-card');
+  await click('[data-tab=profile]');
+  await has('#checkinCard', '已连签 6 天 · 60 积分');
+  await has('#checkinCard .checkin-btn', '签到 +30');
+  await page.evaluate(() => document.querySelector('#checkinCard').scrollIntoView({ block: 'center' })); await page.waitForTimeout(300); await capture('checkin-ready');
+  await click('#checkinCard [data-checkin=go]');
+  await has('#checkinCard .checkin-note', '签到成功 +30，已连签 7 天。解锁了「晨光」称号，可以在「头像与资料」里装配');
+  await has('#checkinTitle', '今天已签到');
+  await has('#checkinCard', '已连签 7 天 · 90 积分');
+  await has('#checkinCard .checkin-next', '明天 +10');
+  assert.equal(await page.locator('#checkinCard button').count(), 0, '签过之后不再给按钮');
+  await page.evaluate(() => document.querySelector('#checkinCard').scrollIntoView({ block: 'center' })); await page.waitForTimeout(300);
+  await capture('checkin-done');
+  await page.evaluate(() => renderProfile());
+  await has('#checkinTitle', '今天已签到');
+  assert.equal(state.checkinCalls, 1);
+  assert.match(await page.evaluate(() => renderTitleBadge('sunshine_7d')), /晨光 · 连签 7 天/);
+  assert.match(await page.evaluate(() => renderTitleBadge('paperplane_star')), /纸飞机之星 · 连签 21 天/);
+  pass('签到：「我的」页写明连签天数和积分，第 7 天按钮写 +30；签完写明解锁的称号，按钮换成「明天 +10」');
+
+  await page.evaluate(() => openAiSubSheet());
+  await has('.points-box', '你有 90 积分');
+  state.pointRedeemFail = true;
+  await click('#pointsRedeemBtn');
+  await has('#pointsNote', '没确认兑换结果，再点一次就行，不会重复扣积分');
+  state.pointRedeemFail = false;
+  await click('#pointsRedeemBtn');
+  await has('#pointsNote', '已开通到12月16日，还剩 10 积分');
+  assert.equal(state.pointRedeems.length, 2);
+  assert.equal(state.pointRedeems[0].p_request, state.pointRedeems[1].p_request, '没确认结果前重点用同一个编号');
+  assert.equal(await get('#pointsRedeemBtn').isDisabled(), true, '只剩 10 积分');
+  await capture('checkin-points');
+  pass('积分兑换：80 积分换 1 天；断网后再点用同一个请求编号，服务端不会扣两次；兑换后写明开通到哪天');
+  await close();
+
+  const poor = await fixture({ checkin: { ...base, points: 30, streak: 2, next_reward: 10 }, checkinFail: true });
+  await poor.visible('#feedList .post-card');
+  await poor.page.evaluate(() => openAiSubSheet());
+  await poor.has('#pointsNote', '还差 50 积分。每天签到 +10，连签第 7 天 +30');
+  assert.equal(await poor.get('#pointsRedeemBtn').isDisabled(), true);
+  await poor.page.evaluate(() => closeAllSheets());
+  await poor.click('[data-tab=profile]');
+  await poor.click('#checkinCard [data-checkin=go]');
+  await poor.has('#checkinCard .checkin-note', '没签上，网络恢复后再点一次，不会重复加分');
+  assert.equal(await poor.page.locator('#checkinCard .checkin-note .redeem-mark').count(), 1, '报错不只靠颜色');
+  assert.equal(await poor.get('#checkinCard [data-checkin=go]').isDisabled(), false, '可以再点');
+  pass('积分不够时按钮不可用并写明还差多少；签到失败写明可以再点、不会重复加分');
+  await poor.close();
+
+  const calm = await fixture({ checkin: { ...base }, reduced: true });
+  await calm.visible('#feedList .post-card');
+  await calm.click('[data-tab=profile]');
+  await calm.click('#checkinCard [data-checkin=go]');
+  await calm.has('#checkinTitle', '今天已签到');
+  assert.equal(await calm.page.locator('.mp-ray').count(), 0, '减弱动态效果时不放星光');
+  await calm.close();
+  const old = await fixture();
+  await old.visible('#feedList .post-card');
+  await old.click('[data-tab=profile]');
+  await old.page.waitForTimeout(400);
+  assert.equal(await old.page.locator('#checkinCard .checkin-card').count(), 0);
+  await old.page.evaluate(() => openAiSubSheet());
+  await old.visible('#redeemInput');
+  assert.equal(await old.page.locator('.points-box').count(), 0);
+  pass('减弱动态效果时签到不放星光；数据库还没加签到时「我的」页和订阅页都不出现');
+  await old.close();
+}
+
+// v2.13 发帖多图：最多 6 张，删、拖动和方向键排序，每张单独上传；列表按张数排宫格，大图可以左右切换
+async function MultiPhoto() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({ failUpload: true });
+  await visible('#feedList .post-card');
+  await click('#openComposeFab');
+  const files = Array.from({ length: 7 }, (_, i) => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: png }));
+  await get('#composeFileInput').setInputFiles(files);
+  await has('#composePhotoHint', '已加上 6 张，共 6 张；最多 6 张，多选的 1 张没加上');
+  assert.equal(await page.locator('#composePhotoGrid .photo-tile').count(), 6);
+  assert.equal(await page.locator('#composePhotoGrid .photo-add').count(), 0, '满 6 张不再给加图');
+  assert.equal(await get('.media-picker').isHidden(), true, '有实拍图时不显示内置配图');
+  const order = () => page.$$eval('#composePhotoGrid .photo-tile', (els) => els.map((el) => el.dataset.photoKey));
+  const first = await order();
+  await click('#composePhotoGrid .photo-tile:nth-child(2) .photo-remove');
+  await has('#composePhotoHint', '已删除第 2 张，还剩 5 张');
+  assert.deepEqual(await order(), [first[0], ...first.slice(2)]);
+  assert.equal(await page.locator('#composePhotoGrid .photo-add').count(), 1);
+  await has('#composePhotoGrid .photo-add', '还能加 1 张');
+  pass('多图：一次选 7 张只加 6 张并说明；删掉一张后焦点落到下一张，「加图」重新出现');
+
+  await page.locator('#composePhotoGrid .photo-tile').first().focus();
+  await page.keyboard.press('ArrowRight');
+  await has('#composePhotoHint', '已移到第 2 张');
+  let now = await order();
+  assert.deepEqual(now.slice(0, 2), [first[2], first[0]]);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.photoKey), first[0], '焦点跟着这张走');
+  const box = async (n) => page.locator(`#composePhotoGrid .photo-tile:nth-child(${n})`).boundingBox();
+  const a = await box(1);
+  const b = await box(3);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2, { steps: 3 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await has('#composePhotoHint', '已移到第 3 张');
+  assert.deepEqual((await order()).slice(0, 3), [now[1], now[2], now[0]]);
+  assert.equal(await page.locator('#composePhotoGrid .photo-tile').count(), 5, '拖完没有误删');
+  await capture('multi-photo-compose');
+  pass('排序：方向键左右移一格，按住拖到别的位置；第一张标「封面」');
+
+  const finalOrder = await order();
+  await fill('#composeText', '社团招新海报');
+  await click('#submitPostBtn');
+  await has('#submitPostBtn', '重试');
+  assert.equal(state.uploads.length, 1, '第一张失败就停');
+  state.failUpload = false;
+  await click('#submitPostBtn');
+  await idle('#composeSheet.open');
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.writes[0].media_urls.length, 5);
+  assert.equal(state.uploads.length, 6, '失败那张重传一次，其余各传一次');
+  assert.equal(new Set(state.writes[0].media_urls).size, 5);
+  assert.deepEqual(await page.evaluate(() => ui.compose.photos.length), 0, '发完清空');
+  // 按排好的顺序上传，发出的地址顺序和上传顺序一致
+  state.writes[0].media_urls.forEach((url, i) => assert.ok(url.includes(state.uploads[i + 1].split('/').pop()), `第 ${i + 1} 张顺序对不上`));
+  assert.equal(finalOrder.length, 5);
+  pass('发布：5 张按排好的顺序依次上传，失败后重试，发出的帖子带 5 张图');
+  await close();
+
+  const urls = (n) => Array.from({ length: n }, (_, i) => `${origin}/icons/blue-fat-fish.png?n=${i}`);
+  const posts = [
+    { ...post('m5', 'study', '五张图', {}), media_urls: urls(5) },
+    { ...post('m2', 'study', '两张图', {}), media_urls: urls(2) },
+    { ...post('m1', 'study', '一张图', {}), media_urls: urls(1) },
+  ];
+  const view = await fixture({ posts });
+  await view.visible('#feedList .post-card');
+  const card = (id) => `#feedList [data-post-id="${id}"]`;
+  assert.equal(await view.page.locator(`${card('m5')} .post-media-grid.cols-3 .post-media`).count(), 5);
+  assert.equal(await view.page.locator(`${card('m2')} .post-media-grid.cols-2 .post-media`).count(), 2);
+  assert.equal(await view.page.locator(`${card('m1')} .post-media-grid`).count(), 0);
+  assert.equal(await view.page.locator(`${card('m1')} .post-media`).count(), 1);
+  await view.page.locator(`${card('m5')} .post-media`).nth(1).click();
+  await view.visible('#lightbox.open #lightboxImg');
+  await view.has('#lightboxCount', '2 / 5');
+  await view.page.keyboard.press('ArrowRight');
+  await view.has('#lightboxCount', '3 / 5');
+  await view.click('#lightboxNext');
+  await view.has('#lightboxCount', '4 / 5');
+  assert.equal(await view.page.locator('#lightbox.open').count(), 1, '点切换键不会关掉预览');
+  await view.visible('#lightboxImg');
+  assert.ok((await view.page.locator('#lightboxStatus').boundingBox()).width <= 1, '加载好后位置只给读屏软件，不挤在图旁边');
+  await view.has('#lightboxStatus', '第 4 张，共 5 张');
+  const lb = await view.page.locator('#lightboxImg').boundingBox();
+  await view.page.mouse.move(lb.x + lb.width * 0.2, lb.y + lb.height / 2);
+  await view.page.mouse.down();
+  await view.page.mouse.move(lb.x + lb.width * 0.2 + 120, lb.y + lb.height / 2, { steps: 6 });
+  await view.page.mouse.up();
+  await view.has('#lightboxCount', '3 / 5');
+  await view.capture('multi-photo-lightbox');
+  await view.page.keyboard.press('Escape');
+  await view.idle('#lightbox.open');
+  assert.equal(await view.page.evaluate(() => document.activeElement.getAttribute('aria-label')), '查看第 3 张大图，共 5 张', '关掉后回到正在看的那张');
+  pass('列表：1 张大图、2 张两列、5 张三列；大图里方向键、按钮、横滑切换，关掉后焦点回到看的那张');
+  await view.close();
+}
+
+// v2.13 私信发图：只收 JPG/PNG/WebP；先传到 chat/<我>/<消息编号>.jpg 再发消息，内容是路径；
+// 上传失败能重试且路径不变；对方的图签名后显示；会话列表写「[图片]」；图不写进本地存储
+async function ChatImage() {
+  const peerImg = `chat/${peer}/eeeeeeee-eeee-4eee-aeee-000000000001.jpg`;
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({ failUpload: true });
+  state.messages.push({
+    id: 'from-peer-img', sender_id: peer, receiver_id: me, content: peerImg, is_read: true, msg_type: 'image',
+    created_at: new Date().toISOString(),
+  });
+  await visible('#feedList .post-card');
+  await click('[data-tab="messages"]');
+  await has('.chat-preview', '[图片]');
+  await click('[data-open-chat]');
+  await visible('#chatSheet.open');
+  await visible('[data-chat-msg="from-peer-img"] .bubble-image img');
+  assert.deepEqual(state.signed, [peerImg]);
+  assert.equal(await page.locator('[data-chat-msg="from-peer-img"]').textContent().then(t => t.includes('chat/')), false, '不把路径当文字显示');
+  pass('对方发来的图：签名后显示成缩略图，会话列表写「[图片]」');
+
+  await get('#chatImageInput').setInputFiles({ name: 'a.gif', mimeType: 'image/gif', buffer: png });
+  await has('#toastText', '只能发 JPG、PNG 或 WebP');
+  assert.equal(state.uploads.length, 0);
+  await get('#chatImageInput').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await visible('.bubble-row.me:last-child .bubble-image img');
+  await visible('[data-retry-message]');
+  assert.equal(state.uploads.length, 1);
+  assert.match(state.uploads[0], new RegExp(`/campus-private-media/chat/${me}/[0-9a-f-]{36}\\.jpg$`));
+  assert.equal(state.deliveries.length, 0, '图没传上就不发消息');
+  await capture('chat-image-failed');
+  state.failUpload = false;
+  await click('[data-retry-message]');
+  await idle('[data-retry-message]');
+  await page.waitForFunction(() => !document.querySelector('#chatSheetBody').textContent.includes('发送中'));
+  assert.equal(state.uploads.length, 2);
+  assert.equal(state.uploads[1], state.uploads[0], '重试沿用同一个路径');
+  assert.equal(state.deliveries.length, 1);
+  assert.equal(state.deliveries[0].msg_type, 'image');
+  assert.equal(state.deliveries[0].content, state.uploads[0].split('/campus-private-media/')[1]);
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  assert.equal(stored.includes('data:image'), false, '图片数据不写进本地存储');
+  await capture('chat-image-sent');
+  pass('发图：不支持的格式直接说明；先显示本地预览，上传失败可重试且路径不变，传上后才发消息');
+
+  state.mute = { muted: true, until: new Date(Date.now() + 3600e3).toISOString(), reason: '刷屏', banned: false };
+  await page.evaluate(() => refreshMute(true));
+  await visible('#chatSheet .mute-banner');
+  assert.equal(await get('#chatImageBtn').isDisabled(), true);
+  pass('禁言时图片键和发送键一起停用');
+  await close();
+}
+
+// v2.13 楼中楼和 @提及：回复挂在楼下、回复的回复写明回复谁；@ 列表只给本帖实名参与者和好友；
+// 通知里匿名不露身份，点开较早的帖子也能定位到评论；数据库没装时退回旧的「回复 @名字：」
+async function Threads() {
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const top = 'c0000000-0000-4000-a000-000000000001';
+  const r1 = 'c0000000-0000-4000-a000-000000000002';
+  const r2 = 'c0000000-0000-4000-a000-000000000003';
+  const base = post(postId, 'study', '期末复习资料谁有？', {});
+  base.campus_comments = [
+    { id: top, author_id: peer, author_name: '小禾', content: '我有一份', created_at: ago(5), parent_id: null, reply_to: null, mention_uids: [] },
+    { id: r1, author_id: newcomer, author_name: '阿青', content: '能分享吗', created_at: ago(4), parent_id: top, reply_to: top, mention_uids: [] },
+    { id: 'c0000000-0000-4000-a000-000000000004', author_id: null, author_name: '匿名同学', is_anonymous: true, content: '路过', created_at: ago(3.5), parent_id: null, reply_to: null, mention_uids: [] },
+    { id: r2, author_id: peer, author_name: '小禾', content: '可以呀', created_at: ago(3), parent_id: top, reply_to: r1, mention_uids: [] },
+  ];
+  const oldId = 'dddddddd-dddd-4ddd-addd-0000000000aa';
+  const oldCmt = 'c0000000-0000-4000-a000-0000000000aa';
+  const oldPost = { ...post(oldId, 'confess', '很早以前的表白帖', {}), author_id: null, author_name: '匿名同学', is_anonymous: true, created_at: ago(60 * 24 * 9) };
+  oldPost.campus_comments = [
+    { id: 'c0000000-0000-4000-a000-0000000000ab', author_id: me, author_name: '小叶', content: '加油', created_at: ago(60 * 24 * 8), parent_id: null, reply_to: null, mention_uids: [] },
+    { id: oldCmt, author_id: null, author_name: '匿名同学', is_anonymous: true, content: '谢谢你的鼓励', created_at: ago(60), parent_id: 'c0000000-0000-4000-a000-0000000000ab', reply_to: 'c0000000-0000-4000-a000-0000000000ab', mention_uids: [] },
+  ];
+  const mentions = [{
+    id: oldCmt, post_id: oldId, kind: 'reply', author_id: null, author_name: '匿名同学', is_anonymous: true,
+    content: '谢谢你的鼓励', created_at: ago(60), post: oldPost,
+  }];
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({ posts: [base], mentions });
+  await visible('#feedList .post-card');
+  await page.evaluate((id) => openDetailSheet(id), postId);
+  await visible('#detailSheet.open');
+  const rows = () => page.$$eval('#detailSheetBody [data-comment-row]', (els) => els.map((el) => [el.dataset.commentRow, el.classList.contains('is-reply')]));
+  assert.deepEqual(await rows(), [[top, false], [r1, true], [r2, true], ['c0000000-0000-4000-a000-000000000004', false]]);
+  await has(`[data-comment-row="${r2}"] .comment-text`, '回复 阿青：可以呀');
+  assert.equal(await page.locator(`[data-comment-row="${r1}"] .comment-reply-to`).count(), 0, '直接回复楼主那条不写「回复谁」');
+  pass('楼中楼：回复排在所在的楼下面并缩进，回复的回复写明回复谁');
+
+  await click(`[data-reply-comment="${r1}"]`);
+  await visible('#replyChip');
+  await has('#replyChip', '回复 阿青');
+  assert.equal(await get('#commentInput').getAttribute('placeholder'), '回复 阿青…');
+  await page.locator('#commentInput').pressSequentially('好的 @');
+  await visible('#mentionPicker');
+  const names = await page.$$eval('#mentionPicker [role=option]', (els) => els.map((el) => el.textContent.replace('@', '').trim()));
+  assert.deepEqual(names.sort(), ['小禾', '阿青'].sort(), '只有实名参与者，没有匿名同学，也没有自己');
+  await page.keyboard.type('禾');
+  assert.equal(await page.locator('#mentionPicker [role=option]').count(), 1);
+  assert.equal(await get('#commentInput').getAttribute('aria-activedescendant'), 'mentionOpt0');
+  await page.keyboard.press('Enter');
+  await idle('#mentionPicker');
+  assert.equal(await get('#commentInput').inputValue(), '好的 @小禾 ');
+  assert.equal(await page.locator('#detailSheet.open').count(), 1, '回车选人不会把评论发出去');
+  await capture('threads-reply');
+  await page.keyboard.type('一起看');
+  await click('#commentForm .send-circle-btn');
+  await page.waitForFunction(() => document.querySelector('#replyChip')?.hidden);
+  const sent = state.commentWrites.at(-1);
+  assert.equal(sent.reply_to, r1);
+  assert.deepEqual(sent.mention_uids, [peer]);
+  assert.equal(sent.parent_id, undefined, '楼层由服务端算，前端不写');
+  assert.equal(await get('#commentInput').inputValue(), '');
+  pass('点「回复」出现「回复 某某 ×」；打 @ 弹出本帖实名参与者，方向键和回车选人；发出去带上回复对象和 @ 的人');
+
+  await page.locator('#commentInput').fill('');
+  await page.locator('#commentInput').pressSequentially('@小禾 @阿青 ');
+  await page.evaluate(() => {
+    ['小禾', '阿青', '甲', '乙', '丙', '丁'].forEach((n, i) => mentionState.picks.set(n, `00000000-0000-4000-a000-00000000000${i}`));
+    document.querySelector('#commentInput').value = '@小禾 @阿青 @甲 @乙 @丙 @丁 都来';
+  });
+  const before = state.commentWrites.length;
+  await click('#commentForm .send-circle-btn');
+  await has('#toastText', '一条评论最多 @ 5 个人');
+  assert.equal(state.commentWrites.length, before);
+  await click(`[data-reply-comment="${top}"]`);
+  await click('#cancelReplyBtn');
+  await idle('#replyChip');
+  pass('超过 5 个 @ 不发并说明；回复可以取消');
+
+  await page.evaluate(() => closeAllSheets());
+  await idle('#detailSheet.open');
+  await click('[data-tab="messages"]');
+  await click('#msgSegment [data-msgtab="notifs"]');
+  const card = page.locator(`[data-open-notif="mention_${oldCmt}"]`);
+  await card.waitFor();
+  assert.ok((await card.textContent()).includes('匿名同学 回复了你'));
+  await card.click();
+  await visible('#detailSheet.open');
+  await has('#detailSheetBody', '很早以前的表白帖');
+  await visible(`[data-comment-row="${oldCmt}"].comment-flash`);
+  pass('通知：「匿名同学 回复了你」；点开不在列表里的较早帖子，并定位到那条回复');
+  await close();
+
+  const legacy = await fixture({ posts: [base] });
+  await legacy.visible('#feedList .post-card');
+  await legacy.page.evaluate((id) => openDetailSheet(id), postId);
+  await legacy.visible('#detailSheet.open');
+  await legacy.click(`[data-reply-comment="${r1}"]`);
+  assert.equal(await legacy.get('#commentInput').inputValue(), '回复 @阿青：');
+  await legacy.page.locator('#commentInput').pressSequentially('@');
+  assert.equal(await legacy.page.locator('#mentionPicker').isHidden(), true);
+  pass('数据库还没装楼中楼：回复照旧填「回复 @名字：」，不弹 @ 列表');
+  await legacy.close();
 }
 
 // 第 26 项：官网顶部和下载区是同一个版本号
@@ -3513,6 +4421,16 @@ try {
   await run(AIKeep);
   await run(UpdatePlatform);
   await run(LoginResume);
+  await run(Invite);
+  if (!nativePlatform) await run(InviteAdmin);
+  await run(Redeem);
+  if (!nativePlatform) await run(RedeemAdmin);
+  await run(Mute);
+  await run(Checkin);
+  await run(MultiPhoto);
+  await run(ChatImage);
+  await run(Threads);
+  if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(BackToTop);
   await run(RetryCooldown);

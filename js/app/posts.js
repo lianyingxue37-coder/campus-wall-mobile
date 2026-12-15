@@ -24,8 +24,13 @@ function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
   if (!post) return;
   $('#commentInput').placeholder = COMMENT_PLACEHOLDER;
   // 换到别的帖子就不用等上一条评论的冷却了
-  if (ui.detailPostId !== postId) clearRetryCooldown($('#commentForm .send-circle-btn'));
-  ui.detailPostId = postId;
+  if (ui.detailPostId !== postId) {
+    clearRetryCooldown($('#commentForm .send-circle-btn'));
+    ui.detailPostId = postId;
+    resetCommentExtras();
+  } else {
+    paintReplyChip();
+  }
   ui.detailReporting = false;
   const me = getActiveUser();
   const ownerOrReportBtn = $('#detailOwnerOrReportBtn');
@@ -34,6 +39,7 @@ function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
   }
   renderDetailSheet(post, highlightCommentId);
   openSheet('detailSheet');
+  refreshMute();
   expandDetailFromCard($('#detailSheet'), sourceCard);
   if (highlightCommentId) {
     setTimeout(() => {
@@ -63,26 +69,34 @@ function renderDetailSheet(post, highlightCommentId = '') {
   const me = getActiveUser();
   const isPostOwner = Boolean(me && post.authorId === me.id);
   const visibleComments = (post.comments || []).filter((c) => !c.authorId || !isUserBlocked(c.authorId));
-  const commentsHtml = visibleComments.length
-    ? visibleComments
+  // 楼中楼：顶层评论后面跟着挂在它下面的回复（所在的楼被删或被屏蔽时，回复当顶层显示）
+  const shownIds = new Set(visibleComments.map((c) => c.id));
+  const isReplyRow = (c) => Boolean(c.parentId && shownIds.has(c.parentId));
+  const threaded = visibleComments.filter((c) => !isReplyRow(c))
+    .flatMap((top) => [top, ...visibleComments.filter((c) => c.parentId === top.id)]);
+  const commentsHtml = threaded.length
+    ? threaded
         .map((c) => {
+          const isReply = isReplyRow(c);
+          const replyTarget = isReply && c.replyTo && c.replyTo !== c.parentId
+            ? visibleComments.find((x) => x.id === c.replyTo) : null;
           const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
           const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
           const cmtProf = !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
           const cmtBadge = cmtProf ? renderTitleBadge(cmtProf.equipped_title, 'sm', cmtProf) : '';
           return `
-          <div class="comment-item ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
+          <div class="comment-item${isReply ? ' is-reply' : ''} ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
             <div class="comment-head">
               <span class="comment-author">${esc(c.author)}${cmtBadge} ${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
               <span class="comment-time">${esc(c.time)}</span>
             </div>
-            <div class="comment-text">${esc(c.text)}</div>
+            <div class="comment-text">${replyTarget ? `<span class="comment-reply-to">回复 ${esc(replyTarget.author)}：</span>` : ''}${renderCommentText(c)}</div>
             <div class="comment-foot">
               <button type="button" class="comment-mini-btn x-text-btn ${c.liked ? 'liked' : ''}" data-like-comment="${esc(c.id)}"
                 aria-pressed="${Boolean(c.liked)}" aria-label="赞这条评论">
                 ♥ <span class="tabular-nums" data-roll="cmt:${esc(c.id)}">${c.likes || 0}</span>
               </button>
-              <button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.author)}">回复</button>
+              <button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.id)}" aria-label="回复 ${esc(c.author)}">回复</button>
               ${isMyCmt ? `<button type="button" class="comment-mini-btn x-text-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
             </div>
           </div>
@@ -107,7 +121,7 @@ let commentFailStreak = 0; // 连续发送失败的次数，决定下一次要�
 async function submitComment(e) {
   e.preventDefault();
   if ($('#commentForm .send-circle-btn').dataset.retryAt) return;
-  if (!requireAuth('发表评论')) return;
+  if (!requireAuth('发表评论') || blockedByMute('detailSheet')) return;
   const me = getActiveUser();
   const input = $('#commentInput');
   const text = input.value.trim();
@@ -120,6 +134,11 @@ async function submitComment(e) {
 
   const post = appState.posts.find((p) => p.id === ui.detailPostId);
   if (!post) return;
+  const thread = commentThreadFields(text);
+  if (thread.error) {
+    notifyToast(thread.error, 'orange');
+    return;
+  }
 
   const newComment = {
     id: `c_${Date.now()}`,
@@ -130,9 +149,12 @@ async function submitComment(e) {
     text,
     likes: 0,
     liked: false,
+    parentId: thread.parentId,
+    replyTo: thread.replyTo,
+    mentionUids: thread.mentionUids,
   };
   if (pendingComment?.sending) return;
-  const key = JSON.stringify([me.id, post.id, text, newComment.isAnonymous]);
+  const key = JSON.stringify([me.id, post.id, text, newComment.isAnonymous, thread.replyTo, thread.mentionUids]);
   if (Mod && pendingComment?.key !== key) {
     const rate = Mod.checkRateLimit('comment', 2500);
     if (!rate.ok) return notifyToast(rate.reason, 'orange');
@@ -148,10 +170,15 @@ async function submitComment(e) {
       if (getActiveUser()?.id !== me.id) return;
     } catch (error) {
       pendingComment.sending = false;
-      commentFailStreak += 1;
-      const wait = retryCooldownMs(commentFailStreak);
       const button = $('#commentForm .send-circle-btn');
       shakeElement(button);
+      if (isMuteError(error)) {
+        refreshMute(true);
+        notifyToast(`评论发送失败：${error.message}`, 'orange');
+        return;
+      }
+      commentFailStreak += 1;
+      const wait = retryCooldownMs(commentFailStreak);
       // 发送键原地换成倒计时，到点才能再点，不连着打到正在出错的服务器
       startRetryCooldown(button, wait, '评论没发出去，倒计时结束后可以重发');
       notifyToast(`评论没发出去：${error.message}，${wait / 1000} 秒后可以重发`, 'orange');
@@ -160,7 +187,10 @@ async function submitComment(e) {
   }
   const currentPost = appState.posts.find((item) => item.id === post.id);
   if (currentPost && !currentPost.comments.some((item) => item.id === newComment.id)) currentPost.comments.push(newComment);
-  if (input.value.trim() === text) input.value = '';
+  if (input.value.trim() === text) {
+    input.value = '';
+    resetCommentExtras();
+  }
   save();
   refreshCurrentTab();
   fx('send');
@@ -564,11 +594,7 @@ function handlePostClick(e) {
 
   const replyCmt = e.target.closest('[data-reply-comment]');
   if (replyCmt) {
-    const inp = $('#commentInput');
-    if (inp) {
-      inp.value = `回复 @${replyCmt.dataset.replyComment}：`;
-      inp.focus();
-    }
+    startReply(replyCmt.dataset.replyComment);
     return true;
   }
 

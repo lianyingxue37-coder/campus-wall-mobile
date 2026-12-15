@@ -325,7 +325,9 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
           ? '🎮 邀请你一起玩《断链》！'
           : latest.msg_type === 'post_share'
             ? '📎 转发了一条校园动态给你'
-            : String(latest.content || '发来一条新私信');
+            : latest.msg_type === 'image'
+              ? '[图片]'
+              : String(latest.content || '发来一条新私信');
 
     // 横幅还挂着的话，和上一条合起来数：同一个人连发 → 「发来 3 条新私信」；
     // 几个人 → 「2 位同学发来 4 条新私信」。合并后不再显示正文
