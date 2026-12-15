@@ -1016,7 +1016,7 @@ async function Compose() {
   await fill('#f_opt1', '图书馆');
   await fill('#f_opt2', '教学楼');
   await get('#composeFileInput').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png });
-  await visible('.uploaded-preview img');
+  await visible('#composePhotoGrid .photo-tile img');
   assert.equal(await get('#f_opt1').inputValue(), '图书馆');
   assert.equal(await get('#f_opt2').inputValue(), '教学楼');
   await click('[data-compose-vis=friends]');
@@ -2643,7 +2643,7 @@ async function Drafts() {
   });
   assert.equal(await get('#f_price').inputValue(), '20');
   assert.equal(await get('#composeText').inputValue(), '九成新台灯');
-  await has('#composeSheetBody', '实拍图没能存进草稿');
+  await has('#composeSheetBody', '图片没能存进草稿');
   pass('重新打开回到上次写的那份；从集市入口进来打开闲置那份；选过的实拍图提醒重新选');
 
   await page.evaluate(() => { closeAllSheets(); openSettingsSheet(); });
@@ -3439,6 +3439,103 @@ async function Checkin() {
   await old.close();
 }
 
+// v2.13 发帖多图：最多 6 张，删、拖动和方向键排序，每张单独上传；列表按张数排宫格，大图可以左右切换
+async function MultiPhoto() {
+  const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({ failUpload: true });
+  await visible('#feedList .post-card');
+  await click('#openComposeFab');
+  const files = Array.from({ length: 7 }, (_, i) => ({ name: `p${i}.png`, mimeType: 'image/png', buffer: png }));
+  await get('#composeFileInput').setInputFiles(files);
+  await has('#composePhotoHint', '已加上 6 张，共 6 张；最多 6 张，多选的 1 张没加上');
+  assert.equal(await page.locator('#composePhotoGrid .photo-tile').count(), 6);
+  assert.equal(await page.locator('#composePhotoGrid .photo-add').count(), 0, '满 6 张不再给加图');
+  assert.equal(await get('.media-picker').isHidden(), true, '有实拍图时不显示内置配图');
+  const order = () => page.$$eval('#composePhotoGrid .photo-tile', (els) => els.map((el) => el.dataset.photoKey));
+  const first = await order();
+  await click('#composePhotoGrid .photo-tile:nth-child(2) .photo-remove');
+  await has('#composePhotoHint', '已删除第 2 张，还剩 5 张');
+  assert.deepEqual(await order(), [first[0], ...first.slice(2)]);
+  assert.equal(await page.locator('#composePhotoGrid .photo-add').count(), 1);
+  await has('#composePhotoGrid .photo-add', '还能加 1 张');
+  pass('多图：一次选 7 张只加 6 张并说明；删掉一张后焦点落到下一张，「加图」重新出现');
+
+  await page.locator('#composePhotoGrid .photo-tile').first().focus();
+  await page.keyboard.press('ArrowRight');
+  await has('#composePhotoHint', '已移到第 2 张');
+  let now = await order();
+  assert.deepEqual(now.slice(0, 2), [first[2], first[0]]);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.photoKey), first[0], '焦点跟着这张走');
+  const box = async (n) => page.locator(`#composePhotoGrid .photo-tile:nth-child(${n})`).boundingBox();
+  const a = await box(1);
+  const b = await box(3);
+  await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(a.x + a.width / 2 + 20, a.y + a.height / 2, { steps: 3 });
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await has('#composePhotoHint', '已移到第 3 张');
+  assert.deepEqual((await order()).slice(0, 3), [now[1], now[2], now[0]]);
+  assert.equal(await page.locator('#composePhotoGrid .photo-tile').count(), 5, '拖完没有误删');
+  await capture('multi-photo-compose');
+  pass('排序：方向键左右移一格，按住拖到别的位置；第一张标「封面」');
+
+  const finalOrder = await order();
+  await fill('#composeText', '社团招新海报');
+  await click('#submitPostBtn');
+  await has('#submitPostBtn', '重试');
+  assert.equal(state.uploads.length, 1, '第一张失败就停');
+  state.failUpload = false;
+  await click('#submitPostBtn');
+  await idle('#composeSheet.open');
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.writes[0].media_urls.length, 5);
+  assert.equal(state.uploads.length, 6, '失败那张重传一次，其余各传一次');
+  assert.equal(new Set(state.writes[0].media_urls).size, 5);
+  assert.deepEqual(await page.evaluate(() => ui.compose.photos.length), 0, '发完清空');
+  // 按排好的顺序上传，发出的地址顺序和上传顺序一致
+  state.writes[0].media_urls.forEach((url, i) => assert.ok(url.includes(state.uploads[i + 1].split('/').pop()), `第 ${i + 1} 张顺序对不上`));
+  assert.equal(finalOrder.length, 5);
+  pass('发布：5 张按排好的顺序依次上传，失败后重试，发出的帖子带 5 张图');
+  await close();
+
+  const urls = (n) => Array.from({ length: n }, (_, i) => `${origin}/icons/blue-fat-fish.png?n=${i}`);
+  const posts = [
+    { ...post('m5', 'study', '五张图', {}), media_urls: urls(5) },
+    { ...post('m2', 'study', '两张图', {}), media_urls: urls(2) },
+    { ...post('m1', 'study', '一张图', {}), media_urls: urls(1) },
+  ];
+  const view = await fixture({ posts });
+  await view.visible('#feedList .post-card');
+  const card = (id) => `#feedList [data-post-id="${id}"]`;
+  assert.equal(await view.page.locator(`${card('m5')} .post-media-grid.cols-3 .post-media`).count(), 5);
+  assert.equal(await view.page.locator(`${card('m2')} .post-media-grid.cols-2 .post-media`).count(), 2);
+  assert.equal(await view.page.locator(`${card('m1')} .post-media-grid`).count(), 0);
+  assert.equal(await view.page.locator(`${card('m1')} .post-media`).count(), 1);
+  await view.page.locator(`${card('m5')} .post-media`).nth(1).click();
+  await view.visible('#lightbox.open #lightboxImg');
+  await view.has('#lightboxCount', '2 / 5');
+  await view.page.keyboard.press('ArrowRight');
+  await view.has('#lightboxCount', '3 / 5');
+  await view.click('#lightboxNext');
+  await view.has('#lightboxCount', '4 / 5');
+  assert.equal(await view.page.locator('#lightbox.open').count(), 1, '点切换键不会关掉预览');
+  await view.visible('#lightboxImg');
+  assert.ok((await view.page.locator('#lightboxStatus').boundingBox()).width <= 1, '加载好后位置只给读屏软件，不挤在图旁边');
+  await view.has('#lightboxStatus', '第 4 张，共 5 张');
+  const lb = await view.page.locator('#lightboxImg').boundingBox();
+  await view.page.mouse.move(lb.x + lb.width * 0.2, lb.y + lb.height / 2);
+  await view.page.mouse.down();
+  await view.page.mouse.move(lb.x + lb.width * 0.2 + 120, lb.y + lb.height / 2, { steps: 6 });
+  await view.page.mouse.up();
+  await view.has('#lightboxCount', '3 / 5');
+  await view.capture('multi-photo-lightbox');
+  await view.page.keyboard.press('Escape');
+  await view.idle('#lightbox.open');
+  assert.equal(await view.page.evaluate(() => document.activeElement.getAttribute('aria-label')), '查看第 3 张大图，共 5 张', '关掉后回到正在看的那张');
+  pass('列表：1 张大图、2 张两列、5 张三列；大图里方向键、按钮、横滑切换，关掉后焦点回到看的那张');
+  await view.close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -3512,6 +3609,7 @@ try {
   if (!nativePlatform) await run(RedeemAdmin);
   await run(Mute);
   await run(Checkin);
+  await run(MultiPhoto);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(DeepLinkMissing);

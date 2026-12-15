@@ -53,7 +53,7 @@ function resetToGuest({ closeSheets = true } = {}) {
   postActionsInFlight.clear();
   pendingPostUpload = null;
   ui.compose.ownerId = '';
-  ui.compose.uploadedPhoto = null;
+  ui.compose.photos = [];
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
   $('#composeSheetBody').replaceChildren();

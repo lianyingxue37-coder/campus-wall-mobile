@@ -6436,3 +6436,160 @@ body.theme-dark .draft-clear-hint.on { color: #ff6961; }
 .market-row > div { min-width: 0; }
 .lost-row > .cta-chip,
 .market-row > .cta-chip { flex: none; }
+
+/* ─── 发帖多图（js/app/compose-photos.js）和帖子配图宫格（feed.js 的 renderPostMedia） ─── */
+.photo-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.photo-tile, .photo-add {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.photo-tile {
+  background: var(--hig-fill, rgba(120, 128, 144, 0.14));
+  cursor: grab;
+  -webkit-touch-callout: none;
+  user-select: none;
+}
+.photo-tile img { width: 100%; height: 100%; object-fit: cover; display: block; pointer-events: none; }
+.photo-tile:focus-visible { outline: 3px solid #0066cc; outline-offset: 2px; }
+.photo-tile.is-dragging { z-index: 2; cursor: grabbing; box-shadow: 0 12px 28px rgba(0, 0, 0, 0.28); }
+.photo-tile:first-child::before {
+  content: "封面";
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  z-index: 1;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+}
+/* 删除键看起来是 26px 的圆，点到的范围是 44px */
+.photo-remove {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 44px;
+  height: 44px;
+  padding: 6px 6px 0 0;
+  border: none;
+  background: none;
+  display: grid;
+  place-items: start end;
+  cursor: pointer;
+}
+.photo-remove-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.62);
+  color: #fff;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1;
+}
+.photo-remove:focus-visible { outline: none; }
+.photo-remove:focus-visible .photo-remove-dot { outline: 3px solid #0066cc; outline-offset: 1px; }
+.photo-progress {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.55) var(--p, 0%), rgba(0, 0, 0, 0.32) var(--p, 0%));
+  color: #fff;
+  font-size: 14px;
+}
+.photo-done {
+  position: absolute;
+  left: auto;
+  right: 6px;
+  bottom: 6px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: #12803d;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 800;
+}
+.photo-add {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 4px;
+  border: 1.5px dashed var(--hig-border-strong);
+  color: var(--hig-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 44px;
+}
+.photo-add-plus { font-size: 24px; line-height: 1; color: #0066cc; }
+.theme-dark .photo-add-plus { color: #6cb4ff; }
+.photo-add:focus-within { outline: 3px solid #0066cc; outline-offset: 2px; }
+.photo-hint { margin: 8px 2px 10px; font-size: 12.5px; color: var(--hig-text-2); line-height: 1.5; }
+.media-picker[hidden] { display: none; }
+
+.post-media-grid {
+  display: grid;
+  gap: 4px;
+  margin-top: 11px;
+  border-radius: 16px;
+  overflow: hidden;
+}
+.post-media-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.post-media-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.post-media-grid .post-media {
+  margin: 0;
+  border-radius: 0;
+  border: none;
+  aspect-ratio: 1;
+  min-height: 0;
+}
+.post-media-grid .post-media img { width: 100%; height: 100%; }
+.post-media-grid .post-media[data-img="failed"]::after { content: "没加载出来"; font-size: 12px; }
+
+/* 大图预览：多图时两侧切换键和「2 / 5」 */
+.lightbox .lightbox-nav {
+  top: 50%;
+  right: auto;
+  left: 10px;
+  margin-top: -22px;
+  font-size: 30px;
+  line-height: 1;
+}
+.lightbox .lightbox-nav.next { left: auto; right: 10px; }
+.lightbox .lightbox-nav[hidden], .lightbox-count[hidden] { display: none; }
+.lightbox .lightbox-nav:disabled { opacity: 0.35; cursor: default; }
+#lightboxStatus.is-quiet {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.lightbox-count {
+  position: absolute;
+  left: 50%;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(36, 36, 40, 0.72);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}

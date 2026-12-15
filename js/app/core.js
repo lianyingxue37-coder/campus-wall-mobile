@@ -290,7 +290,7 @@ const ui = {
     pinned: false,
     visibility: 'public',  // 'public' | 'friends'
     mediaId: '',
-    uploadedPhoto: null,
+    photos: [],  // 发帖多图（compose-photos.js）
     draftText: '',
     draftTags: '',
   },

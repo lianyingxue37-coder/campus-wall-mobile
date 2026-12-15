@@ -229,13 +229,24 @@ function renderReactionButton(post, action) {
     ${value}</button>`;
 }
 
+// 配图：1 张大图；2、4 张两列；3 张一行三列；5、6 张三列（九宫格的样子）。点哪张就从哪张开始看大图
+function renderPostMedia(post) {
+  const list = Array.isArray(post.media) ? post.media.filter(Boolean).slice(0, 6) : [];
+  if (!list.length) return '';
+  if (list.length === 1) {
+    return `<button type="button" class="post-media" aria-label="查看大图" data-zoom-img="${esc(list[0])}">
+             <img src="${esc(list[0])}" alt="校园墙配图" loading="lazy" />
+           </button>`;
+  }
+  const cols = list.length === 2 || list.length === 4 ? 2 : 3;
+  return `<div class="post-media-grid cols-${cols}" role="group" aria-label="${list.length} 张配图">${list.map((url, i) => `
+      <button type="button" class="post-media" aria-label="查看第 ${i + 1} 张大图，共 ${list.length} 张" data-zoom-img="${esc(url)}">
+        <img src="${esc(url)}" alt="" loading="lazy" />
+      </button>`).join('')}</div>`;
+}
+
 function renderPostCard(post, options = {}) {
-  const mediaHtml =
-    post.media && post.media.length
-      ? `<button type="button" class="post-media" aria-label="查看大图" data-zoom-img="${esc(post.media[0])}">
-             <img src="${esc(post.media[0])}" alt="校园墙配图" loading="lazy" />
-           </button>`
-      : '';
+  const mediaHtml = renderPostMedia(post);
 
   const tagsHtml =
     post.tags && post.tags.length
