@@ -10,7 +10,7 @@
 const MUTE_SPOTS = [
   { sheet: 'composeSheet', before: '#composeSheetBody', controls: ['#submitPostBtn'] },
   { sheet: 'detailSheet', before: '#commentForm', controls: ['#commentForm .send-circle-btn'] },
-  { sheet: 'chatSheet', before: '#quickReplyBar', controls: ['#chatForm .send-circle-btn', '#quickReplyBar button'] },
+  { sheet: 'chatSheet', before: '#quickReplyBar', controls: ['#chatForm .send-circle-btn', '#chatImageBtn', '#quickReplyBar button'] },
 ];
 const MUTE_FRESH_MS = 2 * 60 * 1000;
 let muteTimer = 0;

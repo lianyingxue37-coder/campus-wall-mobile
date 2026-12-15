@@ -141,12 +141,15 @@ function renderChatMessages(chat, jumpToEnd = false) {
                 } else if (m.msgType === 'post_share' && m.postId) {
                   specialHtml = `<div class="bubble-special-card" data-chat-open-post="${esc(m.postId)}">✈️ <strong>转发的纸飞机动态</strong><br/>点击查看原帖详情 ›</div>`;
                 }
+                const isImage = m.msgType === 'image';
+                const canRetry = !isImage || chatImageRetryable(m);
                 return `
                   <div class="bubble-row ${m.from}${previousIds.has(m.id) ? ' existing' : ''}" data-chat-msg="${esc(m.id)}">
-                    <div class="bubble">${esc(m.text)}${specialHtml}</div>
+                    ${isImage ? renderChatImage(m) : `<div class="bubble">${esc(m.text)}${specialHtml}</div>`}
                     <span class="bubble-time tabular-nums" aria-live="polite">${esc(m.time)}
-                      ${m.delivery === 'pending' ? ' · 发送中' : ''}
-                      ${m.delivery === 'failed' ? ` · <button type="button" data-retry-message="${esc(m.id)}">发送失败，重试</button>` : ''}
+                      ${m.delivery === 'pending' ? ` · 发送中${chatImageProgress(m)}` : ''}
+                      ${m.delivery === 'failed' && canRetry ? ` · <button type="button" data-retry-message="${esc(m.id)}">发送失败，重试</button>` : ''}
+                      ${m.delivery === 'failed' && !canRetry ? ' · 没发出去' : ''}
                     </span>
                   </div>
                 `;
@@ -156,6 +159,7 @@ function renderChatMessages(chat, jumpToEnd = false) {
       }
     </div>
   `;
+  loadChatImages(chat);
   if (follow) {
     reachChatEnd();
     body.scrollTop = body.scrollHeight;
@@ -239,6 +243,8 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
   if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
   if (ui.activeSheet === 'chatSheet' && ui.activeChatId === chat.id) renderChatMessages(chat, jumpToEnd);
   try {
+    // 图片先传上去，消息内容是图片路径；重试时传过的不再传
+    if (message.msgType === 'image') await uploadChatImageFor(message);
     await Cloud.sendMessage({
       id: message.id, receiverId: chat.peerId, content: message.text, msgType: message.msgType,
       contextBadge: chat.contextBadge || '好友私聊', postId: message.postId,
@@ -257,7 +263,7 @@ async function deliverChatMessage(chat, message, jumpToEnd = false) {
       message.delivery = 'failed';
       if (!message.generated) D.rememberPendingMessage(uid, chat.peerId, message);
       if (isMuteError(error)) refreshMute(true);
-      notifyToast(`消息发送失败：${error.message}`, 'orange');
+      notifyToast(`${message.msgType === 'image' ? '图片' : '消息'}发送失败：${error.message}`, 'orange');
     }
   }
   if (getActiveUser()?.id !== uid) return;
@@ -547,7 +553,7 @@ function handleForwardAndFriendClick(e) {
   if (retryMessage) {
     const chat = appState.chats.find((item) => item.id === ui.activeChatId);
     const message = chat?.messages.find((item) => item.id === retryMessage.dataset.retryMessage);
-    if (message?.delivery === 'failed') deliverChatMessage(chat, message);
+    if (message?.delivery === 'failed' && (message.msgType !== 'image' || chatImageRetryable(message))) deliverChatMessage(chat, message);
     return true;
   }
   if (e.target.closest('[data-chat-launch-game]')) {

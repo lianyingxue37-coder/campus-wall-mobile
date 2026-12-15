@@ -54,6 +54,7 @@ function resetToGuest({ closeSheets = true } = {}) {
   pendingPostUpload = null;
   ui.compose.ownerId = '';
   ui.compose.photos = [];
+  resetChatImages();
   ui.compose.draftText = '';
   ui.compose.draftTags = '';
   $('#composeSheetBody').replaceChildren();

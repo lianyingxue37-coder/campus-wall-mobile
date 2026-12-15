@@ -88,7 +88,7 @@ function buildAllNotifications() {
     // 3. 收到特殊私信互动（戳一戳 / 约一局《断链》 / 转发帖子）
     if (me && Array.isArray(social.messages)) {
       social.messages
-        .filter((m) => m.receiver_id === me.id && m.msg_type && m.msg_type !== 'text' && !isUserBlocked(m.sender_id))
+        .filter((m) => m.receiver_id === me.id && ['poke', 'game_invite', 'post_share'].includes(m.msg_type) && !isUserBlocked(m.sender_id))
         .slice(-20)
         .forEach((m) => {
           const u = resolveUserProfile(m.sender_id);

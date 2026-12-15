@@ -716,6 +716,26 @@
     return `private:${path}`;
   }
 
+  // 私信图片：传到私有桶 chat/<我的 uid>/<消息编号>.jpg。409 说明上次已经传上了（重试）
+  async function uploadChatImage(blob, fileId, onProgress) {
+    const uid = getSession()?.user?.id;
+    if (!uid) throw new Error('请先登录校园账号');
+    const path = `chat/${uid}/${fileId}.jpg`;
+    const response = await fetchAcrossRoutes(`/storage/v1/object/campus-private-media/${path}`, {
+      method: 'POST',
+      headers: authHeaders({ 'Content-Type': 'image/jpeg', 'x-upsert': 'false' }),
+      body: blob,
+    }, false, onProgress);
+    if (!response.ok && response.status !== 409) throw new Error('图片上传失败');
+    return path;
+  }
+
+  // 给一批私有路径签名（和帖子私密图共用缓存），返回 路径 → 地址；没权限或不存在的不在里面
+  async function signPrivatePaths(paths) {
+    const rows = await resolvePostMedia(paths.map((path) => ({ media_urls: [`private:${path}`] })));
+    return new Map(paths.map((path, i) => [path, rows[i]?.media_urls?.[0]]).filter(([, url]) => url));
+  }
+
   async function uploadImage(blob, prefix = 'post', onProgress) {
     const cfg = getConfig();
     if (!cfg.enabled || !blob) return null;
@@ -1143,6 +1163,8 @@
     updateCommentLikes,
     setPostAction,
     uploadPrivatePostImage,
+    uploadChatImage,
+    signPrivatePaths,
     resolvePostMedia,
     rpc,
     previewInvitation,

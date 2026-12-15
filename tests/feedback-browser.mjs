@@ -298,7 +298,13 @@ async function fixture({
         body: "window.CAMPUS_BACKEND_CONFIG={supabaseUrl:location.origin, supabaseAnonKey:'local-fixture'};",
       });
     if (pathname.startsWith('/storage/v1/object/')) {
-      if (pathname.includes('/sign/')) return respond([]);
+      if (pathname.includes('/sign/') && method === 'GET')
+        return route.fulfill({ status: 200, contentType: 'image/png', body: png });
+      if (pathname.includes('/sign/')) {
+        const paths = (req.postDataJSON()?.paths || []).filter(p => p.startsWith('chat/'));
+        state.signed = [...(state.signed || []), ...paths];
+        return respond(paths.map(path => ({ path, signedURL: `/object/sign/campus-private-media/${path}?token=t` })));
+      }
       return route.continue();
     }
     if (pathname === '/auth/v1/token') {
@@ -823,7 +829,7 @@ async function Message() {
   };
   await open();
   await fill('#chatInput', '晚点在门口见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn');
   await has('#chatSheetBody', '发送中');
   assert.equal(await page.locator('.paper-plane-flight').count(), 0);
   await visible('[data-retry-message]');
@@ -908,9 +914,9 @@ async function Race() {
   assert.equal(state.deliveries[0].id, state.deliveries[1].id);
   pass('快捷消息等待写入再提示，重试沿用编号，不缓存自动生成的内容');
   await fill('#chatInput', '周末再见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn');
   await fill('#chatInput', '周末再见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn');
   await has('#toastText', '正在发送');
   await page.evaluate(() => syncSocialData());
   await has('#chatSheetBody', '发送中');
@@ -3536,6 +3542,57 @@ async function MultiPhoto() {
   await view.close();
 }
 
+// v2.13 私信发图：只收 JPG/PNG/WebP；先传到 chat/<我>/<消息编号>.jpg 再发消息，内容是路径；
+// 上传失败能重试且路径不变；对方的图签名后显示；会话列表写「[图片]」；图不写进本地存储
+async function ChatImage() {
+  const peerImg = `chat/${peer}/eeeeeeee-eeee-4eee-aeee-000000000001.jpg`;
+  const { page, state, get, click, visible, idle, has, capture, close } = await fixture({ failUpload: true });
+  state.messages.push({
+    id: 'from-peer-img', sender_id: peer, receiver_id: me, content: peerImg, is_read: true, msg_type: 'image',
+    created_at: new Date().toISOString(),
+  });
+  await visible('#feedList .post-card');
+  await click('[data-tab="messages"]');
+  await has('.chat-preview', '[图片]');
+  await click('[data-open-chat]');
+  await visible('#chatSheet.open');
+  await visible('[data-chat-msg="from-peer-img"] .bubble-image img');
+  assert.deepEqual(state.signed, [peerImg]);
+  assert.equal(await page.locator('[data-chat-msg="from-peer-img"]').textContent().then(t => t.includes('chat/')), false, '不把路径当文字显示');
+  pass('对方发来的图：签名后显示成缩略图，会话列表写「[图片]」');
+
+  await get('#chatImageInput').setInputFiles({ name: 'a.gif', mimeType: 'image/gif', buffer: png });
+  await has('#toastText', '只能发 JPG、PNG 或 WebP');
+  assert.equal(state.uploads.length, 0);
+  await get('#chatImageInput').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: png });
+  await visible('.bubble-row.me:last-child .bubble-image img');
+  await visible('[data-retry-message]');
+  assert.equal(state.uploads.length, 1);
+  assert.match(state.uploads[0], new RegExp(`/campus-private-media/chat/${me}/[0-9a-f-]{36}\\.jpg$`));
+  assert.equal(state.deliveries.length, 0, '图没传上就不发消息');
+  await capture('chat-image-failed');
+  state.failUpload = false;
+  await click('[data-retry-message]');
+  await idle('[data-retry-message]');
+  await page.waitForFunction(() => !document.querySelector('#chatSheetBody').textContent.includes('发送中'));
+  assert.equal(state.uploads.length, 2);
+  assert.equal(state.uploads[1], state.uploads[0], '重试沿用同一个路径');
+  assert.equal(state.deliveries.length, 1);
+  assert.equal(state.deliveries[0].msg_type, 'image');
+  assert.equal(state.deliveries[0].content, state.uploads[0].split('/campus-private-media/')[1]);
+  const stored = await page.evaluate(() => JSON.stringify(localStorage));
+  assert.equal(stored.includes('data:image'), false, '图片数据不写进本地存储');
+  await capture('chat-image-sent');
+  pass('发图：不支持的格式直接说明；先显示本地预览，上传失败可重试且路径不变，传上后才发消息');
+
+  state.mute = { muted: true, until: new Date(Date.now() + 3600e3).toISOString(), reason: '刷屏', banned: false };
+  await page.evaluate(() => refreshMute(true));
+  await visible('#chatSheet .mute-banner');
+  assert.equal(await get('#chatImageBtn').isDisabled(), true);
+  pass('禁言时图片键和发送键一起停用');
+  await close();
+}
+
 // 第 26 项：官网顶部和下载区是同一个版本号
 async function Landing() {
   const version = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version;
@@ -3610,6 +3667,7 @@ try {
   await run(Mute);
   await run(Checkin);
   await run(MultiPhoto);
+  await run(ChatImage);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(DeepLinkMissing);

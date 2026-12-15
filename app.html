@@ -373,6 +373,10 @@
         <button type="button" class="quick-reply-chip lg-tactile" data-quick-reply="我放学后校门口见！">校门口见</button>
       </div>
       <form class="sheet-composer" id="chatForm">
+        <button type="button" class="chat-image-btn lg-tactile" id="chatImageBtn" aria-label="发图片">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-9 9"/></svg>
+        </button>
+        <input type="file" id="chatImageInput" accept="image/jpeg,image/png,image/webp" hidden />
         <input type="text" id="chatInput" placeholder="发条校内消息..." autocomplete="off" maxlength="600" />
         <button type="submit" class="send-circle-btn lg-tactile" aria-label="发送私信">
           <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>
@@ -650,6 +654,7 @@
   <script src="js/app/mute.js?v=2.12.14"></script>
   <script src="js/app/checkin.js?v=2.12.14"></script>
   <script src="js/app/compose-photos.js?v=2.12.14"></script>
+  <script src="js/app/chat-images.js?v=2.12.14"></script>
   <script src="js/app/ai-subscription.js?v=2.12.14"></script>
   <script src="js/app/alerts.js?v=2.12.14"></script>
   <script src="js/app/sync.js?v=2.12.14"></script>

@@ -308,7 +308,7 @@ function renderMessages() {
                   <span class="chat-time tabular-nums">${esc(last.time)}</span>
                 </div>
                 <div class="chat-context">${esc(c.contextBadge || '好友私聊')}</div>
-                <div class="chat-preview">${esc(last.text)}</div>
+                <div class="chat-preview">${esc(chatImagePreview(last) || last.text)}</div>
               </div>
               ${c.unread > 0 ? `<span class="unread-badge tabular-nums">${c.unread}</span>` : ''}
             </article>

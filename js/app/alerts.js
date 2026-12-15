@@ -298,7 +298,9 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
           ? '🎮 邀请你一起玩《断链》！'
           : latest.msg_type === 'post_share'
             ? '📎 转发了一条校园动态给你'
-            : String(latest.content || '发来一条新私信');
+            : latest.msg_type === 'image'
+              ? '[图片]'
+              : String(latest.content || '发来一条新私信');
 
     const lookingAtSameChat =
       document.visibilityState === 'visible' &&
