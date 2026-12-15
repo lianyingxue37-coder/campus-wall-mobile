@@ -565,10 +565,8 @@ function renderFeed() {
 // ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──
 // 范围搜索（清单 0715）：关键词在输入框里（✕ 清空），学校、分类是顶栏下面那排可单独去掉的条件。
 // 只选学校或分类、不输关键词，也能按范围浏览。结果先给 30 条，条件一变就回到第一页、滚回顶上。
-const SEARCH_SCHOOLS = [
-  { id: 'zihua', label: '子华中学' },
-  { id: 'sancai', label: '三彩实验' },
-];
+// 搜索范围里的学校跟着四校目录走，以后再加学校不用改这里
+const SEARCH_SCHOOLS = SCHOOL_CATALOG.map((s) => ({ id: s.id, label: s.name }));
 const SEARCH_PAGE = 30;
 
 function searchScope() {

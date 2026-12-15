@@ -1824,7 +1824,7 @@ async function Identity() {
   await click('#openComposeFab');
   await visible('#composeSheet.open');
   assert.ok(await anonOn());
-  await has('#composeIdentity', '发到双校广场 · 匿名');
+  await has('#composeIdentity', '发到四校广场 · 匿名');
   await has('#submitPostBtn', '匿名发布');
   await page.evaluate(() => closeAllSheets());
   await idle('#composeSheet.open');
