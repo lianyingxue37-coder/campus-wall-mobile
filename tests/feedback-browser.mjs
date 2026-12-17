@@ -4381,6 +4381,79 @@ async function LongPost() {
   pass('长帖折叠：列表里超过 8 行收起，展开全文原地展开、收起收回，重画列表记得展开；不到 8 行不给按钮；详情页全文');
   await close();
 }
+// 私信轮询减量：没变化只问编号和已读，不拉全文、不写本地；有新私信才拉全文，陌生人按编号补资料；
+// 好友等按各自间隔拉，有待处理订单时每轮拉订单；点按钮、手动刷新（force）全拉
+async function SocialPoll() {
+  const { page, state, close } = await fixture({});
+  await page.waitForFunction(() => ui.lastCloudSyncAt > 0 && socialPoll.messagesKey !== null);
+  await page.evaluate(() => {
+    appState.preferences.msgBanner = false;
+    window.__saves = 0;
+    const original = window.save;
+    window.save = (...args) => {
+      window.__saves += 1;
+      return original(...args);
+    };
+  });
+  const calls = [];
+  page.on('request', (r) => {
+    const u = new URL(r.url());
+    if (u.pathname.includes('/rest/v1/')) calls.push({ method: r.method(), name: u.pathname.split('/').pop(), search: decodeURIComponent(u.search) });
+  });
+  const SOCIAL = ['campus_profiles', 'campus_friendships', 'campus_messages', 'campus_blocks', 'campus_pay_orders', 'campus_my_mentions'];
+  const take = () => calls.splice(0).filter((c) => SOCIAL.includes(c.name));
+  const isMarks = (c) => c.name === 'campus_messages' && c.search.includes('select=id,is_read');
+  const isFull = (c) => c.name === 'campus_messages' && c.method === 'GET' && !c.search.includes('select=id,is_read');
+  const sync = (force) => page.evaluate((f) => syncSocialData(f), force);
+  await page.waitForTimeout(300);
+  take();
+
+  await sync(false);
+  let got = take();
+  assert.ok(got.length >= 1 && got.every(isMarks), '没变化只问编号和已读：' + JSON.stringify(got));
+  assert.equal(await page.evaluate(() => window.__saves), 0, '没变化不写本地');
+  pass('私信没变化：每轮只发一个只含编号和已读的请求，资料、好友、拉黑、订单、@我都不拉，也不写本地、不重画');
+
+  const stranger = 'ffffffff-ffff-4fff-afff-ffffffffffff';
+  state.people = [...people, { id: stranger, nickname: '小林', college: '第四初中 初一' }];
+  state.messages.push({
+    id: 'm-stranger', sender_id: stranger, receiver_id: me, content: '你好，我是新来的',
+    is_read: false, msg_type: 'text', created_at: new Date().toISOString(),
+  });
+  await sync(false);
+  got = take();
+  assert.ok(got.some(isMarks) && got.some(isFull), '有变化才拉全文：' + JSON.stringify(got));
+  assert.ok(got.some((c) => c.name === 'campus_profiles' && c.search.includes(`id=in.(${stranger})`)), '陌生人按编号补资料');
+  assert.ok(!got.some((c) => c.name === 'campus_profiles' && c.search.includes('last_seen_at.desc')), '不重拉 80 人列表');
+  assert.equal(await page.evaluate((id) => appState.chats.find((c) => c.peerId === id)?.peerName, stranger), '小林');
+  assert.ok((await page.evaluate(() => window.__saves)) >= 1);
+  await sync(false);
+  got = take();
+  assert.ok(got.length >= 1 && got.every(isMarks), '拉完又回到只问指纹：' + JSON.stringify(got));
+  pass('来了新私信才拉全文；不在最近活跃名单里的同学按编号补资料，会话显示真名；之后又回到只问指纹');
+
+  await page.evaluate(() => { socialPoll.at.friendships -= 61000; });
+  await sync(false);
+  got = take();
+  assert.ok(got.some((c) => c.name === 'campus_friendships'), '好友关系到点再拉');
+  assert.ok(!got.some((c) => ['campus_blocks', 'campus_pay_orders'].includes(c.name) || (c.name === 'campus_profiles' && c.method === 'GET')), JSON.stringify(got));
+  state.orders = [{ id: 'o1', uid: me, status: 'open', plan_id: 'plus', code: 'A1B2', amount: 9.9, channel: 'wechat', created_at: new Date().toISOString() }];
+  await page.evaluate(() => { ui.ai.orders = [{ id: 'o1', status: 'open' }]; });
+  await sync(false);
+  assert.ok(take().some((c) => c.name === 'campus_pay_orders'), '有待处理订单时每轮拉订单');
+  await sync(false);
+  assert.ok(take().some((c) => c.name === 'campus_pay_orders'), '订单还没处理完，下一轮照样拉');
+  pass('好友关系 1 分钟、资料 2 分钟、拉黑和订单 5 分钟拉一次；有待付款或待核对的订单时每轮都拉，到账通知不慢');
+
+  await sync(true);
+  got = take();
+  for (const name of ['campus_friendships', 'campus_blocks', 'campus_pay_orders', 'campus_my_mentions'])
+    assert.ok(got.some((c) => c.name === name), '强制刷新要拉 ' + name);
+  assert.ok(got.some((c) => c.name === 'campus_profiles' && c.search.includes('last_seen_at.desc')), '强制刷新重拉资料');
+  assert.ok(got.some(isFull) && !got.some(isMarks), '强制刷新直接拉全文');
+  pass('点好友按钮、开通会员、手动刷新时全部重拉，不等间隔');
+  await close();
+}
 
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
 const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
@@ -4442,6 +4515,7 @@ try {
   await run(TagField);
   await run(InlineErrors);
   await run(LongPost);
+  await run(SocialPoll);
   await run(DeepLinkMissing);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);

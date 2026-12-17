@@ -155,7 +155,7 @@ function bindEvents() {
     $('#xFeedTabs').querySelectorAll('.x-feed-tab').forEach((b) => b.classList.toggle('active', b === btn));
     syncFeedInk(true);
     if (ui.feedScope === 'friends' && getActiveUser() && !IN_SHOWCASE) {
-      syncSocialData();
+      syncSocialData(true);
     }
     renderFeed();
   });
@@ -165,7 +165,7 @@ function bindEvents() {
     $('#msgSegment').querySelectorAll('.lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.msgtab === 'friends'));
     LG.syncTabGroup($('#msgSegment'));
     renderMessages();
-    if (getActiveUser() && !IN_SHOWCASE) syncSocialData();
+    if (getActiveUser() && !IN_SHOWCASE) syncSocialData(true);
   });
   $('#launchDuanlianBtn')?.addEventListener('click', () => {
     launchDuanlianGame();
@@ -430,7 +430,7 @@ function bindEvents() {
       syncHeaderAvatar();
       renderProfile();
       refreshCurrentTab();
-      syncSocialData();
+      syncSocialData(true);
       fx('send');
       notifyToast('头像、资料与称号已同步保存', 'green');
     } catch (err) {

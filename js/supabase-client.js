@@ -13,6 +13,7 @@
   const CF_PROXY_FALLBACK = 'https://campus-wall-mobile.pages.dev/api/sb';
   const PRIVATE_MEDIA_TTL_SECONDS = 3600;
   const PRIVATE_MEDIA_RENEW_MS = 120000;
+  const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   let activeRouteIdx = 0;
   let privateMediaScope;
 
@@ -449,6 +450,16 @@
     return Array.isArray(rows) ? rows : [];
   }
 
+  // 私信里出现、但不在最近活跃 80 人里的同学：按编号补拉资料，免得名字显示成「校园同学」
+  async function fetchProfilesByIds(ids = []) {
+    const list = Array.from(new Set(ids.map(String))).filter((id) => UUID_RE.test(id)).slice(0, 50);
+    if (!list.length) return [];
+    const rows = await requestJson(
+      `/rest/v1/campus_profiles?select=id,nickname,college,avatar_bg,avatar_url,entitlements,equipped_title,ai_expires_at,bio,last_seen_at,created_at&id=in.(${list.join(',')})`
+    );
+    return Array.isArray(rows) ? rows : [];
+  }
+
   async function searchProfiles(query = '', limit = 30) {
     const q = String(query || '').trim().replace(/[,()*]/g, '');
     if (!q) return fetchProfiles(limit);
@@ -498,6 +509,17 @@
     const uid = encodeURIComponent(sess.user.id);
     const rows = await requestJson(
       `/rest/v1/campus_messages?or=(sender_id.eq.${uid},receiver_id.eq.${uid})&order=created_at.desc,id.desc&limit=${limit}`
+    );
+    return Array.isArray(rows) ? rows.reverse() : [];
+  }
+
+  // 只取编号和已读状态（每条约 50 字节，整条约 350 字节），用来判断私信有没有变化；顺序和 fetchMessages 一样从旧到新
+  async function fetchMessageMarks(limit = 260) {
+    const sess = getSession();
+    if (!sess || !sess.user) return [];
+    const uid = encodeURIComponent(sess.user.id);
+    const rows = await requestJson(
+      `/rest/v1/campus_messages?select=id,is_read&or=(sender_id.eq.${uid},receiver_id.eq.${uid})&order=created_at.desc,id.desc&limit=${limit}`
     );
     return Array.isArray(rows) ? rows.reverse() : [];
   }
@@ -1158,6 +1180,7 @@
     upsertProfile,
     touchPresence,
     fetchProfiles,
+    fetchProfilesByIds,
     searchProfiles,
     fetchFriendships,
     fetchBlocks,
@@ -1166,6 +1189,7 @@
     respondFriendRequest,
     removeFriendship,
     fetchMessages,
+    fetchMessageMarks,
     sendMessage,
     markMessagesRead,
     signUp,

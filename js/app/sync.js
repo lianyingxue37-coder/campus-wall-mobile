@@ -45,20 +45,81 @@ async function syncAnnouncement() {
 }
 
 let socialRequest = 0;
-async function syncSocialData() {
+
+// 私信页的数据变化慢，不必每 12 秒都整批拉：私信先只比编号和已读，其余按各自的间隔取。
+// 点了相关按钮、开通会员、手动刷新时传 force，立刻全拉。
+const SOCIAL_REFRESH_MS = {
+  profiles: 2 * 60 * 1000, // 同学资料和在线状态（5 分钟内来过算在线，见 isUserOnline）
+  presence: 60 * 1000, // 自己的在线心跳
+  friendships: 60 * 1000,
+  mentions: 60 * 1000,
+  blocks: 5 * 60 * 1000,
+  orders: 5 * 60 * 1000, // 有待付款或待核对的订单时每轮都拉：到账、驳回的通知靠它
+};
+// messagesKey 为 null 表示这个账号还没整批拉过私信（一条私信都没有时是空字符串）
+const socialPoll = { uid: '', at: {}, keys: {}, messagesKey: null, triedProfiles: new Set() };
+
+// 换了账号就从头来：间隔、上次内容都不沿用
+function resetSocialPoll(uid) {
+  if (socialPoll.uid === uid) return;
+  Object.assign(socialPoll, { uid, at: {}, keys: {}, messagesKey: null, triedProfiles: new Set() });
+}
+
+function socialDue(key, force) {
+  const at = socialPoll.at[key];
+  return Boolean(force || !at || Date.now() - at >= SOCIAL_REFRESH_MS[key]);
+}
+
+function messageMarksKey(rows) {
+  return rows.map((m) => `${m.id}:${m.is_read ? 1 : 0}`).join(',');
+}
+
+// 和上次整批拉到的私信比：编号和已读都一样，就不再拉 260 条全文
+async function loadSocialMessages(force) {
+  if (!force && socialPoll.messagesKey !== null && Cloud.fetchMessageMarks) {
+    const marks = await Cloud.fetchMessageMarks(260).catch(() => null);
+    if (Array.isArray(marks) && messageMarksKey(marks) === socialPoll.messagesKey) return 'same';
+  }
+  return Cloud.fetchMessages(260).catch(() => null);
+}
+
+function mergeProfiles(rows) {
+  rows.forEach((p) => {
+    if (p && p.id) social.profileMap[p.id] = p;
+  });
+}
+
+// 资料更新了（改昵称、换头像色），已有会话的名字跟着变，不用等下一条私信
+function refreshChatPeers() {
+  appState.chats.forEach((chat) => {
+    const u = chat.peerId && social.profileMap[chat.peerId];
+    if (!u) return;
+    chat.peerName = u.nickname || chat.peerName;
+    chat.peerCollege = u.college || chat.peerCollege;
+    chat.avatarBg = u.avatar_bg || chat.avatarBg;
+    chat.avatarText = (u.nickname || chat.peerName || '同').slice(0, 1);
+  });
+}
+
+async function syncSocialData(force = false) {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
   const request = ++socialRequest;
   const uid = Cloud.getSession()?.user?.id;
+  resetSocialPoll(uid || '');
   try {
-    const profiles = await Cloud.fetchProfiles(80).catch(() => []);
-    if (request !== socialRequest || uid !== Cloud.getSession()?.user?.id) return;
-    if (Array.isArray(profiles) && profiles.length) {
-      social.profiles = profiles;
-      social.profileMap = {};
-      profiles.forEach((p) => {
-        social.profileMap[p.id] = p;
-      });
-      syncHeaderAvatar();
+    let changed = false;
+    if (socialDue('profiles', force)) {
+      const profiles = await Cloud.fetchProfiles(80).catch(() => null);
+      if (request !== socialRequest || uid !== Cloud.getSession()?.user?.id) return;
+      if (Array.isArray(profiles)) {
+        socialPoll.at.profiles = Date.now();
+        if (profiles.length) {
+          social.profiles = profiles;
+          mergeProfiles(profiles);
+          syncHeaderAvatar();
+          changed = true;
+        }
+      }
     }
     const me = getActiveUser();
     if (!me) {
@@ -71,79 +132,130 @@ async function syncSocialData() {
       return;
     }
 
-    if (appState.preferences.showOnline !== false) Cloud.touchPresence();
+    if (appState.preferences.showOnline !== false && socialDue('presence', force)) {
+      socialPoll.at.presence = Date.now();
+      Cloud.touchPresence();
+    }
+    const want = (key) => socialDue(key, force);
+    const ordersDue = Boolean(Cloud.fetchMyPayOrders)
+      && (want('orders') || (ui.ai.orders || []).some((o) => o.status === 'open'));
     const [friendships, cloudMsgs, myPayOrders, blocks, mentions] = await Promise.all([
-      Cloud.fetchFriendships().catch(() => null),
-      Cloud.fetchMessages(260).catch(() => null),
-      Cloud.fetchMyPayOrders ? Cloud.fetchMyPayOrders().catch(() => null) : Promise.resolve(null),
-      Cloud.fetchBlocks().catch(() => null),
-      Cloud.fetchMentions ? Cloud.fetchMentions().catch(() => undefined) : Promise.resolve(null),
+      want('friendships') ? Cloud.fetchFriendships().catch(() => null) : null,
+      loadSocialMessages(force),
+      ordersDue ? Cloud.fetchMyPayOrders().catch(() => null) : null,
+      want('blocks') ? Cloud.fetchBlocks().catch(() => null) : null,
+      // 楼中楼和 @：null 表示数据库还没装，undefined 是这次没拿到或还没到时间（保持原样）
+      !Cloud.fetchMentions ? null : want('mentions') ? Cloud.fetchMentions().catch(() => undefined) : undefined,
     ]);
     if (request !== socialRequest || getActiveUser()?.id !== me.id) return;
-    // 楼中楼和 @：null 表示数据库还没装，undefined 是这次没拿到（保持原样）
-    if (mentions === null) ui.threadsReady = false;
-    else if (Array.isArray(mentions)) {
+    const now = Date.now();
+    // 记下这次取到的时间；内容和上次不同才算有变化
+    const note = (key, value) => {
+      socialPoll.at[key] = now;
+      const k = JSON.stringify(value);
+      if (socialPoll.keys[key] === k) return;
+      socialPoll.keys[key] = k;
+      changed = true;
+    };
+    if (mentions === null) {
+      if (ui.threadsReady !== false) changed = true;
+      ui.threadsReady = false;
+      socialPoll.at.mentions = now;
+    } else if (Array.isArray(mentions)) {
+      // 帖子里的私有图片每次签的地址都不同，只比提醒本身
+      note('mentions', mentions.map((m) => [m.id, m.kind, m.text, m.authorId]));
       ui.threadsReady = true;
       social.mentions = mentions;
     }
-    if (Array.isArray(myPayOrders)) ui.ai.orders = myPayOrders;
-    if (Array.isArray(friendships)) social.friendships = friendships;
+    if (Array.isArray(myPayOrders)) {
+      note('orders', myPayOrders);
+      ui.ai.orders = myPayOrders;
+    }
+    if (Array.isArray(friendships)) {
+      note('friendships', friendships);
+      social.friendships = friendships;
+    }
     if (Array.isArray(blocks)) {
+      note('blocks', blocks);
       appState.blockedUsers = blocks.map(({ blocked_id }) => ({
         id: blocked_id, name: resolveUserProfile(blocked_id).nickname || '同学',
       }));
     }
-    if (!Array.isArray(cloudMsgs)) return;
-    social.messages = cloudMsgs;
-    D.acknowledgeSentMessages(me.id, new Set(cloudMsgs.filter((message) => message.sender_id === me.id).map((message) => message.id)));
 
-    const byPeer = new Map();
-    cloudMsgs.forEach((m) => {
-      const peerId = m.sender_id === me.id ? m.receiver_id : m.sender_id;
-      if (!byPeer.has(peerId)) byPeer.set(peerId, []);
-      byPeer.get(peerId).push(m);
-    });
-
-    const mergedChats = [];
-    byPeer.forEach((msgs, peerId) => {
-      const u = resolveUserProfile(peerId);
-      const unread = msgs.filter((m) => m.receiver_id === me.id && !m.is_read).length;
-      const lastCtx = msgs[msgs.length - 1]?.context_badge || '好友私聊';
-      mergedChats.push({
-        id: `u_${peerId}`,
-        peerId,
-        peerName: u.nickname || '校园同学',
-        peerCollege: u.college || '子华×三彩同学',
-        avatarBg: u.avatar_bg || '#007AFF',
-        avatarText: (u.nickname || '同').slice(0, 1),
-        unread,
-        contextBadge: lastCtx,
-        lastTs: new Date(msgs[msgs.length - 1].created_at).getTime() || 0,
-        messages: msgs.map((m) => ({
-          id: m.id,
-          from: m.sender_id === me.id ? 'me' : 'peer',
-          text: m.content,
-          time: formatClockHHMM(m.created_at),
-          msgType: m.msg_type || 'text',
-          postId: m.post_id || '',
-        })),
-      });
-    });
-    mergedChats.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
-    const mergedIds = new Set(mergedChats.map((c) => c.id));
-    appState.chats.forEach((old) => {
-      if (!mergedIds.has(old.id) && old.peerId) {
-        mergedChats.push(old);
-      } else {
-        const current = mergedChats.find((chat) => chat.id === old.id);
-        if (!current) return;
-        const ids = new Set(current.messages.map((message) => message.id));
-        current.messages.push(...old.messages.filter((message) => (message.delivery || message.awaitingSync) && !ids.has(message.id)));
+    // 私信或好友里有不在最近活跃 80 人里的同学：按编号补拉一次资料，名字才不会显示成「校园同学」
+    const peerIds = new Set();
+    if (Array.isArray(cloudMsgs)) cloudMsgs.forEach((m) => peerIds.add(m.sender_id === me.id ? m.receiver_id : m.sender_id));
+    (social.friendships || []).forEach((f) => peerIds.add(f.requester_id === me.id ? f.addressee_id : f.requester_id));
+    const missing = [...peerIds].filter((id) => id && id !== me.id && !social.profileMap[id] && !socialPoll.triedProfiles.has(id));
+    if (missing.length && Cloud.fetchProfilesByIds) {
+      missing.forEach((id) => socialPoll.triedProfiles.add(id));
+      const found = await Cloud.fetchProfilesByIds(missing).catch(() => null);
+      if (request !== socialRequest || getActiveUser()?.id !== me.id) return;
+      if (!Array.isArray(found)) {
+        missing.forEach((id) => socialPoll.triedProfiles.delete(id)); // 没连上，下次再补
+      } else if (found.length) {
+        mergeProfiles(found);
+        changed = true;
       }
-    });
-    appState.chats = mergedChats;
+    }
+
+    if (Array.isArray(cloudMsgs)) {
+      socialPoll.messagesKey = messageMarksKey(cloudMsgs);
+      social.messages = cloudMsgs;
+      D.acknowledgeSentMessages(me.id, new Set(cloudMsgs.filter((message) => message.sender_id === me.id).map((message) => message.id)));
+
+      const byPeer = new Map();
+      cloudMsgs.forEach((m) => {
+        const peerId = m.sender_id === me.id ? m.receiver_id : m.sender_id;
+        if (!byPeer.has(peerId)) byPeer.set(peerId, []);
+        byPeer.get(peerId).push(m);
+      });
+
+      const mergedChats = [];
+      byPeer.forEach((msgs, peerId) => {
+        const u = resolveUserProfile(peerId);
+        const unread = msgs.filter((m) => m.receiver_id === me.id && !m.is_read).length;
+        const lastCtx = msgs[msgs.length - 1]?.context_badge || '好友私聊';
+        mergedChats.push({
+          id: `u_${peerId}`,
+          peerId,
+          peerName: u.nickname || '校园同学',
+          peerCollege: u.college || '子华×三彩同学',
+          avatarBg: u.avatar_bg || '#007AFF',
+          avatarText: (u.nickname || '同').slice(0, 1),
+          unread,
+          contextBadge: lastCtx,
+          lastTs: new Date(msgs[msgs.length - 1].created_at).getTime() || 0,
+          messages: msgs.map((m) => ({
+            id: m.id,
+            from: m.sender_id === me.id ? 'me' : 'peer',
+            text: m.content,
+            time: formatClockHHMM(m.created_at),
+            msgType: m.msg_type || 'text',
+            postId: m.post_id || '',
+          })),
+        });
+      });
+      mergedChats.sort((a, b) => (b.lastTs || 0) - (a.lastTs || 0));
+      const mergedIds = new Set(mergedChats.map((c) => c.id));
+      appState.chats.forEach((old) => {
+        if (!mergedIds.has(old.id) && old.peerId) {
+          mergedChats.push(old);
+        } else {
+          const current = mergedChats.find((chat) => chat.id === old.id);
+          if (!current) return;
+          const ids = new Set(current.messages.map((message) => message.id));
+          current.messages.push(...old.messages.filter((message) => (message.delivery || message.awaitingSync) && !ids.has(message.id)));
+        }
+      });
+      appState.chats = mergedChats;
+      changed = true;
+    }
+    // 什么都没变：不写本地、不重画
+    if (!changed) return;
+    refreshChatPeers();
     save();
-    detectAndAlertNewActivity(me, cloudMsgs);
+    detectAndAlertNewActivity(me, social.messages);
     updateUnreadBadge();
     if (ui.activeTab === 'messages') renderMessages();
     if (ui.activeTab === 'feed') renderFeed();
@@ -379,7 +491,8 @@ async function syncFromCloud(silent = false) {
   ui.feedSyncing = true;
   if (staleNoticeWanted()) renderFeedStaleNotice();
   try {
-    const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData()]);
+    // 用户手动刷新（不是静默同步）时私信页的数据也全拉一遍
+    const [cloudPosts] = await Promise.all([Cloud.fetchPosts(), syncAnnouncement(), syncSocialData(!silent)]);
     if (request !== feedRequest || uid !== Cloud.getSession()?.user?.id) return false;
     const wasStale = staleNoticeWanted();
     ui.feedSyncing = false;

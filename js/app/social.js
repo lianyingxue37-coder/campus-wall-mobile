@@ -541,7 +541,7 @@ function handleUserClick(e) {
     $('#msgSegment').querySelectorAll('.lg-tab').forEach((b) => b.classList.toggle('active', b.dataset.msgtab === 'friends'));
     LG.syncTabGroup($('#msgSegment'));
     renderMessages();
-    if (getActiveUser() && !IN_SHOWCASE) syncSocialData();
+    if (getActiveUser() && !IN_SHOWCASE) syncSocialData(true);
     return true;
   }
   return false;
@@ -627,7 +627,7 @@ function handleForwardAndFriendClick(e) {
       morphFriendButton(friendActBtn, true);
       fx('tap');
       Cloud.sendFriendRequest(uid, '').then(async () => {
-        await syncSocialData();
+        await syncSocialData(true);
         if (getFriendshipWith(uid).relation === 'friend') notifyToast('你们已成为纸飞机好友 🎉', 'green');
       }, (err) => {
         morphFriendButton(friendActBtn, false);
@@ -639,7 +639,7 @@ function handleForwardAndFriendClick(e) {
     if ((act === 'accept' || act === 'reject') && fid) {
       friendActBtn.disabled = true;
       Cloud.respondFriendRequest(fid, act === 'accept')
-        .then(() => syncSocialData())
+        .then(() => syncSocialData(true))
         .then(() => {
           notifyToast(act === 'accept' ? '已通过好友申请 🎉' : '已忽略该申请', act === 'accept' ? 'green' : 'blue');
         })
@@ -652,7 +652,7 @@ function handleForwardAndFriendClick(e) {
     if (act === 'remove' && fid) {
       friendActBtn.disabled = true;
       Cloud.removeFriendship(fid)
-        .then(() => syncSocialData())
+        .then(() => syncSocialData(true))
         .then(() => notifyToast('已更新好友关系', 'blue'))
         .catch((err) => {
           friendActBtn.disabled = false;
