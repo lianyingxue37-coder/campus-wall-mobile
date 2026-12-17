@@ -401,7 +401,8 @@ function maybeSpotlightRoleplay(openedAt) {
     return;
   }
   const sheet = $('#aiChatSheet');
-  const target = sheet?.querySelector('[data-ai-roleplay-open]');
+  // v2.15.0 起入口是三段切换里的「🎭 角色扮演」
+  const target = sheet?.querySelector('[data-ai-mode="roleplay"]');
   if (ui.activeSheet !== 'aiChatSheet' || !target || roleplaySession() || ui.ai.rpEditor) return;
   if (mpLastPointer > openedAt || sheet.contains(document.activeElement) && document.activeElement.matches('input, textarea')) return;
   const r = target.getBoundingClientRect();
@@ -413,7 +414,7 @@ function maybeSpotlightRoleplay(openedAt) {
     title: '新功能：角色扮演',
     text: roleplayAllowed()
       ? '写一段人设，大肥鱼就换成那个角色陪你聊。'
-      : '写一段人设，大肥鱼就换成那个角色陪你聊。开通月卡后可用。',
+      : '写一段人设，大肥鱼就换成那个角色陪你聊。开通任意订阅后可用。',
     go: '打开角色扮演',
   });
 }

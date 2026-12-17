@@ -519,6 +519,10 @@ async function syncFromCloud(silent = false) {
     appState.posts = nextPosts;
     save();
     refreshCurrentTab();
+    // 别人给我的帖子点赞、评论是跟着动态到的，动态刷新后也查一次提醒（私信没变化时社交同步不会去查）。
+    // 基线由社交同步建立；这里只查通知，不传私信，免得基线没建好时把历史未读私信当成新的
+    const meNow = getActiveUser();
+    if (meNow && alertState.initialized && alertState.uid === meNow.id) detectAndAlertNewActivity(meNow, []);
     tryOpenPendingDeepLink({ afterSync: true });
     // 提示条已经原地说了「已恢复同步」，就不再弹一次
     if (!silent && !wasStale) notifyToast('校园动态已同步', 'green');

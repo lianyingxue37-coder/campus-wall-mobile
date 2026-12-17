@@ -528,7 +528,8 @@ async function fixture({
           { key: 'app_release', value: { latestVersion: '2.12.5', minVersion: '2.12.4', forceUpdate: false } },
         ]);
       if (name === 'campus_pay_plans')
-        return respond([{ id: 'ai_15d', name: '半月卡', active: true, price_cny: 8 }]);
+        // v2.15.0 起套餐是 Plus/Pro/Max/Ultra 四档，打开订阅页默认选中 Pro（core.js 的 selectedPlanId）
+        return respond([{ id: 'ai_pro', tier: 'pro', name: 'Pro · 30天', days: 30, active: true, price_cny: 8 }]);
       if (name === 'campus_ai_roleplay_status') {
         if (state.roleplay === 'fail') return respond({ message: 'function not found' }, 404);
         return respond(state.roleplay || { allowed: false, reason: 'need_month_card' });
@@ -542,7 +543,7 @@ async function fixture({
         (state.payCreates = state.payCreates || []).push(v);
         await sleep(state.createDelay || 80);
         return respond({
-          id: 11, code: '123456', plan_id: v.p_plan_id, plan_name: '半月卡', days: 15,
+          id: 11, code: '123456', plan_id: v.p_plan_id, plan_name: 'Pro · 30天', days: 30,
           amount: 7.93, base_amount: 8, discount_cents: 7, is_dynamic_amount: true,
           channel: v.p_channel, status: 'open', claimed_at: null,
           expires_at: new Date(Date.now() + 600000).toISOString(),
@@ -554,6 +555,7 @@ async function fixture({
         (state.claims = state.claims || []).push(v);
         return respond({ ok: true });
       }
+      if (name === 'campus_ai_status' && state.failAiStatus) return respond({ message: '模拟失败' }, 500);
       if (name === 'campus_ai_status' && state.aiStatus) {
         if (state.aiStatusDelay) await sleep(state.aiStatusDelay);
         return respond(state.aiStatus);
@@ -1818,7 +1820,7 @@ async function MotionPack() {
     assert.equal(await t.page.evaluate(() => document.activeElement.className), 'mp-spot-go');
     const fit = await t.page.evaluate(() => {
       const h = document.querySelector('.mp-spot-hole').getBoundingClientRect();
-      const b = document.querySelector('[data-ai-roleplay-open]').getBoundingClientRect();
+      const b = document.querySelector('[data-ai-mode=roleplay]').getBoundingClientRect();
       return h.left <= b.left && h.right >= b.right && h.top <= b.top && h.bottom >= b.bottom;
     });
     assert.ok(fit, '亮圈套住角色扮演按钮');
@@ -2057,7 +2059,7 @@ async function PayAccount() {
   await openSub();
   await click('.ai-pay-method.wechat');
   await visible('#aiActiveOrderPanel');
-  state.orders = [{ id: 11, uid: me, code: '123456', plan_id: 'ai_15d', plan_name: '半月卡', amount: 7.93, status: 'open', channel: 'wechat', created_at: new Date().toISOString() }];
+  state.orders = [{ id: 11, uid: me, code: '123456', plan_id: 'ai_pro', plan_name: 'Pro · 30天', amount: 7.93, status: 'open', channel: 'wechat', created_at: new Date().toISOString() }];
   await switchTo(peer, '小林');
   assert.deepEqual(await payState(), { order: null, orders: 0, poll: 0, tick: 0, panel: false, code: false });
   await openSub();
@@ -2271,7 +2273,7 @@ async function Pay() {
       { id: 1, channel: 'wechat', amount: 8 },
       { id: 2, channel: 'alipay', amount: 8 },
     ],
-    afdian: { enabled: true, links: { ai_15d: 'https://afdian.com/a/test' } },
+    afdian: { enabled: true, links: { ai_pro: 'https://afdian.com/a/test' } },
   });
   await visible('#feedList .post-card');
   await click('#openAiFishTopBtn');
@@ -2329,43 +2331,44 @@ async function Pay() {
 }
 
 async function Roleplay() {
+  // v2.15.0 起「已订阅」也能解锁角色扮演，所以这里明确给免费额度（假后台默认的额度状态带 is_sub: true）
   {
-    const { page, click, visible, has, get, close } = await fixture({});
+    const { page, click, visible, has, get, close } = await fixture({ aiStatus: { ...freeWeek } });
     await visible('#feedList .post-card');
     await click('#openAiFishTopBtn');
     await visible('#aiChatSheet.open');
-    await has('#aiSessionBar', '角色扮演 · 月卡');
-    await click('[data-ai-roleplay-open]');
+    await has('[data-ai-mode=roleplay]', '🎭 扮演🔒');
+    await click('[data-ai-mode=roleplay]');
     await visible('.ai-rp-editor');
-    await has('.ai-rp-editor', '角色扮演是月卡专属');
+    await has('.ai-rp-editor', '角色扮演与深度思考均为订阅专属');
     assert.equal(await page.locator('[data-rp-start]').count(), 0);
     assert.equal(await get('#aiChatForm').isVisible(), false);
     await click('[data-rp-unlock]');
     await visible('#aiSubSheet.open');
-    pass('没有月卡：能看到角色扮演入口和说明，开始按钮换成「开通月卡」');
+    pass('没有订阅：三段切换里的角色扮演带锁，点开有说明，开始按钮换成「开通订阅解锁」');
     await close();
   }
   {
-    const { page, click, visible, has, close, state } = await fixture({ roleplay: 'fail' });
+    const { page, click, visible, has, close, state } = await fixture({ roleplay: 'fail', failAiStatus: true });
     await visible('#feedList .post-card');
     await click('#openAiFishTopBtn');
     await visible('#aiChatSheet.open');
-    await click('[data-ai-roleplay-open]');
-    await has('.ai-rp-editor', '暂时查不到你的月卡状态');
+    await click('[data-ai-mode=roleplay]');
+    await has('.ai-rp-editor', '暂时查不到你的订阅状态');
     assert.equal(await page.locator('[data-rp-unlock]').count(), 0);
     state.roleplay = { allowed: true, reason: 'month_card' };
     await click('[data-rp-recheck]');
     await visible('[data-rp-start]');
     assert.equal(await page.locator('.ai-rp-lock').count(), 0);
-    pass('查不到月卡状态时说明原因并能重新查询，不把已开月卡的同学引去付款');
+    pass('查不到订阅状态时说明原因并能重新查询，不把已开订阅的同学引去付款');
     await close();
   }
   const { page, click, fill, visible, has, get, close, capture } = await fixture({ roleplay: { allowed: true, reason: 'month_card' } });
   await visible('#feedList .post-card');
   await click('#openAiFishTopBtn');
   await visible('#aiChatSheet.open');
-  await page.waitForFunction(() => document.querySelector('[data-ai-roleplay-open]')?.textContent.trim() === '🎭 角色扮演');
-  await click('[data-ai-roleplay-open]');
+  await page.waitForFunction(() => document.querySelector('[data-ai-mode=roleplay]')?.textContent.trim() === '🎭 角色扮演');
+  await click('[data-ai-mode=roleplay]');
   await visible('.ai-rp-editor');
   assert.equal(await get('#aiChatForm').isVisible(), false);
   await click('[data-rp-template=cat]');
@@ -2379,17 +2382,19 @@ async function Roleplay() {
   await fill('#aiRpPersona', persona);
   await click('[data-rp-start]');
   await visible('.ai-rp-strip');
-  await has('.ai-rp-strip', '正在扮演：年糕');
-  await has('#aiSessionBar', '🎭 年糕');
+  await has('.ai-rp-strip .ai-rp-who', '年糕');
+  await has('.ai-rp-strip .ai-rp-live-tag', '扮演中');
+  await has('#aiSessionBar', '🐱 年糕'); // 会话标题用模板自己的图标
   assert.equal(await get('#aiScenarioRow').isVisible(), false);
-  assert.equal(await page.locator('[data-ai-roleplay-open]').count(), 0);
-  pass('月卡：选模板、人设太短时在输入框下说明，开始后单独占一个会话，场景按钮收起');
+  assert.ok(await page.locator('[data-ai-mode=roleplay].active').count(), '三段切换停在角色扮演');
+  pass('订阅：选模板、人设太短时在输入框下说明，开始后单独占一个会话，场景按钮收起');
 
   await fill('#aiChatInput', '你好呀');
   await click('#aiSendBtn');
   await page.waitForFunction(() => mockAI.requests.length === 1);
   const sent = await page.evaluate(() => mockAI.requests[0]);
-  assert.deepEqual(sent.roleplay, { name: '年糕', persona });
+  // v2.15.0 起模板自带的语气标签会接在人设后面一起发
+  assert.deepEqual(sent.roleplay, { name: '年糕', persona: `${persona}\n说话风格偏好：幽默吐槽、温柔治愈。` });
   assert.equal(sent.messages.at(-1).content, '你好呀');
   await page.evaluate(() => {
     mockAI.headers();
@@ -2409,7 +2414,8 @@ async function Roleplay() {
   await click('.campus-confirm [value=accept]');
   await page.waitForFunction(() => !document.querySelector('.ai-rp-strip'));
   assert.equal(await get('#aiScenarioRow').isVisible(), true);
-  await has('#aiSessionBar', '🎭 角色扮演');
+  await page.waitForFunction(() => document.querySelector('[data-ai-mode=chat]')?.classList.contains('active'));
+  assert.equal(await page.locator('[data-ai-mode=roleplay].active').count(), 0, '三段切换回到随聊');
   pass('结束扮演先确认会删记录，可以取消；结束后回到普通会话');
   await close();
 }
@@ -2602,7 +2608,7 @@ async function Admin() {
   await click('#afdianEnabledSwitch');
   await fill('[data-afdian-link]', 'https://afdian.com/a/local-test');
   await click('#saveAfdianBtn');
-  await has('#campusConfirmDetail', '半月卡');
+  await has('#campusConfirmDetail', 'Pro · 30天');
   await capture('payment-confirm');
   await click('.campus-confirm [value=cancel]');
   assert.equal(state.settings.length, 1);
@@ -2619,7 +2625,7 @@ async function Admin() {
   assert.equal(state.settings.length, 3);
   assert.deepEqual(state.settings[2].value, {
     enabled: true,
-    links: { ai_15d: 'https://afdian.com/a/local-test' },
+    links: { ai_pro: 'https://afdian.com/a/local-test' },
   });
   pass('爱发电保存前列出套餐、取消无写入、失败保留配置、重试写入一次');
 
@@ -2826,7 +2832,7 @@ async function StaleFeed() {
 async function PayParts() {
   const { page, state, get, click, fill, visible, idle, has, capture, close } = await fixture({
     failPayCodes: true,
-    afdian: { enabled: true, links: { ai_15d: 'https://afdian.com/a/test' } },
+    afdian: { enabled: true, links: { ai_pro: 'https://afdian.com/a/test' } },
     width: 360,
     height: 760,
   });
@@ -3272,7 +3278,7 @@ async function Redeem() {
   await has('#redeemNote', '已开通到12月17日');
   assert.equal(await get('#redeemInput').inputValue(), '');
   assert.deepEqual(state.redeemCalls.at(-1), { p_code: 'ABCDEFGHJKLM' }, '发给服务端的是去掉横线的 12 位');
-  await has('#aiSubBody', '已开通 · 每日 100万 tok');
+  await has('#aiSubBody', '已开通体验订阅 · 今日剩 100万 tok');
   await capture('redeem-ok');
   pass('兑换成功：输入框下面写「已开通到 12 月 17 日」，订阅状态跟着刷新成已开通');
 
@@ -3900,7 +3906,7 @@ async function RetryCooldown() {
   await click('[data-open-chat]');
   await visible('#chatSheet.open');
   await fill('#chatInput', '晚点在门口见');
-  await click('#chatForm button');
+  await click('#chatForm .send-circle-btn'); // 前面还有「发图片」按钮（v2.14 私信发图）
   await page.waitForFunction(() => {
     const b = document.querySelector('[data-retry-message]');
     return b && b.disabled && b.textContent.includes('秒后可重试');
@@ -4381,6 +4387,43 @@ async function LongPost() {
   pass('长帖折叠：列表里超过 8 行收起，展开全文原地展开、收起收回，重画列表记得展开；不到 8 行不给按钮；详情页全文');
   await close();
 }
+// 我的帖子收到的赞：首次同步时帖子比私信晚到，旧帖身上的历史点赞不弹提醒；
+// 之后来了新赞，静默的动态刷新就会提醒，不用等私信有变化
+async function PostAlerts() {
+  const { page, state, visible, close } = await fixture({});
+  await visible('#feedList .post-card');
+  await page.waitForFunction(() => alertState.initialized && appState.posts.length > 0);
+  const banner = () => page.evaluate(() => ({
+    show: document.querySelector('#msgAlertBanner').classList.contains('show'),
+    notifId: alertState.activeTarget?.notifId || '',
+  }));
+  // 按首次同步的真实顺序重放：社交同步先建基线（这时帖子还没到），帖子随后到
+  await page.evaluate(() => {
+    hideForegroundBanner();
+    const posts = appState.posts;
+    appState.posts = [];
+    alertState.initialized = false;
+    detectAndAlertNewActivity(getActiveUser(), []);
+    appState.posts = posts;
+  });
+  const oldLike = `like_${ownId}_7`;
+  assert.ok(await page.evaluate((id) => buildAllNotifications().some((n) => n.id === id && n.unread), oldLike), '旧赞在通知里仍是未读');
+  await page.evaluate(() => syncFromCloud(true));
+  await sleep(300);
+  assert.equal((await banner()).show, false, '旧帖的历史点赞不弹提醒');
+  await page.evaluate(() => syncFromCloud(true));
+  await sleep(300);
+  assert.equal((await banner()).show, false, '再同步一次也不弹');
+  pass('首次同步帖子晚到：旧帖身上的历史点赞只记下，不弹「新点赞」');
+
+  state.posts.find((p) => p.id === ownId).likes_count += 1;
+  await page.evaluate(() => syncFromCloud(true));
+  await page.waitForFunction(() => document.querySelector('#msgAlertBanner').classList.contains('show'));
+  assert.equal((await banner()).notifId, `like_${ownId}_8`);
+  pass('见过的帖子来了新赞：静默的动态刷新就弹提醒，不用等私信有变化');
+  await close();
+}
+
 // 私信轮询减量：没变化只问编号和已读，不拉全文、不写本地；有新私信才拉全文，陌生人按编号补资料；
 // 好友等按各自间隔拉，有待处理订单时每轮拉订单；点按钮、手动刷新（force）全拉
 async function SocialPoll() {
@@ -4516,6 +4559,7 @@ try {
   await run(InlineErrors);
   await run(LongPost);
   await run(SocialPoll);
+  await run(PostAlerts);
   await run(DeepLinkMissing);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);

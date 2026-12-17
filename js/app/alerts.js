@@ -11,6 +11,8 @@ const alertState = {
   initialized: false,
   seenMsgIds: new Set(),
   seenNotifIds: new Set(),
+  // 检测时已经见过的「我的帖子」。帖子第一次加载出来时，它身上已有的赞和评论算历史，只记下不提醒
+  seenPostIds: new Set(),
   bannerTimer: 0,
   activeTarget: null,
   // 横幅还在时又来私信，合并成一条：{ senders: [uid…], count }
@@ -292,12 +294,14 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
     (m) => m && m.receiver_id === me.id && m.sender_id !== me.id
   );
   const allNotifs = buildAllNotifications();
+  const myPostIds = (appState.posts || []).filter((p) => p.authorId === me.id).map((p) => String(p.id));
 
   // 首次登录/首次同步：静默建立基线，绝不把历史消息刷屏弹窗
   if (!alertState.initialized || alertState.uid !== me.id) {
     alertState.uid = me.id;
     alertState.seenMsgIds = new Set(incomingMsgs.map((m) => String(m.id)));
     alertState.seenNotifIds = new Set(allNotifs.map((n) => String(n.id)));
+    alertState.seenPostIds = new Set(myPostIds);
     alertState.initialized = true;
     return;
   }
@@ -355,8 +359,12 @@ function detectAndAlertNewActivity(me, cloudMsgs) {
   }
 
   // 2. 检测全新未读通知（好友申请 / 评论 / 点赞 / 订阅蓝标到账）
-  const newNotifs = allNotifs.filter((n) => n.unread && !alertState.seenNotifIds.has(String(n.id)));
+  // 我的帖子收到的赞和评论只对见过的帖子提醒：首次同步时帖子比私信晚到、切标签或翻页才加载出来的旧帖，身上的历史互动不算新的
+  const newNotifs = allNotifs.filter(
+    (n) => n.unread && !alertState.seenNotifIds.has(String(n.id)) && (!n.fromMyPost || alertState.seenPostIds.has(String(n.postId)))
+  );
   allNotifs.forEach((n) => alertState.seenNotifIds.add(String(n.id)));
+  myPostIds.forEach((id) => alertState.seenPostIds.add(id));
 
   if (newNotifs.length) {
     // 横幅换成通知了，之后的私信重新数
