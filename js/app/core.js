@@ -61,7 +61,7 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.15.0';
+const APP_VERSION = '2.15.1';
 
 // ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────
 const SCHOOL_CATALOG = [
