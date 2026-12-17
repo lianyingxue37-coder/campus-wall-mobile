@@ -6,6 +6,7 @@ import { onRequest as pay } from '../../functions/api/pay/afdian.js';
 import { databaseTest, fixture, value } from './fixture.mjs';
 
 const migrations = [
+  'hot_posts',
   'payment_order_lifecycle',
   'ai_reservation_attempt',
   'community_discovery',

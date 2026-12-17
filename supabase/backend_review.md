@@ -33,7 +33,7 @@
 
 ### 动态、搜索与收藏
 
-`campus_feed_page` 返回帖子对象数组，字段与旧版 `campus_feed()` 一致，新增 `bookmarked` 和 `last_like_at`。旧接口仍返回最新 60 条。所有范围按发帖时间、帖子 ID 倒序，先过滤可见性再分页。
+`campus_feed_page` 返回帖子对象数组，每条都由 `campus_post_public_json(p)`（热榜迁移里的共享遮罩）生成，再加本人的 `bookmarked` 和 `last_like_at`。旧接口仍返回最新 60 条。所有范围按发帖时间、帖子 ID 倒序，先过滤可见性再分页。
 
 | 参数 | 说明 |
 |---|---|
@@ -69,7 +69,7 @@
 |---|---|---|
 | 1 | payment_order_lifecycle_migration.sql | rollback/payment_order_lifecycle_rollback.sql |
 | 2 | ai_reservation_attempt_migration.sql | rollback/ai_reservation_attempt_rollback.sql |
-| 3 | community_discovery_migration.sql | rollback/community_discovery_rollback.sql |
+| 3 | community_discovery_migration.sql（要求先有 hot_posts_migration.sql 的共享遮罩） | rollback/community_discovery_rollback.sql |
 | 4 | message_paging_migration.sql | rollback/message_paging_rollback.sql |
 | 5 | activity_rules_migration.sql | rollback/activity_rules_rollback.sql |
 

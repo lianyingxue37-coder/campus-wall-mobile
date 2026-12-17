@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { databaseTest, fixture, rowsOf, value } from './fixture.mjs';
 
 databaseTest('动态分页、搜索、个人足迹与收藏', async (t) => {
-  const { db, a, a2, b, c, anon, ids, rollback, migrate } = await fixture(t, ['community_discovery']);
+  const { db, a, a2, b, c, anon, ids, rollback, migrate } = await fixture(t, ['hot_posts', 'community_discovery']);
   const get = (client, id) => value(client, 'campus_post_by_id($1)', [id]);
   const search = (client, query, scope = 'all') =>
     rowsOf(client, 'campus_feed_page(p_query => $1,p_scope => $2)', [query, scope]);

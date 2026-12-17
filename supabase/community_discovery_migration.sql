@@ -1,5 +1,18 @@
--- 依赖 community_integrity_migration.sql。旧客户端仍调用 campus_feed()，新接口共享同一套脱敏和可见性判断。
+-- 依赖 hot_posts_migration.sql 里的 campus_post_public_json(p)：帖子遮罩只此一份，
+-- campus_feed_page / campus_post_by_id / campus_feed 都调用它，再加 bookmarked、last_like_at 两个本人字段。
+-- 旧客户端仍调用 campus_feed()，改写前后（去掉这两个新字段）逐条对比，不一致整个迁移撤销。
 begin;
+
+do $$
+begin
+  if to_regprocedure('public.campus_post_public_json(public.campus_posts)') is null then
+    raise exception '缺少 campus_post_public_json，请先执行 hot_posts_migration.sql';
+  end if;
+end;
+$$;
+
+create temp table campus_feed_before_discovery on commit drop as
+  select item from public.campus_feed() as item;
 
 create table if not exists public.campus_bookmarks (
   uid uuid not null references public.campus_profiles(id) on delete cascade,
@@ -77,10 +90,10 @@ begin
     else null;
   end case;
 
-  -- 先筛选有权看的帖子再分页，评论聚合仅对这一页执行。
+  -- 先筛选有权看的帖子再分页，遮罩和评论聚合只对这一页执行。
   return query
   with page as materialized (
-    select p.* from public.campus_posts p
+    select p from public.campus_posts p
     where p.status = 'active'
       and (p_post_id is null or p.id = p_post_id)
       and (p_before_at is null or (p.created_at,p.id) < (p_before_at,p_before_id))
@@ -97,51 +110,20 @@ begin
         p.meta->>'from', p.meta->>'to', p.meta->>'target')), v_query) > 0)
     order by p.created_at desc,p.id desc limit p_limit
   )
-  select (to_jsonb(p) - array['author_id','author_name','college','avatar_bg','avatar_text','meta','media_urls'])
+  select public.campus_post_public_json(pg.p)
     || jsonb_build_object(
-      'author_id', case when not p.is_anonymous or p.author_id = v_uid::text then p.author_id end,
-      'author_name', case when p.is_anonymous then '匿名同学' else p.author_name end,
-      'college', case when p.is_anonymous then '匿名' else p.college end,
-      'avatar_bg', case when p.is_anonymous then '#AF52DE' else p.avatar_bg end,
-      'avatar_text', case when p.is_anonymous then '匿' else p.avatar_text end,
-      'media_urls', case when p.is_anonymous or p.meta->>'visibility' = 'friends' then
-        to_jsonb(array(select url from unnest(p.media_urls) url where url like 'private:%'))
-        else to_jsonb(p.media_urls) end,
-      'meta', (p.meta - array['isOfficial','avatarUrl','equippedTitle','votedOptionId','joined','hugged','pinned','moderatorPinned'])
-        || jsonb_build_object(
-          'isOfficial', not p.is_anonymous and coalesce('official' = any(prof.entitlements), false),
-          'pinned', coalesce(p.meta->'moderatorPinned' = 'true',false) or
-            (not p.is_anonymous and coalesce('official' = any(prof.entitlements), false) and p.meta->'pinned' = 'true'),
-          'votedOptionId', (select choice from public.campus_post_actions
-            where post_id = p.id and uid = v_uid and action = 'vote'),
-          'joined', coalesce(p.author_id = v_uid::text, false) or exists (
-            select 1 from public.campus_post_actions where post_id = p.id and uid = v_uid and action = 'carpool'),
-          'hugged', exists (select 1 from public.campus_post_actions where post_id = p.id and uid = v_uid and action = 'hug')
-        ),
-      'liked', exists (select 1 from public.campus_post_actions where post_id = p.id and uid = v_uid and action = 'like'),
       'bookmarked', exists (
-        select 1 from public.campus_bookmarks bm where bm.uid = v_uid and bm.post_id = p.id
+        select 1 from public.campus_bookmarks bm where bm.uid = v_uid and bm.post_id = (pg.p).id
       ),
-      'last_like_at', case when p.author_id = v_uid::text then (
+      'last_like_at', case when (pg.p).author_id = v_uid::text then (
         select a.created_at from public.campus_post_actions a
-        where a.post_id = p.id and a.action = 'like' and a.uid <> v_uid and a.created_at is not null
+        where a.post_id = (pg.p).id and a.action = 'like' and a.uid <> v_uid and a.created_at is not null
           and not exists (select 1 from public.campus_blocks b where b.blocker_id = v_uid and b.blocked_id = a.uid)
         order by a.created_at desc limit 1
-      ) end,
-      'campus_comments', coalesce((
-        select jsonb_agg((to_jsonb(c) - array['author_id','author_name']) || jsonb_build_object(
-          'author_id', case when not c.is_anonymous or c.author_id = v_uid::text then c.author_id end,
-          'author_name', case when c.is_anonymous then '匿名同学' else c.author_name end,
-          'liked', exists (select 1 from public.campus_comment_likes where comment_id = c.id and uid = v_uid)
-        ) order by c.created_at, c.id)
-        from public.campus_comments c where c.post_id = p.id
-          and not exists (select 1 from public.campus_blocks b
-            where b.blocker_id = v_uid and b.blocked_id::text = c.author_id)
-      ), '[]'::jsonb)
+      ) end
     )
-    from page p
-    left join public.campus_profiles prof on prof.id::text = p.author_id and not p.is_anonymous
-    order by p.created_at desc, p.id desc;
+    from page pg
+    order by (pg.p).created_at desc, (pg.p).id desc;
 end;
 $$;
 
@@ -163,4 +145,26 @@ revoke execute on function public.campus_feed_page(int,timestamptz,uuid,text,tex
   public.campus_post_by_id(uuid), public.campus_feed() from public;
 grant execute on function public.campus_feed_page(int,timestamptz,uuid,text,text,uuid),
   public.campus_post_by_id(uuid), public.campus_feed() to anon, authenticated;
+
+-- 核对：条数相同；两边都有的帖子逐条一致（去掉两个新字段）；
+-- 只多出来的帖子必须和改写前最后一条同一时间（旧写法同一时间不排 id，第 60 条可能换一条）。
+do $$
+begin
+  if (select count(*) from campus_feed_before_discovery) <> (select count(*) from public.campus_feed())
+    or exists (
+      select 1 from campus_feed_before_discovery b
+        join public.campus_feed() as a(item) on a.item->>'id' = b.item->>'id'
+      where (a.item - array['bookmarked','last_like_at']) is distinct from (b.item - array['bookmarked','last_like_at'])
+    )
+    or exists (
+      select 1 from public.campus_feed() as a(item)
+      where not exists (select 1 from campus_feed_before_discovery b where b.item->>'id' = a.item->>'id')
+        and (a.item->>'created_at')::timestamptz >
+          (select min((b.item->>'created_at')::timestamptz) from campus_feed_before_discovery b)
+    )
+  then
+    raise exception 'campus_feed() 改写后的输出和改写前不一致，本次迁移已整体撤销';
+  end if;
+end;
+$$;
 commit;
