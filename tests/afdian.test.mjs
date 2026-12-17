@@ -121,10 +121,29 @@ test('sync and check need a signed-in user', async (t) => {
   assert.equal(calls.afdian.length + calls.ledger.length, 0);
 });
 
-test('sync records the paid orders from the latest page and then cools down', async (t) => {
-  const calls = mockUpstream(t, { orders: [paidOrder, { ...paidOrder, out_trade_no: 'unpaid-000001', status: 1 }] });
+test('a missing list is an upstream error, not an empty success or a webhook acknowledgement', async (t) => {
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/auth/v1/user')) return Response.json({ id: 'user-1' });
+    if (url.endsWith('/query-order')) return Response.json({ ec: 200, data: {} });
+    throw new Error('unexpected fetch');
+  });
   const res = await onRequest({ request: post('/api/pay/afdian?action=sync', {}, signedInHeaders), env });
-  assert.deepEqual(await res.json(), { ok: true });
+  assert.equal(res.status, 502);
+  assert.equal((await (await onRequest({ request: webhook(paidOrder), env })).json()).ec, 500);
+});
+
+test('a failed database write allows immediate retry, successful sync then cools down', async (t) => {
+  const failed = mockUpstream(t, { ledgerOk: false });
+  const first = await onRequest({ request: post('/api/pay/afdian?action=sync', {}, signedInHeaders), env });
+  assert.equal(first.status, 502);
+  assert.equal(failed.ledger.length, 1);
+  t.mock.restoreAll();
+  const calls = mockUpstream(t, { orders: [paidOrder, { ...paidOrder, out_trade_no: 'unpaid-000001', status: 1 }] });
+  const sync = () => onRequest({ request: post('/api/pay/afdian?action=sync', {}, signedInHeaders), env });
+  const results = await Promise.all([sync(), sync()].map(async (response) => (await response).json()));
+  assert.equal(results.filter((r) => r.ok && !r.skipped).length, 1);
+  assert.equal(results.filter((r) => r.ok && r.skipped === 'cooldown').length, 1);
+  assert.equal(calls.ledger.length, 1);
   assert.deepEqual(calls.afdian.map((c) => c.params), [{ page: 1 }]);
   assert.deepEqual(calls.ledger[0].p_orders.map((o) => o.out_trade_no), [paidOrder.out_trade_no]);
   const again = await onRequest({ request: post('/api/pay/afdian?action=sync', {}, signedInHeaders), env });
