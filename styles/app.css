@@ -7673,8 +7673,7 @@ body.theme-dark .help-line-call {
    一屏能数出五六种强调色。这里把它们收成「墨色字」：只有颜色，没有色块。
    墨色在浅色白卡 / 深色深卡上的对比度写在每行后面，都过 4.5:1。 */
 :root {
-  --hig-link: #0066cc;   /* 5.57 */
-  --hig-topic: #0058b0;  /* 6.95 */
+  /* --hig-link、--hig-topic 定义在 glass/liquid-glass.css */
   --ink-pink: #c2185b;   /* 5.87 */
   --ink-purple: #8e3cb8; /* 6.02 */
   --ink-orange: #a14a00; /* 6.01 */
@@ -7684,8 +7683,6 @@ body.theme-dark .help-line-call {
   --get-fill: rgba(120, 120, 128, 0.12); /* 白卡上合成 #efeff0，上面的链接蓝 4.84 */
 }
 body.theme-dark {
-  --hig-link: #4da3ff;   /* 6.88 */
-  --hig-topic: #8cc4ff;  /* 9.85 */
   --ink-pink: #ff8fab;   /* 8.40 */
   --ink-purple: #d6a2fa; /* 8.95 */
   --ink-orange: #ffb45e; /* 10.27 */
