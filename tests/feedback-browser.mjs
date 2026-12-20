@@ -3824,6 +3824,56 @@ async function Fish() {
   await close();
 }
 
+// 助答通知：「回复我」先到、帖子评论后到，前后是同一条提醒，已读不会变回未读；AI 没有「查看 TA 的主页」
+async function FishNotify() {
+  const postId = 'dddddddd-dddd-4ddd-addd-0000000000f1';
+  const bot = '00000000-0000-4000-8000-00000000f157';
+  const source = 'c0000000-0000-4000-a000-0000000000f1';
+  const reply = 'c0000000-0000-4000-a000-0000000000f2';
+  const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
+  const mine = { ...post(postId, 'study', '分数除法怎么理解？'), author_id: me, author_name: '小叶' };
+  const sourceRow = { id: source, author_id: me, author_name: '小叶', content: '@蓝色大肥鱼 讲讲思路', created_at: ago(5), parent_id: null, reply_to: null, mention_uids: [] };
+  const aiRow = { id: reply, author_id: bot, author_name: '蓝色大肥鱼 · AI', content: '除以一个数等于乘它的倒数。', created_at: ago(1),
+    is_ai: true, ai_reply_to: source, parent_id: source, reply_to: source, mention_uids: [] };
+  mine.campus_comments = [sourceRow];
+  // 「回复我」返回的帖子不带评论列表
+  const mentions = [{ id: reply, post_id: postId, kind: 'reply', author_id: bot, author_name: '蓝色大肥鱼 · AI', is_anonymous: false,
+    content: aiRow.content, created_at: aiRow.created_at, post: { ...mine, campus_comments: undefined } }];
+  const fishStatus = { mentions: true, proactive: false, wait_seconds: 600 };
+  const { state, page, visible, close } = await fixture({ posts: [mine], mentions, fishStatus });
+  await visible('#feedList .post-card');
+  const items = () => page.evaluate((rid) => buildAllNotifications()
+    .filter((n) => n.commentId === rid || n.id.endsWith(rid))
+    .map((n) => ({ id: n.id, unread: n.unread, actorId: n.actorId })), reply);
+  await page.waitForFunction((rid) => buildAllNotifications().some((n) => n.id.endsWith(rid)), reply);
+  let got = await items();
+  assert.deepEqual(got, [{ id: `cmt_${postId}_${reply}`, unread: true, actorId: '' }], '先从「回复我」到达时就用评论那条的编号');
+  await page.evaluate((id) => markNotifRead(id), got[0].id);
+
+  // 帖子同步回来，带上这条 AI 评论：仍是同一条、仍然已读
+  state.posts.find((p) => p.id === postId).campus_comments = [sourceRow, aiRow];
+  await page.evaluate(async () => { await syncFromCloud(true); await syncSocialData(true); });
+  await page.waitForFunction((id) => appState.posts.find((p) => p.id === id)?.comments.some((c) => c.isAi), postId);
+  got = await items();
+  assert.deepEqual(got, [{ id: `cmt_${postId}_${reply}`, unread: false, actorId: '' }], '帖子评论到了以后不重复提醒');
+
+  // 「回复我」这次没再带回它，只剩评论那条：依旧已读
+  state.mentions = [];
+  await page.evaluate(async () => { await syncSocialData(true); });
+  got = await items();
+  assert.deepEqual(got, [{ id: `cmt_${postId}_${reply}`, unread: false, actorId: '' }]);
+
+  // 通知卡片里没有去 AI 主页的按钮
+  const html = await page.evaluate((rid) => {
+    openNotifDetailSheet(buildAllNotifications().find((x) => x.id.endsWith(rid)));
+    return $('#notifDetailSheetBody').innerHTML;
+  }, reply);
+  assert.ok(html.includes('除以一个数'), '详情里是这条助答');
+  assert.ok(!html.includes('data-open-user'), 'AI 通知不出「查看 TA 的主页」');
+  await close();
+  pass('助答通知：先从「回复我」、后从帖子评论到达都是同一条，已读不回退，没有去 AI 主页的入口');
+}
+
 async function FishDraft() {
   const fishStatus = { mentions: true, proactive: true, wait_seconds: 600 };
   const { page, get, click, fill, state, has, visible, idle, capture, close } = await fixture({
@@ -4727,6 +4777,7 @@ try {
   await run(Threads);
   await run(FishDraft);
   await run(Fish);
+  await run(FishNotify);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(BackToTop);

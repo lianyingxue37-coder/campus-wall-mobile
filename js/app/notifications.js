@@ -128,7 +128,8 @@ function buildAllNotifications() {
       if (m.authorId && isUserBlocked(m.authorId)) return;
       mentionIds.add(m.id);
       // 同一条助答可能先从动态、后从「回复我」到达。沿用同一通知编号与已读状态。
-      const isAi = m.post?.comments?.some((c) => c.id === m.id && c.isAi) === true;
+      // 「回复我」带回来的帖子不一定含评论，所以先看作者是不是助答的固定身份（数据库只允许它写 AI 评论）
+      const isAi = m.authorId === CAMPUS_FISH_AI_UID || m.post?.comments?.some((c) => c.id === m.id && c.isAi) === true;
       const nid = isAi ? `cmt_${m.postId}_${m.id}` : `mention_${m.id}`;
       const prof = !isAi && m.authorId ? resolveUserProfile(m.authorId) : null;
       const isReply = m.kind === 'reply';
