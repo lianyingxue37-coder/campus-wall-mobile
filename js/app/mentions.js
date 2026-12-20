@@ -12,6 +12,7 @@ const mentionState = { postId: '', picks: new Map(), options: [], active: 0, tok
 
 // 换帖子或发出去以后清空
 function resetCommentExtras() {
+  if (ui.replyTarget?.isAi) cancelCommentReply();
   ui.replyTarget = null;
   mentionState.postId = ui.detailPostId || '';
   mentionState.picks.clear();
@@ -33,11 +34,47 @@ function paintReplyChip() {
   }
 }
 
+// UI 与数据库 open_post / opted_out 对齐。未知或尚未启用服务时仍可正常 @ 同学。
+function canMentionFish(post) {
+  if (!post || ui.fishStatus?.mentions !== true || ui.commentAnon || isUserBlocked(CAMPUS_FISH_AI_UID)) return false;
+  if (post.isAnonymous || post.type === 'secret' || (post.meta?.visibility ?? 'public') !== 'public') return false;
+  if (String(post.meta?.aiReplies ?? true) !== 'true') return false;
+  const text = String(post.content || '').normalize('NFKC').replace(/[\s@·\u200b-\u200f\u2060\ufeff]/gu, '');
+  return !/(不要|不让|不用|不需要|无需|拒绝|别让|禁止|别用)(让)?(AI|(蓝色)?大肥鱼)|(AI|(蓝色)?大肥鱼)(请)?(别|不要|不用)(回答|回|参与)/iu.test(text);
+}
+
+function syncFishReplyActions() {
+  const post = appState.posts.find((p) => p.id === ui.detailPostId);
+  const enabled = canMentionFish(post);
+  document.querySelectorAll('#detailSheetBody [data-fish-reply]').forEach((el) => { el.hidden = !enabled; });
+  if (!enabled && ui.replyTarget?.isAi) cancelCommentReply();
+}
+
+function cancelCommentReply() {
+  const input = $('#commentInput');
+  const prefix = ui.replyTarget?.autoFishPrefix;
+  if (prefix && input?.value.startsWith(prefix)) input.value = input.value.slice(prefix.length);
+  ui.replyTarget = null;
+  paintReplyChip();
+}
+
 function startReply(commentId) {
   const post = appState.posts.find((p) => p.id === ui.detailPostId);
   const target = post?.comments.find((c) => c.id === commentId);
   if (!target) return;
   const input = $('#commentInput');
+  if (ui.replyTarget?.isAi) cancelCommentReply();
+  if (target.isAi) {
+    if (!canMentionFish(post) || !input) return;
+    // 楼中楼的 reply_to 本身不唤醒模型。只在明确点「@ 追问」时补上可删除的点名。
+    const prefix = /^[@＠](蓝色)?大肥鱼(?:\s|$)/u.test(input.value) ? '' : '@蓝色大肥鱼 ';
+    input.value = prefix + input.value;
+    ui.replyTarget = { postId: post.id, id: target.id, parentId: target.parentId || target.id,
+      author: target.author, isAi: true, autoFishPrefix: prefix };
+    paintReplyChip();
+    input.focus({ preventScroll: true });
+    return;
+  }
   if (ui.threadsReady !== true) {
     // 旧数据库：回复写在正文里
     if (input) {
@@ -57,6 +94,7 @@ function commentThreadFields(text) {
   const target = ui.replyTarget?.postId === ui.detailPostId ? ui.replyTarget : null;
   const uids = [];
   for (const [name, uid] of mentionState.picks) {
+    if (uid === CAMPUS_FISH_AI_UID) continue;
     if (text.includes(`@${name}`) && !uids.includes(uid)) uids.push(uid);
   }
   if (uids.length > MAX_MENTIONS) return { error: `一条评论最多 @ ${MAX_MENTIONS} 个人，现在有 ${uids.length} 个，删掉几个再发` };
@@ -68,13 +106,14 @@ function mentionCandidates(post) {
   const me = getActiveUser();
   const found = new Map();
   const add = (uid, name) => {
-    if (!uid || !name || uid === me?.id || found.has(uid) || isUserBlocked(uid)) return;
+    if (!uid || !name || uid === CAMPUS_FISH_AI_UID || uid === me?.id || found.has(uid) || isUserBlocked(uid)) return;
     found.set(uid, name);
   };
   if (!post.isAnonymous) add(post.authorId, post.author);
-  (post.comments || []).forEach((c) => { if (!c.isAnonymous) add(c.authorId, c.author); });
+  (post.comments || []).forEach((c) => { if (!c.isAnonymous && !c.isAi) add(c.authorId, c.author); });
   getAcceptedFriendIds().forEach((uid) => add(uid, resolveUserProfile(uid).nickname));
-  return [...found].map(([uid, name]) => ({ uid, name }));
+  if (canMentionFish(post)) found.set(CAMPUS_FISH_AI_UID, '蓝色大肥鱼');
+  return [...found].map(([uid, name]) => ({ uid, name, isAi: uid === CAMPUS_FISH_AI_UID }));
 }
 
 // 正文里的 @昵称 标亮（只标真的 @ 到了的人）
@@ -110,10 +149,10 @@ function paintMentionPicker() {
     ? opts.map((o, i) => `
         <button type="button" role="option" id="mentionOpt${i}" class="mention-option${i === mentionState.active ? ' is-active' : ''}"
           aria-selected="${i === mentionState.active}" data-mention-pick="${i}">
-          <span class="mention-at" aria-hidden="true">@</span>${esc(o.name)}
+          <span class="mention-at" aria-hidden="true">@</span>${esc(o.name)}${o.isAi ? ' <span class="ai-comment-pill">AI 助答</span>' : ''}
         </button>`).join('')
     : '<p class="mention-empty">没有找到这个同学。能 @ 的是你的好友和这条帖子里实名发言的人</p>';
-  if (opts.length) input.setAttribute('aria-activedescendant', `mentionOpt${mentionState.active}`);
+  if (opts[mentionState.active]) input.setAttribute('aria-activedescendant', `mentionOpt${mentionState.active}`);
   else input.removeAttribute('aria-activedescendant');
 }
 
@@ -123,12 +162,15 @@ function updateMentionPicker() {
   const post = appState.posts.find((p) => p.id === ui.detailPostId);
   if (!input || !post || ui.threadsReady !== true) return closeMentionPicker();
   const before = input.value.slice(0, input.selectionStart ?? input.value.length);
-  const m = before.match(/(^|\s)@([^\s@]{0,16})$/);
+  const m = before.match(/(^|[\s，。！？、：；,!?;:])[@＠]([^\s@＠]{0,16})$/u);
   if (!m) return closeMentionPicker();
   const query = m[2].toLowerCase();
   mentionState.token = { start: before.length - m[2].length - 1, end: before.length };
-  mentionState.options = mentionCandidates(post).filter((o) => o.name.toLowerCase().includes(query)).slice(0, 6);
-  mentionState.active = 0;
+  const choices = mentionCandidates(post).filter((o) => o.name.toLowerCase().includes(query));
+  const fish = choices.find((o) => o.isAi);
+  mentionState.options = fish ? [...choices.filter((o) => !o.isAi).slice(0, 5), fish] : choices.slice(0, 6);
+  // 只有机器人可选时，单独的 @ 不默认指向它，避免误点名。
+  mentionState.active = !query && mentionState.options[0]?.isAi ? -1 : 0;
   paintMentionPicker();
 }
 
@@ -137,11 +179,14 @@ function pickMention(index) {
   const input = $('#commentInput');
   const token = mentionState.token;
   if (!option || !input || !token) return;
-  const insert = `@${option.name} `;
+  if (option.isAi && !canMentionFish(appState.posts.find((p) => p.id === ui.detailPostId))) return closeMentionPicker();
+  // 真人昵称恰好与机器人重名时，插入不会命中服务端点名规则的区分后缀。
+  const suffix = !option.isAi && /^(蓝色)?大肥鱼(?:\s*·\s*AI)?$/iu.test(option.name) ? '·同学' : '';
+  const insert = `@${option.name}${suffix} `;
   input.value = input.value.slice(0, token.start) + insert + input.value.slice(token.end);
   const caret = token.start + insert.length;
   input.setSelectionRange(caret, caret);
-  mentionState.picks.set(option.name, option.uid);
+  if (!option.isAi) mentionState.picks.set(option.name + suffix, option.uid);
   closeMentionPicker();
   input.focus({ preventScroll: true });
 }
@@ -151,7 +196,7 @@ document.addEventListener('input', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
-  if (e.target?.id !== 'commentInput' || !mentionState.token) return;
+  if (e.target?.id !== 'commentInput' || !mentionState.token || e.isComposing || e.keyCode === 229) return;
   const n = mentionState.options.length;
   if (e.key === 'Escape') {
     e.preventDefault();
@@ -159,11 +204,13 @@ document.addEventListener('keydown', (e) => {
     closeMentionPicker();
   } else if (n && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
     e.preventDefault();
-    mentionState.active = (mentionState.active + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+    const down = e.key === 'ArrowDown';
+    mentionState.active = mentionState.active < 0 ? (down ? 0 : n - 1) : (mentionState.active + (down ? 1 : n - 1)) % n;
     paintMentionPicker();
   } else if (n && (e.key === 'Enter' || e.key === 'Tab')) {
     e.preventDefault();
-    pickMention(mentionState.active);
+    if (mentionState.active < 0) closeMentionPicker();
+    else pickMention(mentionState.active);
   }
 }, true);
 
@@ -174,8 +221,7 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (e.target.closest('#cancelReplyBtn')) {
-    ui.replyTarget = null;
-    paintReplyChip();
+    cancelCommentReply();
     $('#commentInput')?.focus({ preventScroll: true });
     return;
   }

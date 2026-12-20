@@ -263,14 +263,14 @@ function renderSettingsSheet() {
           ? blocked
               .map((item) => {
                 const bid = typeof item === 'string' ? item : item.id;
-                const bname = typeof item === 'string' ? resolveUserProfile(bid).nickname : item.name || '已拉黑同学';
+                const bname = blockedUserName(bid, item.name);
                 return `
                     <div class="setting-row">
                       <div>
                         <div class="setting-label">${esc(bname)}</div>
-                        <div class="setting-sub">已屏蔽其动态、评论与私信</div>
+                        <div class="setting-sub">${bid === CAMPUS_FISH_AI_UID ? '已隐藏 AI 评论，移出后恢复助答' : '已屏蔽其动态、评论与私信'}</div>
                       </div>
-                      <button type="button" class="friend-mini-btn muted lg-tactile" data-toggle-block="${esc(bid)}">移出黑名单</button>
+                      <button type="button" class="friend-mini-btn muted lg-tactile" data-toggle-block="${esc(bid)}" aria-label="将${esc(bname)}移出黑名单">移出黑名单</button>
                     </div>`;
               })
               .join('')

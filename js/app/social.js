@@ -490,33 +490,50 @@ function updateBlock(blockBtn) {
 }
 
 // 拉黑 / 移出黑名单。拉黑后提示条给 5 秒「撤销」，撤销走同一条路把人移出黑名单
+const pendingBlocks = new Set();
 async function setUserBlocked(targetUid, enabling, blockBtn = null) {
+  const owner = getActiveUser()?.id;
+  const key = owner + ':' + targetUid;
+  const isFishBot = targetUid === CAMPUS_FISH_AI_UID;
+  if (pendingBlocks.has(key)) return;
   if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) {
     if (!requireAuth('管理黑名单') || blockBtn?.disabled) return;
+    pendingBlocks.add(key);
     if (blockBtn) blockBtn.disabled = true;
     const row = blockBtn?.parentElement;
     clearInlineError(row);
     try {
-      await Cloud.setBlock(targetUid, enabling);
+      await Cloud.setBlock(targetUid, enabling, owner);
+      if (getActiveUser()?.id !== owner) return;
     } catch (error) {
-      const msg = `${enabling ? '没拉黑成功' : '没移出黑名单'}：${error.message}。检查网络后再点一次`;
+      if (getActiveUser()?.id !== owner) return;
+      const msg = `${enabling ? (isFishBot ? '没能屏蔽 AI' : '没拉黑成功') : '没移出黑名单'}：${error.message}。检查网络后再点一次`;
       // 从按钮点的写在按钮那一行下面；从提示条「撤销」来的没有按钮，还用提示条
       if (row) showInlineError(row, msg, blockBtn);
       else notifyToast(msg, 'orange');
       return;
     } finally {
+      pendingBlocks.delete(key);
       if (blockBtn) blockBtn.disabled = false;
     }
   }
   if (!Array.isArray(appState.blockedUsers)) appState.blockedUsers = [];
+  // 写入前已发出的轮询可能返回旧名单，不能用它覆盖本次操作。
+  socialPoll.blockVersion += 1;
+  appState.blockedUsers = appState.blockedUsers.filter((b) => (typeof b === 'string' ? b !== targetUid : b.id !== targetUid));
   if (!enabling) {
-    appState.blockedUsers = appState.blockedUsers.filter((b) => (typeof b === 'string' ? b !== targetUid : b.id !== targetUid));
     notifyToast('已移出黑名单', 'green');
   } else {
-    const u = resolveUserProfile(targetUid);
-    appState.blockedUsers.push({ id: targetUid, name: u.nickname || '同学' });
-    notifyToast(`已拉黑 ${u.nickname || '该用户'}，不再接收其动态`, 'orange', {
-      undo: () => setUserBlocked(targetUid, false),
+    const name = blockedUserName(targetUid);
+    appState.blockedUsers.push({ id: targetUid, name });
+    if (isFishBot) {
+      closeMentionPicker();
+      if (ui.replyTarget?.isAi) cancelCommentReply();
+    }
+    notifyToast(isFishBot ? '已屏蔽 AI' : `已拉黑 ${name}，不再接收其动态`, 'orange', {
+      undo: () => {
+        if (getActiveUser()?.id === owner && isUserBlocked(targetUid)) return setUserBlocked(targetUid, false);
+      },
     });
   }
   save();

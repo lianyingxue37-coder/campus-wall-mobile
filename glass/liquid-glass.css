@@ -30,6 +30,8 @@
 
   /* Apple 语义色（克制点缀，无廉价霓虹） */
   --hig-blue: #007aff;
+  --hig-link: #0066cc; /* 浅色白卡对比度 5.57:1，灰底 5.0:1，满足 WCAG AA 正文标准 */
+  --hig-topic: #0058b0; /* 话题标签对比度 6.95:1 */
   --hig-blue-soft: rgba(0, 122, 255, 0.11);
   --hig-pink: #ff2d55;
   --hig-pink-soft: rgba(255, 45, 85, 0.11);
@@ -92,6 +94,8 @@ body.theme-dark {
   --hig-text-4: #636366;
 
   --hig-blue: #0a84ff;
+  --hig-link: #4da3ff; /* 深色卡片对比度 6.88:1 */
+  --hig-topic: #8cc4ff; /* 深色话题标签对比度 9.85:1 */
   --hig-blue-soft: rgba(10, 132, 255, 0.18);
   --hig-pink: #ff375f;
   --hig-pink-soft: rgba(255, 55, 95, 0.18);

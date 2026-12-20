@@ -446,6 +446,7 @@ async function fixture({
       // 禁言：state.mute 是 campus_my_mute 的返回；state.modLog 有值才算数据库加了禁言和溯源
       // 楼中楼和 @：state.mentions 是 campus_my_mentions 的返回，没给时当数据库还没装
       if (name === 'campus_my_mentions') return state.mentions ? respond(state.mentions) : missing();
+      if (name === 'campus_fish_status') return state.fishStatus ? respond(state.fishStatus) : missing();
       if (name === 'campus_my_mute') {
         state.muteChecks = (state.muteChecks || 0) + 1;
         return state.mute ? respond(state.mute) : missing();
@@ -3706,8 +3707,186 @@ async function ChatImage() {
   await close();
 }
 
-// v2.13 楼中楼和 @提及：回复挂在楼下、回复的回复写明回复谁；@ 列表只给本帖实名参与者和好友；
-// 通知里匿名不露身份，点开较早的帖子也能定位到评论；数据库没装时退回旧的「回复 @名字：」
+// 公开助答通过数据库标记识别。网络只走当前 fixture，不调用外部模型。
+async function Fish() {
+  const bot = '00000000-0000-4000-8000-00000000f157';
+  const source = 'c0000000-0000-4000-a000-000000000011';
+  const reply = 'c0000000-0000-4000-a000-000000000012';
+  const base = post(postId, 'study', '三角形的面积为什么要除以二？');
+  const feedback = '把两个完全相同的三角形拼成一个平行四边形。它们的底和高不变，每个三角形正好占一半。';
+  base.campus_comments = [
+    { id: source, author_id: me, author_name: '小叶', content: '@蓝色大肥鱼 能举个例子吗？', created_at: new Date(Date.now() - 10000).toISOString() },
+    { id: reply, author_id: bot, author_name: '蓝色大肥鱼 · AI', content: feedback, created_at: new Date().toISOString(),
+      is_ai: true, ai_reply_to: source, parent_id: source, reply_to: source },
+  ];
+  const fishStatus = { mentions: true, proactive: true, wait_seconds: 600 };
+  const { state, page, get, click, fill, visible, idle, has, capture, close } = await fixture({
+    posts: [base], mentions: [], fishStatus, width: 375,
+  });
+  await visible('#feedList .post-card');
+  await page.waitForFunction(() => ui.fishStatus?.mentions && ui.threadsReady);
+  await page.evaluate(id => { hideForegroundBanner(); openDetailSheet(id); }, postId);
+  const row = '#detailSheetBody .is-ai-comment';
+  const ask = row + ' [data-fish-reply]';
+  const block = row + ' [data-toggle-block]';
+  await visible(row + '.is-reply');
+  await has(row + ' .comment-reply-to', '回应 小叶：');
+  assert.equal(await get(row + ' .ai-comment-pill').textContent(), 'AI 助答');
+  assert.equal(await get(block).getAttribute('data-toggle-block'), bot);
+  assert.equal(await page.locator(row + ' [data-delete-comment]').count(), 0);
+  const hit = async (sel) => {
+    await get(sel).click({ trial: true }); // 等入场动画结束，确认真实触点未被遮挡
+    const rect = await get(sel).boundingBox();
+    assert.ok(rect && rect.height >= 44 && rect.width >= 44, sel + ' 热区过小 ' + JSON.stringify(rect));
+  };
+  await hit(ask);
+  await hit(block);
+  for (const dark of [false, true]) {
+    await setTheme(page, dark);
+    for (const sel of [row + ' .ai-comment-pill', ask, block]) {
+      const ratio = await contrastOf(page, sel);
+      assert.ok(ratio >= 4.5, sel + ' 对比度 ' + ratio);
+    }
+    await get(block).scrollIntoViewIfNeeded();
+    await capture(dark ? 'fish-answer-dark' : 'fish-answer');
+  }
+  await setTheme(page, false);
+  const flags = await page.evaluate((id) => {
+    const p = appState.posts.find(x => x.id === id);
+    const [human, ai] = p.comments;
+    return [ai.isAi, ai.aiReplyTo, hotHeat({ ...p, comments: [ai] }), hotHeat(p),
+      hotHeat({ ...p, comments: [human, human, ai] })];
+  }, postId);
+  assert.deepEqual(flags, [true, source, base.likes_count, base.likes_count + 2, base.likes_count + 2]);
+  pass('公开助答按服务端身份和引用展示，浅深色对比度、44px 热区、去重热度正确');
+
+  await fill('#commentInput', '底是 6 呢？');
+  await click(ask);
+  await has('#replyChip', '蓝色大肥鱼');
+  assert.equal(await get('#commentInput').inputValue(), '@蓝色大肥鱼 底是 6 呢？');
+  await click('#cancelReplyBtn');
+  assert.equal(await get('#commentInput').inputValue(), '底是 6 呢？');
+  await click(ask);
+  await click('#commentAnonToggle');
+  await idle(ask);
+  await idle('#replyChip');
+  assert.equal(await get('#commentInput').inputValue(), '底是 6 呢？');
+  await fill('#commentInput', '@');
+  await visible('#mentionPicker');
+  assert.equal(await page.locator('#mentionPicker .ai-comment-pill').count(), 0);
+  await click('#commentAnonToggle');
+  await visible(ask);
+  await fill('#commentInput', '＠大肥鱼');
+  await visible('#mentionPicker .ai-comment-pill');
+  await capture('fish-mention');
+  await click('#mentionPicker [data-mention-pick]');
+  assert.equal(await get('#commentInput').inputValue(), '@蓝色大肥鱼 ');
+  assert.deepEqual(await page.evaluate(() => commentThreadFields($('#commentInput').value).mentionUids), []);
+  assert.equal((state.commentWrites || []).length, 0);
+  await page.keyboard.insertText('再举个例子');
+  await click('#commentForm .send-circle-btn');
+  await page.waitForFunction(() => !$('#commentInput').value);
+  assert.equal(state.commentWrites.at(-1).content, '@蓝色大肥鱼 再举个例子');
+  assert.equal(state.commentWrites.at(-1).mention_uids, undefined);
+  pass('全角 @ 补全不代发、不占真人名额，点追问保留原文，切匿名移除自动补入的点名');
+
+  const eligible = await page.evaluate((id) => {
+    const p = appState.posts.find(x => x.id === id);
+    return [{}, { isAnonymous: true }, { type: 'secret' }, { meta: { visibility: 'friends' } },
+      { meta: { visibility: 'unknown' } }, { meta: { aiReplies: false } }, { content: '请不要ＡＩ回答' }]
+      .map((data) => mentionCandidates({ ...p, ...data }).some((o) => o.isAi));
+  }, postId);
+  assert.deepEqual(eligible, [true, false, false, false, false, false, false]);
+  await click(block);
+  await has('#toastText', '已屏蔽 AI');
+  await idle(row);
+  await hit('#toastAction');
+  await click('#toastAction');
+  await visible(row);
+  assert.deepEqual(state.blocks.map((b) => b.p_enabled), [true, false]);
+  await click(block);
+  await idle(row);
+  await click('#detailSheet [data-close-sheet]');
+  await page.waitForFunction(() => !history.state?.l2 && !ui.activeSheet);
+  await page.evaluate(async () => { await syncSocialData(true); hideToast(); openSettingsSheet(); });
+  const restore = '#settingsSheetBody [data-toggle-block="' + bot + '"]';
+  await visible(restore);
+  await has('#settingsSheetBody', '蓝色大肥鱼 · AI');
+  await hit(restore);
+  await click(restore);
+  await idle(restore);
+  await click('#settingsSheet [data-close-sheet]');
+  await page.waitForFunction(() => !history.state?.l2 && !ui.activeSheet && !ui.feedSyncing);
+  await page.evaluate((id) => openDetailSheet(id), postId);
+  await visible(row);
+  assert.deepEqual(state.blocks.map((b) => b.p_enabled), [true, false, true, false]);
+  pass('匿名、仅好友、树洞与免打扰帖不推荐 AI，屏蔽立即隐藏，撤销和同步后黑名单恢复都生效');
+  await close();
+}
+
+async function FishDraft() {
+  const fishStatus = { mentions: true, proactive: true, wait_seconds: 600 };
+  const { page, get, click, fill, state, has, visible, idle, capture, close } = await fixture({
+    fishStatus, mentions: [], width: 360, height: 740,
+  });
+  const sw = '#composeAiReplySwitch';
+  const text = '长方形的对角线相等，该怎么证明？';
+  const open = async () => {
+    await visible('#feedList .post-card');
+    await page.waitForFunction(() => ui.fishStatus?.proactive);
+    await page.evaluate(() => { hideForegroundBanner(); openComposeSheet('study'); });
+    await visible('#composeSheet.open');
+  };
+  await open();
+  if (await get('#composeAnonSwitch').getAttribute('aria-checked') === 'true') {
+    await click('#composeAnonSwitch');
+    await click('[data-anon-confirm=reveal]');
+  }
+  await visible(sw);
+  await has('#composeAiReplyHint', '10 分钟');
+  await has('#composeAiReplyHint', '第三方 AI');
+  const bounds = await get(sw).boundingBox();
+  assert.ok(bounds.width >= 44 && bounds.height >= 44);
+  await fill('#composeText', text);
+  await get(sw).scrollIntoViewIfNeeded();
+  for (const dark of [false, true]) {
+    await setTheme(page, dark);
+    assert.ok(await contrastOf(page, '#composeAiReplyHint') >= 4.5);
+    await capture(dark ? 'fish-opt-in-dark' : 'fish-opt-in');
+  }
+  await setTheme(page, false);
+  await click(sw);
+  await has('#composeAiReplyHint', '不会触发');
+  await capture('fish-opt-out');
+  assert.equal(await get(sw).getAttribute('aria-checked'), 'false');
+  await click('#composeAnonSwitch');
+  await idle(sw);
+  assert.equal(await get('#composeText').inputValue(), text);
+  await click('#composeAnonSwitch');
+  await click('[data-anon-confirm=reveal]');
+  await visible(sw);
+  assert.equal(await get(sw).getAttribute('aria-checked'), 'false');
+  await click('[data-compose-vis=friends]');
+  await idle(sw);
+  await click('[data-compose-vis=public]');
+  assert.equal(await get(sw).getAttribute('aria-checked'), 'false');
+  assert.equal(await get('#composeText').inputValue(), text);
+  pass('AI 助答说明与等待时间可读，切换匿名或仅好友不丢正文和免打扰选择');
+  await page.reload();
+  await open();
+  assert.equal(await get(sw).getAttribute('aria-checked'), 'false');
+  assert.equal(await get('#composeText').inputValue(), text);
+  await click('#submitPostBtn');
+  await idle('#composeSheet.open');
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.writes[0].meta.aiReplies, false);
+  assert.equal(state.writes[0].content, text);
+  assert.equal(state.writes[0].is_anonymous, false);
+  pass('重启恢复草稿，公开实名发帖写入 aiReplies=false');
+  await close();
+}
+
+// 楼中楼和真人 @。通知不露匿名身份，没装楼中楼的旧库仍可回复。
 async function Threads() {
   const ago = (min) => new Date(Date.now() - min * 60000).toISOString();
   const top = 'c0000000-0000-4000-a000-000000000001';
@@ -4546,6 +4725,8 @@ try {
   await run(MultiPhoto);
   await run(ChatImage);
   await run(Threads);
+  await run(FishDraft);
+  await run(Fish);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(BackToTop);

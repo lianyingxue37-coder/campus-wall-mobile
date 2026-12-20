@@ -48,7 +48,12 @@ declare
 begin
   if current_user not in ('anon', 'authenticated') then return new; end if;
   if tg_op = 'UPDATE' then
-    if new.content is not distinct from old.content then return new; end if;
+    if new.content is not distinct from old.content
+       and new.tags is not distinct from old.tags
+       and (coalesce(new.meta, '{}'::jsonb) - array['options','hugs','takenSeats','sold','resolved'])
+           is not distinct from (coalesce(old.meta, '{}'::jsonb) - array['options','hugs','takenSeats','sold','resolved']) then
+      return new;
+    end if;
   end if;
   m := public.campus_my_mute();
   if coalesce((m->>'muted')::boolean, false) and public.is_campus_admin() is not true then
@@ -63,7 +68,7 @@ begin
 end;
 $$;
 drop trigger if exists campus_block_muted_post on public.campus_posts;
-create trigger campus_block_muted_post before insert or update of content on public.campus_posts
+create trigger campus_block_muted_post before insert or update of content, tags, meta on public.campus_posts
   for each row execute function public.campus_block_muted();
 drop trigger if exists campus_block_muted_comment on public.campus_comments;
 create trigger campus_block_muted_comment before insert or update of content on public.campus_comments

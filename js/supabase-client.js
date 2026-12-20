@@ -493,8 +493,17 @@
     return requestJson('/rest/v1/campus_blocks?select=blocked_id');
   }
 
-  function setBlock(userId, enabled) {
-    return rpc('campus_set_block', { p_user: userId, p_enabled: enabled });
+  function setBlock(userId, enabled, expectedUid = getSession()?.user?.id) {
+    return rpc('campus_set_block', { p_user: userId, p_enabled: enabled }, true, expectedUid);
+  }
+
+  async function fetchFishStatus() {
+    const flags = await rpc('campus_fish_status');
+    return {
+      mentions: flags?.mentions === true,
+      proactive: flags?.proactive === true,
+      waitSeconds: Math.max(60, Math.min(3600, Number(flags?.wait_seconds) || 600)),
+    };
   }
 
   async function removeFriendship(friendshipId) {
@@ -662,11 +671,14 @@
               id: c.id,
               authorId: c.author_id || '',
               author: c.author_name || '同学',
+              createdAt: Date.parse(c.created_at) || 0,
               isAnonymous: Boolean(c.is_anonymous),
               time: global.CampusData ? global.CampusData.formatRelativeTime(new Date(c.created_at).getTime()) : '刚刚',
               text: c.content || '',
               likes: Number(c.likes_count || 0),
               liked: Boolean(c.liked),
+              isAi: c.is_ai === true,
+              aiReplyTo: c.is_ai === true ? c.ai_reply_to || '' : '',
               parentId: c.parent_id || '',
               replyTo: c.reply_to || '',
               mentionUids: Array.isArray(c.mention_uids) ? c.mention_uids : [],
@@ -1227,6 +1239,7 @@
     signPrivatePaths,
     resolvePostMedia,
     fetchMentions,
+    fetchFishStatus,
     rpc,
     previewInvitation,
     mutationId,

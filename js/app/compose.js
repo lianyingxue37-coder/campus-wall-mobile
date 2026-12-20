@@ -83,6 +83,7 @@ function saveComposeDraft() {
     type,
     visibility: ui.compose.visibility,
     isAnonymous: ui.compose.isAnonymous,
+    allowAiReply: ui.compose.allowAiReply !== false,
     text: $('#composeText')?.value ?? ui.compose.draftText,
     tags: $('#composeTags')?.value ?? ui.compose.draftTags,
     fields: formOpen ? composeFieldValues() : ui.compose.draftFields || {},
@@ -113,6 +114,7 @@ function clearComposeDraft(type = ui.compose.type) {
 function applyComposeDraft(draft, { anonymous = false } = {}) {
   const me = getActiveUser();
   ui.compose.visibility = draft?.visibility || 'public';
+  ui.compose.allowAiReply = draft?.allowAiReply !== false;
   // 记录公开时的匿名选择，临时切到好友圈时不覆盖它。
   ui.compose.isAnonymous = anonymous || (draft?.isAnonymous ?? (ui.compose.type === 'secret' || Boolean(me?.defaultAnon)));
   ui.compose.mediaId = draft?.mediaId && D.MEDIA_MAP[draft.mediaId] ? draft.mediaId : '';
@@ -164,7 +166,29 @@ const COMPOSE_SCOPE_ICONS = {
   official: '<path d="M12 3l7 3v5c0 4.5-3 8-7 10c-4-2-7-5.5-7-10V6l7-3Z"/><path d="m9 12 2 2 4-4"/>',
 };
 
+// 每帖单独保存免打扰选择。切换身份只收起这一行，不重建正在输入的表单。
+function syncComposeAiNotice() {
+  const row = $('#composeAiReplyRow');
+  if (!row) return;
+  row.hidden = ui.compose.isAnonymous || ui.compose.visibility !== 'public' || ui.compose.type === 'secret';
+  if (row.hidden) return;
+  const status = ui.fishStatus;
+  const ask = status?.mentions && !isUserBlocked(CAMPUS_FISH_AI_UID);
+  const auto = status?.proactive && ['study', 'lost'].includes(ui.compose.type) && !isUserBlocked(CAMPUS_FISH_AI_UID);
+  const hint = $('#composeAiReplyHint');
+  if (ui.compose.allowAiReply === false) {
+    hint.textContent = '这条动态不接受 AI 助答，评论里点名也不会触发。';
+  } else if (!ask && !auto) {
+    hint.textContent = '允许服务开启后处理公开正文和点名评论。请勿填写个人信息。';
+  } else {
+    const wait = status.waitSeconds % 60 ? status.waitSeconds + ' 秒' : (status.waitSeconds / 60) + ' 分钟';
+    const when = [ask && '点名大肥鱼', auto && `求助满 ${wait}无人回应`].filter(Boolean).join('或');
+    hint.textContent = `${when}时，${ask ? '公开正文和点名评论' : '公开正文'}可能发给第三方 AI。请勿填写个人信息。`;
+  }
+}
+
 function syncComposeIdentity() {
+  syncComposeAiNotice();
   const id = composeIdentity();
   const mode = id.friends ? 'friends' : id.anon ? 'anon' : id.official ? 'official' : 'named';
   const line = $('#composeIdentity');
@@ -495,6 +519,16 @@ function renderComposeForm(preserveFields = true) {
             <button type="button" class="anon-confirm-btn reveal lg-tactile" data-anon-confirm="reveal">改成实名</button>
           </div>
         </div>
+        ${ui.compose.visibility === 'public' && t !== 'secret' ? `
+        <div class="setting-row" id="composeAiReplyRow" hidden>
+          <div>
+            <div class="setting-label">允许蓝色大肥鱼助答</div>
+            <div class="setting-sub" id="composeAiReplyHint" aria-live="polite"></div>
+          </div>
+          <button type="button" class="ios-switch ${ui.compose.allowAiReply !== false ? 'on' : ''}" id="composeAiReplySwitch"
+            role="switch" aria-label="允许蓝色大肥鱼 AI 评论助答" aria-describedby="composeAiReplyHint"
+            aria-checked="${ui.compose.allowAiReply !== false}"></button>
+        </div>` : ''}
       </div>
     `;
   // 重画时留住表单里的字段；打开或切换到一份草稿时，填回草稿里存的字段
@@ -786,6 +820,9 @@ async function submitNewPost() {
   const isFriendsOnly = ui.compose.visibility === 'friends';
   if (isFriendsOnly) meta.visibility = 'friends';
   const isAnon = isFriendsOnly ? false : ui.compose.isAnonymous;
+  if (!isFriendsOnly && !isAnon && t !== 'secret' && ui.compose.allowAiReply === false) {
+    meta.aiReplies = false;
+  }
   const publishAsOfficial = Boolean(me.isOfficial && !isAnon);
   if (publishAsOfficial) {
     meta.isOfficial = true;
@@ -1005,6 +1042,17 @@ function handleComposeMediaClick(e) {
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：发帖置顶 / 匿名开关。返回 true 表示已处理。
 function handleComposeSwitchClick(e) {
+  if (e.target.closest('#composeAiReplySwitch')) {
+    ui.compose.allowAiReply = !ui.compose.allowAiReply;
+    const sw = $('#composeAiReplySwitch');
+    sw.classList.toggle('on', ui.compose.allowAiReply);
+    sw.setAttribute('aria-checked', String(ui.compose.allowAiReply));
+    syncComposeAiNotice();
+    saveComposeDraft();
+    fx('switch');
+    return true;
+  }
+
   if (e.target.closest('#composePinSwitch')) {
     ui.compose.pinned = !ui.compose.pinned;
     $('#composePinSwitch').classList.toggle('on', ui.compose.pinned);

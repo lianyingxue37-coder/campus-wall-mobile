@@ -68,39 +68,45 @@ function renderDetailSheet(post, highlightCommentId = '') {
 
   const me = getActiveUser();
   const isPostOwner = Boolean(me && post.authorId === me.id);
-  const visibleComments = (post.comments || []).filter((c) => !c.authorId || !isUserBlocked(c.authorId));
+  const visibleComments = (post.comments || []).filter((c) => !isUserBlocked(c.isAi ? CAMPUS_FISH_AI_UID : c.authorId));
+  const allowFishReply = canMentionFish(post);
+  const byId = new Map(visibleComments.map((c) => [c.id, c]));
   // 楼中楼：顶层评论后面跟着挂在它下面的回复（所在的楼被删或被屏蔽时，回复当顶层显示）
-  const shownIds = new Set(visibleComments.map((c) => c.id));
-  const isReplyRow = (c) => Boolean(c.parentId && shownIds.has(c.parentId));
+  const isReplyRow = (c) => Boolean(c.parentId && byId.has(c.parentId));
   const threaded = visibleComments.filter((c) => !isReplyRow(c))
     .flatMap((top) => [top, ...visibleComments.filter((c) => c.parentId === top.id)]);
   const commentsHtml = threaded.length
     ? threaded
         .map((c) => {
+          const isAiCmt = Boolean(c.isAi);
           const isReply = isReplyRow(c);
-          const replyTarget = isReply && c.replyTo && c.replyTo !== c.parentId
-            ? visibleComments.find((x) => x.id === c.replyTo) : null;
-          const isMyCmt = Boolean(me && c.authorId && c.authorId === me.id);
+          const replyTarget = isAiCmt ? byId.get(c.aiReplyTo)
+            : isReply && c.replyTo !== c.parentId ? byId.get(c.replyTo) : null;
+          const isMyCmt = Boolean(!isAiCmt && me && c.authorId && c.authorId === me.id);
           const isHighlighted = highlightCommentId && String(c.id) === String(highlightCommentId);
-          const cmtProf = !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
+          const cmtProf = !isAiCmt && !c.isAnonymous && c.authorId ? resolveUserProfile(c.authorId) : null;
           const isOfficialCmt = Boolean(cmtProf && isOfficialProfile(cmtProf));
           const cmtBadge = cmtProf
             ? renderTitleBadge(cmtProf.equipped_title || (isOfficialCmt ? 'official' : ''), 'sm', cmtProf)
             : '';
-          const cmtOfficialPill = isOfficialCmt ? '<span class="official-content-pill">官方</span>' : '';
+          const cmtRolePill = isAiCmt
+            ? '<span class="ai-comment-pill" title="由校园学习助手自动生成，仅供参考">AI 助答</span>'
+            : isOfficialCmt ? '<span class="official-content-pill">官方</span>' : '';
           return `
-          <div class="comment-item${isReply ? ' is-reply' : ''} ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
+          <div class="comment-item${isReply ? ' is-reply' : ''}${isAiCmt ? ' is-ai-comment' : ''} ${isHighlighted ? 'comment-flash' : ''}" data-comment-row="${esc(c.id)}">
             <div class="comment-head">
-              <span class="comment-author">${esc(c.author)}${cmtBadge}${cmtOfficialPill}${c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
+              <span class="comment-author">${isAiCmt ? '蓝色大肥鱼' : esc(c.author)}${cmtBadge}${cmtRolePill}${!isAiCmt && c.isAnonymous ? '<span class="anon-pill">匿名</span>' : ''}</span>
               <span class="comment-time">${esc(c.time)}</span>
             </div>
-            <div class="comment-text">${replyTarget ? `<span class="comment-reply-to">回复 ${esc(replyTarget.author)}：</span>` : ''}${renderCommentText(c)}</div>
+            <div class="comment-text">${replyTarget ? `<span class="comment-reply-to">${isAiCmt ? '回应' : '回复'} ${esc(replyTarget.author)}：</span>` : ''}${renderCommentText(c)}</div>
             <div class="comment-foot">
               <button type="button" class="comment-mini-btn x-text-btn ${c.liked ? 'liked' : ''}" data-like-comment="${esc(c.id)}"
                 aria-pressed="${Boolean(c.liked)}" aria-label="赞这条评论">
                 ♥ <span class="tabular-nums" data-roll="cmt:${esc(c.id)}">${c.likes || 0}</span>
               </button>
-              <button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.id)}" aria-label="回复 ${esc(c.author)}">回复</button>
+              ${isAiCmt ? `<button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.id)}" data-fish-reply aria-label="点名追问蓝色大肥鱼" ${allowFishReply ? '' : 'hidden'}>@ 追问</button>
+              <button type="button" class="comment-mini-btn x-text-btn" data-toggle-block="${CAMPUS_FISH_AI_UID}">屏蔽 AI</button>`
+              : `<button type="button" class="comment-mini-btn x-text-btn" data-reply-comment="${esc(c.id)}" aria-label="回复 ${esc(c.author)}">回复</button>`}
               ${isMyCmt ? `<button type="button" class="comment-mini-btn x-text-btn" style="color:var(--hig-red)" data-delete-comment="${c.id}">删除</button>` : ''}
             </div>
           </div>

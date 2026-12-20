@@ -99,16 +99,31 @@ function init() {
     });
     // 前台每 12 秒看一次私信有没有变（只比编号和已读，资料、好友等按各自间隔拉，见 sync.js 的 SOCIAL_REFRESH_MS），
     // 每 48 秒刷全校新帖；切后台存活期间每 24 秒看一次私信并触发系统通知栏提醒
+    // 弱网恢复瞬间立即拉取最新动态与私信待发箱
+    window.addEventListener('online', () => {
+      syncOfflineBanner();
+      if (document.visibilityState === 'visible') syncFromCloud(true);
+    });
+    window.addEventListener('offline', () => syncOfflineBanner());
+
     let tick = 0;
     setInterval(() => {
+      // 离线或已有同步在途时跳过重叠轮询，避免弱网并发堆积
+      if (navigator.onLine === false || ui.feedSyncing) return;
       tick += 1;
+      // 连续失败或系统开启省流模式（saveData）时自动按指数退避拉长轮询步长（1 -> 2 -> 4 -> 8 倍）
+      const saveData = Boolean(navigator.connection && navigator.connection.saveData);
+      const streak = Math.min(3, Number(ui.cloudSyncFailStreak || 0));
+      const backoffStep = Math.max(saveData ? 2 : 1, 1 << streak);
+      if (tick % backoffStep !== 0) return;
+
       if (document.visibilityState === 'visible') {
-        if (tick % 4 === 0) {
+        if (tick % (4 * backoffStep) === 0) {
           syncFromCloud(true);
         } else if (getActiveUser()) {
           syncSocialData();
         }
-      } else if (getActiveUser() && appState.preferences.bgSystemNotify !== false && tick % 2 === 0) {
+      } else if (getActiveUser() && appState.preferences.bgSystemNotify !== false && tick % (2 * backoffStep) === 0) {
         syncSocialData();
       }
     }, 12000);

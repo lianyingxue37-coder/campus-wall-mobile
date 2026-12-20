@@ -56,12 +56,21 @@ const ACCENT_PRESETS = {
 
 const AVATAR_COLORS = ['#007AFF', '#34C759', '#5856D6', '#FF9500', '#FF2D55', '#AF52DE', '#1C1C1E'];
 
+// 公开助答使用固定机器身份，不是可登录的同学账号。
+const CAMPUS_FISH_AI_UID = '00000000-0000-4000-8000-00000000f157';
+const CAMPUS_FISH_AI_NAME = '蓝色大肥鱼 · AI';
+
+function blockedUserName(uid, storedName = '') {
+  if (uid === CAMPUS_FISH_AI_UID) return CAMPUS_FISH_AI_NAME;
+  return storedName || resolveUserProfile(uid).nickname || '同学';
+}
+
 function isUserBlocked(uid) {
   if (!uid) return false;
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.15.1';
+const APP_VERSION = '2.15.2';
 
 // ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────
 const SCHOOL_CATALOG = [
@@ -305,6 +314,7 @@ const ui = {
   detailPostId: null,
   detailReporting: false,
   commentAnon: false,
+  fishStatus: null,
   activeChatId: null,
   searchQuery: '',
   ai: {
@@ -335,6 +345,7 @@ const ui = {
     ownerId: '',
     type: 'confess',
     isAnonymous: false,
+    allowAiReply: true,
     pinned: false,
     visibility: 'public',  // 'public' | 'friends'
     mediaId: '',

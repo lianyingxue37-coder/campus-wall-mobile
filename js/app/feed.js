@@ -498,11 +498,12 @@ function renderFeed() {
     list = list.filter((p) => p.isAnonymous);
   }
   if (ui.feedSort === 'hot') {
+    const heat = new Map(list.map((p) => [p, hotHeat(p)]));
     list.sort((a, b) => {
       const pa = a.meta && a.meta.pinned ? 1 : 0;
       const pb = b.meta && b.meta.pinned ? 1 : 0;
       if (pa !== pb) return pb - pa;
-      return b.likes + b.comments.length * 4 - (a.likes + a.comments.length * 4);
+      return heat.get(b) - heat.get(a) || b.createdAt - a.createdAt;
     });
   } else {
     list.sort((a, b) => {
@@ -774,6 +775,7 @@ function hotKey() {
 function hotHeat(post) {
   const people = new Set();
   (post.comments || []).forEach((c, i) => {
+    if (c.isAi) return;
     if (c.authorId && c.authorId === post.authorId) return;
     people.add(c.authorId || `anon-${i}`);
   });

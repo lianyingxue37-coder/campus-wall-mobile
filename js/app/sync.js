@@ -53,15 +53,17 @@ const SOCIAL_REFRESH_MS = {
   presence: 60 * 1000, // 自己的在线心跳
   friendships: 60 * 1000,
   mentions: 60 * 1000,
+  fish: 5 * 60 * 1000,
   blocks: 5 * 60 * 1000,
   orders: 5 * 60 * 1000, // 有待付款或待核对的订单时每轮都拉：到账、驳回的通知靠它
 };
 // messagesKey 为 null 表示这个账号还没整批拉过私信（一条私信都没有时是空字符串）
-const socialPoll = { uid: '', at: {}, keys: {}, messagesKey: null, triedProfiles: new Set() };
+const socialPoll = { uid: '', at: {}, keys: {}, blockVersion: 0, messagesKey: null, triedProfiles: new Set() };
 
 // 换了账号就从头来：间隔、上次内容都不沿用
 function resetSocialPoll(uid) {
   if (socialPoll.uid === uid) return;
+  ui.fishStatus = null;
   Object.assign(socialPoll, { uid, at: {}, keys: {}, messagesKey: null, triedProfiles: new Set() });
 }
 
@@ -101,11 +103,25 @@ function refreshChatPeers() {
   });
 }
 
+// 独立读取公开助答能力。旧库、断网或维护时不推荐点名，不阻塞首屏或私信。
+async function syncFishStatus(uid) {
+  if (!uid || !Cloud.fetchFishStatus || !socialDue('fish', false)) return;
+  const at = socialPoll.at;
+  at.fish = Date.now();
+  const flags = await Cloud.fetchFishStatus().catch(() => null);
+  if (at !== socialPoll.at || uid !== Cloud.getSession()?.user?.id) return;
+  ui.fishStatus = flags;
+  if (ui.activeSheet === 'detailSheet') syncFishReplyActions();
+  if (mentionState.token) updateMentionPicker();
+  if (ui.activeSheet === 'composeSheet') syncComposeAiNotice();
+}
+
 async function syncSocialData(force = false) {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
   const request = ++socialRequest;
   const uid = Cloud.getSession()?.user?.id;
   resetSocialPoll(uid || '');
+  void syncFishStatus(uid);
   try {
     let changed = false;
     if (socialDue('profiles', force)) {
@@ -139,6 +155,7 @@ async function syncSocialData(force = false) {
     const want = (key) => socialDue(key, force);
     const ordersDue = Boolean(Cloud.fetchMyPayOrders)
       && (want('orders') || (ui.ai.orders || []).some((o) => o.status === 'open'));
+    const blockVersion = socialPoll.blockVersion;
     const [friendships, cloudMsgs, myPayOrders, blocks, mentions] = await Promise.all([
       want('friendships') ? Cloud.fetchFriendships().catch(() => null) : null,
       loadSocialMessages(force),
@@ -175,10 +192,10 @@ async function syncSocialData(force = false) {
       note('friendships', friendships);
       social.friendships = friendships;
     }
-    if (Array.isArray(blocks)) {
+    if (Array.isArray(blocks) && blockVersion === socialPoll.blockVersion) {
       note('blocks', blocks);
       appState.blockedUsers = blocks.map(({ blocked_id }) => ({
-        id: blocked_id, name: resolveUserProfile(blocked_id).nickname || '同学',
+        id: blocked_id, name: blockedUserName(blocked_id),
       }));
     }
 

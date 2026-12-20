@@ -127,8 +127,10 @@ function buildAllNotifications() {
     social.mentions.forEach((m) => {
       if (m.authorId && isUserBlocked(m.authorId)) return;
       mentionIds.add(m.id);
-      const nid = `mention_${m.id}`;
-      const prof = m.authorId ? resolveUserProfile(m.authorId) : null;
+      // 同一条助答可能先从动态、后从「回复我」到达。沿用同一通知编号与已读状态。
+      const isAi = m.post?.comments?.some((c) => c.id === m.id && c.isAi) === true;
+      const nid = isAi ? `cmt_${m.postId}_${m.id}` : `mention_${m.id}`;
+      const prof = !isAi && m.authorId ? resolveUserProfile(m.authorId) : null;
       const isReply = m.kind === 'reply';
       items.push({
         id: nid,
@@ -136,7 +138,7 @@ function buildAllNotifications() {
         kind: 'comment',
         badgeBg: isReply ? 'var(--hig-blue)' : 'var(--hig-indigo)',
         badgeIcon: isReply ? '↩' : '@',
-        actorId: m.authorId,
+        actorId: isAi ? '' : m.authorId,
         actorName: m.author,
         actorCollege: prof ? prof.college : '',
         actorBg: m.isAnonymous ? '#AF52DE' : (prof && prof.avatar_bg) || '#007AFF',
@@ -164,7 +166,7 @@ function buildAllNotifications() {
           if (c.authorId && isUserBlocked(c.authorId)) return;
           if (mentionIds.has(c.id)) return; // 已经作为「回复了你 / @了你」出现过
           const nid = `cmt_${post.id}_${c.id}`;
-          const prof = c.authorId && !c.isAnonymous ? resolveUserProfile(c.authorId) : null;
+          const prof = c.authorId && !c.isAnonymous && !c.isAi ? resolveUserProfile(c.authorId) : null;
           items.push({
             id: nid,
             category: 'engage',
@@ -172,7 +174,7 @@ function buildAllNotifications() {
             fromMyPost: true,
             badgeBg: 'var(--hig-blue)',
             badgeIcon: '💬',
-            actorId: c.isAnonymous ? '' : c.authorId || '',
+            actorId: c.isAnonymous || c.isAi ? '' : c.authorId || '',
             actorName: c.author || '同学',
             actorCollege: prof ? prof.college : '',
             actorBg: c.isAnonymous ? '#AF52DE' : (prof && prof.avatar_bg) || '#007AFF',
@@ -181,7 +183,7 @@ function buildAllNotifications() {
             ctaHint: '打开原帖并定位评论 ›',
             postId: post.id,
             commentId: c.id,
-            timeTs: post.createdAt + 1000,
+            timeTs: c.createdAt || post.createdAt + 1000,
             time: c.time || '刚刚',
             unread: !isNotifRead(nid),
           });

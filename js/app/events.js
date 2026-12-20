@@ -347,8 +347,11 @@ function bindEvents() {
   $('#commentForm').addEventListener('submit', submitComment);
   $('#commentAnonToggle').addEventListener('click', () => {
     ui.commentAnon = !ui.commentAnon;
+    closeMentionPicker();
+    syncFishReplyActions();
     const btn = $('#commentAnonToggle');
     btn.classList.toggle('active', ui.commentAnon);
+    btn.setAttribute('aria-pressed', String(ui.commentAnon));
     btn.textContent = ui.commentAnon ? '匿名' : '实名';
   });
   $('#detailShareBtn').addEventListener('click', () => {
