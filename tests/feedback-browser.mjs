@@ -3874,6 +3874,25 @@ async function FishNotify() {
   pass('助答通知：先从「回复我」、后从帖子评论到达都是同一条，已读不回退，没有去 AI 主页的入口');
 }
 
+// 断网恢复只同步一次：恢复联网的监听只绑在 events.js，main.js 不再重复绑
+async function OnlineOnce() {
+  const { page, visible, close } = await fixture({});
+  await visible('#feedList .post-card');
+  const calls = await page.evaluate(async () => {
+    let n = 0;
+    const orig = window.syncFromCloud;
+    window.syncFromCloud = (...args) => { n += 1; return orig(...args); };
+    window.dispatchEvent(new Event('offline'));
+    window.dispatchEvent(new Event('online'));
+    await new Promise((r) => setTimeout(r, 400));
+    window.syncFromCloud = orig;
+    return n;
+  });
+  assert.equal(calls, 1, '恢复联网只同步一次');
+  await close();
+  pass('断网后恢复联网只整批同步一次');
+}
+
 async function FishDraft() {
   const fishStatus = { mentions: true, proactive: true, wait_seconds: 600 };
   const { page, get, click, fill, state, has, visible, idle, capture, close } = await fixture({
@@ -4778,6 +4797,7 @@ try {
   await run(FishDraft);
   await run(Fish);
   await run(FishNotify);
+  await run(OnlineOnce);
   if (!nativePlatform) await run(ModerationAdmin);
   await run(Landing);
   await run(BackToTop);
