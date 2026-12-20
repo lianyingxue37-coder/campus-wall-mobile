@@ -72,6 +72,9 @@
 | 3 | community_discovery_migration.sql（要求先有 hot_posts_migration.sql 的共享遮罩） | rollback/community_discovery_rollback.sql |
 | 4 | message_paging_migration.sql | rollback/message_paging_rollback.sql |
 | 5 | activity_rules_migration.sql | rollback/activity_rules_rollback.sql |
+| 6 | v2_15_2_mute_guard_migration.sql（v2.15.2：禁言的人也不能改话题和显示字段；已跑过 v2_13_moderation 的库才需要） | rollback/v2_15_2_mute_guard_rollback.sql |
+| 7 | ai_pending_reservations_migration.sql（v2.15.2：体验卡查未结算请求的索引。用 `create index concurrently`，**单独执行、不要包在事务里**） | rollback/ai_pending_reservations_rollback.sql（同样单独执行） |
+| 8 | community_fish_migration.sql（v2.15.2：大肥鱼公开助答，装上后默认关闭；要求先有楼中楼 v2_13_threads 和 four_schools_hot_patch。开启步骤见 community_fish_review.md） | rollback/community_fish_rollback.sql |
 
 - 不要在这些增量之后重跑旧脚本覆盖同名函数。社区和私信脚本包含普通索引创建，大表应先在测试库检查耗时和写入等待。
 - 先准备数据库，再更新依赖方。回退时先让依赖方停用新接口，再逆序执行回退文件。保留已发权益、付款流水、聊天、收藏、尝试编号与真实时间。如果已有带截止时间的投票，活动回退会保留截止检查，避免已截止的投票重开。
