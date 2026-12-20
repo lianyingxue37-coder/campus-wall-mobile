@@ -50,6 +50,7 @@ const ASSETS = [
   './js/app/ai-subscription.js?v=2.15.2',
   './js/app/alerts.js?v=2.15.2',
   './js/app/sync.js?v=2.15.2',
+  './js/app/discovery.js?v=2.15.2',
   './js/app/game.js?v=2.15.2',
   './js/app/events.js?v=2.15.2',
   './js/app/main.js?v=2.15.2',

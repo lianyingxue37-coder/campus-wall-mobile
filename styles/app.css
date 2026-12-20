@@ -7510,3 +7510,302 @@ body.theme-dark .ai-plan-quota-pill { color: #7dd3fc; }
 @media (prefers-reduced-motion: reduce) {
   .ai-msg-row, .ai-think-level-bar { animation: none; }
 }
+/* ─── v2.16：加载更早的动态、服务器搜索、我的足迹（js/app/discovery.js）、求助入口 ─── */
+.feed-more {
+  padding: 4px 16px 24px;
+}
+.feed-more[hidden],
+.feed-more .search-more-btn[hidden],
+.feed-more-note[hidden] {
+  display: none;
+}
+.feed-more-note,
+.search-server-note {
+  margin: 10px 0 18px;
+  text-align: center;
+  color: var(--hig-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.feed-more-note:focus {
+  outline: none;
+}
+.search-more-btn:disabled {
+  color: var(--hig-text-3);
+  cursor: default;
+}
+
+/* 「我的」页统计格子：好友、发布、收藏可以点 */
+.profile-stat-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.profile-stat-btn:focus-visible {
+  outline: 2px solid var(--hig-blue);
+  outline-offset: 2px;
+}
+.profile-stat-btn .stat-num,
+.profile-stat-btn .stat-lbl {
+  display: block;
+}
+
+.footprint-entry-grid {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.footprint-entry {
+  min-height: 48px;
+  padding: 0 4px;
+  border: 0.5px solid var(--hig-border);
+  border-radius: 14px;
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.footprint-tabs-wrap {
+  padding: 0 16px 10px;
+}
+.footprint-tabs-wrap .lg-tab {
+  min-height: 36px;
+  padding: 8px 4px;
+  font-size: 14px;
+}
+.footprint-list {
+  margin: 0 -16px;
+  padding-bottom: 8px;
+}
+.footprint-note {
+  margin: 0 0 12px;
+  color: var(--hig-text-3);
+  font-size: 13px;
+  line-height: 1.5;
+}
+.footprint-legacy {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--hig-blue-soft);
+  color: var(--hig-text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.footprint-legacy-btn {
+  flex: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 12px;
+  background: var(--hig-card);
+  color: #0066cc;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+body.theme-dark .footprint-legacy-btn {
+  color: #4da3ff;
+}
+
+/* 求助入口：树洞发帖页、大肥鱼欢迎页 */
+.help-line {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 0.5px solid var(--hig-border);
+  border-radius: 14px;
+  background: var(--hig-card);
+  text-align: left;
+}
+/* 发帖页里和上下的输入卡片一样，下面空 12px */
+.field-card + .help-line {
+  margin: 0 0 12px;
+}
+.help-line p {
+  flex: 1;
+  margin: 0;
+  color: var(--hig-text-2);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+.help-line strong {
+  color: var(--hig-text-1);
+}
+.help-line-call {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--hig-blue-soft);
+  color: #0066cc;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+}
+body.theme-dark .help-line-call {
+  color: #4da3ff;
+}
+
+/* ─── v2.16 质感：内容层收着，力气留给液态玻璃（DESIGN.md 第 1 节） ───
+   帖子卡片里原来同时有彩色类型胶囊、彩色话题胶囊、每种类型一个颜色的按钮，
+   一屏能数出五六种强调色。这里把它们收成「墨色字」：只有颜色，没有色块。
+   墨色在浅色白卡 / 深色深卡上的对比度写在每行后面，都过 4.5:1。 */
+:root {
+  --hig-link: #0066cc;   /* 5.57 */
+  --hig-topic: #0058b0;  /* 6.95 */
+  --ink-pink: #c2185b;   /* 5.87 */
+  --ink-purple: #8e3cb8; /* 6.02 */
+  --ink-orange: #a14a00; /* 6.01 */
+  --ink-green: #17692d;  /* 6.79 */
+  --ink-indigo: #4846c0; /* 7.21 */
+  --ink-blue: #0058b0;   /* 6.95 */
+  --get-fill: rgba(120, 120, 128, 0.12); /* 白卡上合成 #efeff0，上面的链接蓝 4.84 */
+}
+body.theme-dark {
+  --hig-link: #4da3ff;   /* 6.88 */
+  --hig-topic: #8cc4ff;  /* 9.85 */
+  --ink-pink: #ff8fab;   /* 8.40 */
+  --ink-purple: #d6a2fa; /* 8.95 */
+  --ink-orange: #ffb45e; /* 10.27 */
+  --ink-green: #6fe08c;  /* 10.94 */
+  --ink-indigo: #aeadff; /* 8.79 */
+  --ink-blue: #8cc4ff;   /* 9.85 */
+  --get-fill: rgba(120, 120, 128, 0.24); /* 深卡上合成 #2e2e32，上面的链接蓝 5.15 */
+}
+
+/* 类型标签：原来是浅色胶囊配系统色字，失物 1.98、闲置 2.01（粗体也要 3:1），深色拼车 2.95。
+   改成不带底色的墨色字，卡片右上角少一块色块 */
+.type-badge {
+  background: none;
+  padding: 4px 0 4px 8px;
+  font-size: 12px;
+  letter-spacing: 0.01em;
+}
+.type-badge.confess { background: none; color: var(--ink-pink); }
+.type-badge.secret { background: none; color: var(--ink-purple); }
+.type-badge.lost { background: none; color: var(--ink-orange); }
+.type-badge.market { background: none; color: var(--ink-green); }
+.type-badge.carpool { background: none; color: var(--ink-indigo); }
+.type-badge.poll,
+.type-badge.study { background: none; color: var(--ink-blue); }
+/* 官方发布仍是唯一带底色的标签；原渐变右端白字只有 2.14，换深一档（4.95 / 5.12） */
+.type-badge.official {
+  background: linear-gradient(135deg, #d81b60 0%, #0072b8 100%);
+  padding: 4px 10px;
+}
+
+/* 话题：去掉胶囊底，只留墨色字（不能点，所以不需要点击区域） */
+.post-tags { column-gap: 12px; row-gap: 4px; }
+.post-tags .tag-chip {
+  background: none;
+  padding: 2px 0;
+  font-size: 13px;
+  color: var(--hig-topic);
+}
+
+/* 置顶：原来是橙字 1.98，橙色只做底，字用主文字色 */
+.tag-chip.pinned-chip {
+  background: var(--hig-orange-soft);
+  color: var(--hig-text-1);
+  font-weight: 600;
+}
+
+/* 卡片里的「提供线索」「想要 · 私聊」「加入拼车」：原来一种类型一个颜色，
+   一屏能看到橙、绿、靛三个实心按钮。统一成灰底蓝字的轻按钮，
+   颜色只留给发帖按钮和底部导航 */
+.post-card .cta-chip.orange,
+.post-card .cta-chip.green,
+.post-card .cta-chip.indigo {
+  background: var(--get-fill);
+  color: var(--hig-link);
+  font-weight: 700;
+  box-shadow: none;
+}
+
+/* 大标题上面那行小字：写真实的状态（未读、在售件数、学校），用灰色，不再用蓝色 */
+.large-kicker {
+  color: var(--hig-text-3);
+  font-size: 12px;
+}
+
+/* 系统「降低透明度」：液态玻璃全部换成实色，不再透出下面的内容 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --lg-bg: #ffffff;
+    --lg-bg-strong: #ffffff;
+    --lg-bg-sheet: #f9f9fb;
+    --lg-lens-bg: #ffffff;
+  }
+  body.theme-dark {
+    --lg-bg: #1c1c22;
+    --lg-bg-strong: #222229;
+    --lg-bg-sheet: #18181e;
+    --lg-lens-bg: #3a3a42;
+  }
+  .lg-surface,
+  .lg-tab-indicator,
+  .floating-topbar,
+  .sheet-header,
+  .sheet-composer,
+  .x-sticky-head,
+  .game-pill,
+  .lightbox,
+  .update-modal-backdrop,
+  .avatar-editor-cam,
+  .ai-glass-header,
+  .ai-status-strip,
+  .ai-session-bar,
+  .ai-welcome-box,
+  .ai-msg-row.assistant .ai-msg-bubble,
+  .ai-composer-shell,
+  .ai-plan-card,
+  .ai-scene-chip {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+  .x-sticky-head,
+  body.theme-dark .x-sticky-head {
+    background: var(--hig-canvas);
+  }
+  /* 底部导航原来是 11% 的灰加模糊，去掉模糊后会透出帖子，改成实色 */
+  .dock-tabbar,
+  body.theme-dark .dock-tabbar {
+    background: var(--lg-bg-strong);
+  }
+  body .ai-glass-header,
+  body .ai-status-strip,
+  body .ai-session-bar,
+  body .ai-welcome-box,
+  body .ai-composer-shell,
+  body .ai-plan-card,
+  body.theme-dark .ai-glass-header,
+  body.theme-dark .ai-status-strip,
+  body.theme-dark .ai-session-bar,
+  body.theme-dark .ai-welcome-box,
+  body.theme-dark .ai-composer-shell,
+  body.theme-dark .ai-plan-card {
+    background: var(--hig-card) !important;
+  }
+}

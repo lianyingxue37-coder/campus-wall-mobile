@@ -80,6 +80,14 @@ const SCHOOL_CATALOG = [
   { id: 'sichu', name: '第四初中', short: '四初', fullName: '巩义市第四初级中学', icon: 'icons/school-sichu.png', keywords: ['第四初', '四初', '巩义四中'] },
 ];
 
+// 求助入口：树洞发帖页、大肥鱼聊天欢迎页的底下。12355 是共青团的全国青少年服务台（心理疏导、法律咨询）
+function renderHelpLine() {
+  return `<div class="help-line" role="note">
+      <p>心里太难受、想找人说说？可以打 <strong>12355</strong> 青少年服务台，也可以找班主任或学校的心理老师。</p>
+      <a class="help-line-call lg-tactile" href="tel:12355">拨打 12355</a>
+    </div>`;
+}
+
 function getSchoolById(id) {
   return SCHOOL_CATALOG.find((s) => s.id === id) || null;
 }
@@ -280,7 +288,6 @@ const ui = {
   msgTab: 'chats',         // 'chats' | 'friends' | 'notifs'
   notifFilter: 'all',      // 'all' | 'engage' | 'friend' | 'system'
   cachedAnnouncement: null,
-  profileTab: 'mine',
   authMode: 'login',       // 'login' | 'register'
   authWelcome: false,      // 登录页是不是打开 App 时自动弹出的那一次
   authChannel: 'phone',    // 'phone' | 'email'

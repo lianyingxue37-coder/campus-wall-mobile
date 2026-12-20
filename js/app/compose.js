@@ -285,6 +285,7 @@ function renderComposeForm(preserveFields = true) {
           <label class="field-label">此刻心情标签</label>
           <input class="field-input" id="f_mood" value="深夜倾诉" placeholder="需要抱抱 / 期末解压" />
         </div>
+        ${renderHelpLine()}
       `;
   } else if (t === 'lost') {
     extraFields = `

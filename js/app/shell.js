@@ -284,6 +284,15 @@ function updateUnreadBadge() {
   if (tabDot) {
     tabDot.classList.toggle('hidden', reqCount === 0);
   }
+  // 消息页大标题上面写真实的未读情况，而不是功能清单
+  const kicker = $('#msgKicker');
+  if (kicker) {
+    const parts = [];
+    if (chatUnread) parts.push(`${chatUnread} 条未读私信`);
+    if (notifUnread) parts.push(`${notifUnread} 条未读通知`);
+    if (reqCount) parts.push(`${reqCount} 个好友申请`);
+    kicker.textContent = parts.length ? parts.join(' · ') : '没有未读消息';
+  }
   // 消息页里「私信」「通知」两个子标签各自的未读数
   [
     ['#chatTabBadge', chatUnread, '条未读私信'],
@@ -635,6 +644,7 @@ function refreshCurrentTab() {
     if (p) renderDetailSheet(p);
   }
   if (ui.activeSheet === 'searchSheet') renderSearchSheet();
+  if (ui.activeSheet === 'footprintSheet') renderFootprints();
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：全屏切换、打开搜索、切换主题、点图看大图。返回 true 表示已处理。

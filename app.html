@@ -173,6 +173,8 @@
           <!-- X 风格高对比时间线动态流 -->
           <div class="feed-stale-notice" id="feedStaleNotice" role="status" hidden></div>
           <div class="feed-list x-timeline" id="feedList"></div>
+          <!-- 加载更早的动态：滑到底自动加载，失败时就地说明并给重试（js/app/discovery.js） -->
+          <div class="feed-more" id="feedMore" hidden></div>
         </section>
 
         <!-- ========== TAB 2：集市与校园服务（Hub） ========== -->
@@ -242,7 +244,7 @@
         <section class="tab-view" id="view-messages" data-title="消息与好友">
           <div class="large-header">
             <div>
-              <div class="large-kicker">好友列表 · 实时私信 · 互动提醒</div>
+              <div class="large-kicker" id="msgKicker">没有未读消息</div>
               <h1 class="large-title">消息与好友</h1>
             </div>
             <button type="button" class="sheet-text-btn lg-tactile" id="markAllReadBtn">全部已读</button>
@@ -263,7 +265,7 @@
         <section class="tab-view" id="view-profile" data-title="我的">
           <div class="large-header">
             <div>
-              <div class="large-kicker">校园身份 · 足迹与设置</div>
+              <div class="large-kicker" id="profileKicker">校园身份</div>
               <h1 class="large-title">我的</h1>
             </div>
             <div class="header-icon-row">
@@ -425,6 +427,21 @@
         <div class="search-scope-row" id="searchScopeRow" role="group" aria-label="搜索范围：学校和分类"></div>
       </div>
       <div class="sheet-body" id="searchSheetBody"></div>
+    </aside>
+
+    <!-- ========== 二级页：我的足迹（发布、收藏、赞过、评论过、举报过，按页从服务器取） ========== -->
+    <aside class="ios-sheet l2-page" id="footprintSheet" aria-label="我的足迹">
+      <div class="sheet-header">
+        <div class="sheet-title-bar">
+          <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
+          <span class="sheet-title">我的足迹</span>
+          <span style="width:44px"></span>
+        </div>
+        <div class="hub-segment-wrap footprint-tabs-wrap">
+          <div class="lg-tabs hub-segment" id="footprintTabs" role="group" aria-label="足迹分类"></div>
+        </div>
+      </div>
+      <div class="sheet-body" id="footprintBody"></div>
     </aside>
 
     <!-- ========== 二级页 5：校园个人账号登录 / 注册 ========== -->
@@ -687,6 +704,7 @@
   <script src="js/app/ai-subscription.js?v=2.15.2"></script>
   <script src="js/app/alerts.js?v=2.15.2"></script>
   <script src="js/app/sync.js?v=2.15.2"></script>
+  <script src="js/app/discovery.js?v=2.15.2"></script>
   <script src="js/app/game.js?v=2.15.2"></script>
   <script src="js/app/events.js?v=2.15.2"></script>
   <script src="js/app/main.js?v=2.15.2"></script>

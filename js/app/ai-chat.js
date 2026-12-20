@@ -777,6 +777,7 @@ function renderAiChatBody() {
               <span class="ai-starter-arrow">›</span>
             </button>
           </div>
+          ${renderHelpLine()}
         </div>
       `;
     return;

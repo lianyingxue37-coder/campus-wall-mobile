@@ -474,10 +474,45 @@ async function fixture({
         if (card) Object.assign(card, { state: 'revoked', remaining_tokens: 0 });
         return respond({ ok: true, state: 'revoked' });
       }
+      // 往前翻、单帖直达、收藏存进账号（supabase/community_discovery_migration.sql）。
+      // 没给 state.discovery 时按「线上还没执行迁移」回 404；给了就把 discovery.pool（从新到旧）当服务器上的全部帖子
+      const disc = state.discovery;
+      const withMark = (r) => ({ ...r, bookmarked: (disc.bookmarks || []).includes(r.id) });
+      if (['campus_feed_page', 'campus_post_by_id', 'campus_set_bookmark'].includes(name)) {
+        if (!disc) return missing();
+        (disc.calls ||= []).push({ name, ...v });
+        if (disc.delay) await sleep(disc.delay);
+        if (disc.fail?.[name]) {
+          const message = disc.fail[name];
+          delete disc.fail[name]; // 只失败一次
+          return respond({ message }, 400);
+        }
+        const pool = disc.pool || state.posts;
+        if (name === 'campus_set_bookmark') {
+          disc.bookmarks = (disc.bookmarks || []).filter((id) => id !== v.p_post);
+          if (v.p_enabled) disc.bookmarks.push(v.p_post);
+          return respond({ id: v.p_post, bookmarked: v.p_enabled });
+        }
+        if (name === 'campus_post_by_id') {
+          const row = pool.find((r) => r.id === v.p_post);
+          return respond(row ? withMark(row) : null);
+        }
+        const scope = v.p_scope || 'all';
+        const ids = scope === 'saved' ? disc.bookmarks || [] : (disc.scopes || {})[scope] || [];
+        const q = (v.p_query || '').toLowerCase();
+        const rows = pool
+          .filter((r) => scope === 'all' || (scope === 'mine' ? r.author_id === me : ids.includes(r.id)))
+          .filter((r) => !q || [r.content, r.author_name, r.college, ...(r.tags || []), r.meta?.itemName].join(' ').toLowerCase().includes(q))
+          .filter((r) => !v.p_before_at || r.created_at < v.p_before_at || (r.created_at === v.p_before_at && r.id < v.p_before_id))
+          .slice(0, v.p_limit || 30);
+        return respond(rows.map(withMark));
+      }
       if (name === 'campus_feed') {
         state.feeds++;
         if (state.feedDelay) await sleep(state.feedDelay);
-        return state.failFeed ? respond({ message: '模拟失败' }, 400) : respond(state.posts);
+        if (state.failFeed) return respond({ message: '模拟失败' }, 400);
+        // 执行迁移后首页一次给最新 60 条，带上本人的收藏状态
+        return respond(disc ? (disc.pool || state.posts).slice(0, disc.feedLimit || 60).map(withMark) : state.posts);
       }
       if (name === 'campus_set_comment_like') {
         state.commentLikes = [...(state.commentLikes || []), v];
@@ -4084,6 +4119,381 @@ async function DeepLinkMissing() {
   await close();
 }
 
+// v2.16：往前翻、服务器搜索、分享直达、收藏存进账号、我的足迹（js/app/discovery.js）
+// 服务端时间带微秒：翻页游标必须原样带回这个字符串，换成毫秒会漏帖或重复
+function olderPool(n, { prefix = 'c', base = Date.UTC(2026, 11, 10, 8, 0, 0), text = (i) => `第 ${i + 1} 条动态` } = {}) {
+  const p = prefix;
+  return Array.from({ length: n }, (_, i) => ({
+    ...post(`${p.repeat(8)}-${p.repeat(4)}-4${p.repeat(3)}-a${p.repeat(3)}-${String(i).padStart(12, '0')}`, 'study', text(i)),
+    created_at: new Date(base - i * 60000).toISOString().replace('Z', '456+00:00'),
+  }));
+}
+const cardCount = (page, sel = '#feedList') => page.evaluate((s) => document.querySelectorAll(`${s} .post-card`).length, sel);
+const waitCards = (page, n, sel = '#feedList') =>
+  page.waitForFunction(([s, want]) => document.querySelectorAll(`${s} .post-card`).length === want, [sel, n]);
+
+async function FeedPaging() {
+  const pool = olderPool(45);
+  const { page, state, get, click, has, capture, close } = await fixture({
+    posts: pool,
+    discovery: { pool, feedLimit: 20, fail: { campus_feed_page: '模拟失败' } },
+    reduced: true,
+  });
+  await waitCards(page, 20);
+  await page.evaluate(() => { scrollViewport.scrollTop = scrollViewport.scrollHeight; });
+  // 滑到底自动加载；第一次失败就地说明原因，按钮换成重试
+  await has('#feedMore .inline-error', '更早的动态没加载出来：模拟失败');
+  await has('#feedMore [data-feed-more]', '重新加载更早的动态');
+  assert.equal(await cardCount(page), 20);
+  await capture('feed-more-error');
+  const btn = await get('#feedMore [data-feed-more]').boundingBox();
+  assert.ok(btn.height >= 44);
+  await click('#feedMore [data-feed-more]');
+  await waitCards(page, 45);
+  await has('#feedMore', '已经到最早的一条了');
+  await page.evaluate(() => { scrollViewport.scrollTop = scrollViewport.scrollHeight; });
+  await capture('feed-more-done');
+  assert.ok(await get('#feedMore .inline-error').isHidden());
+  const pages = state.discovery.calls.filter((c) => c.name === 'campus_feed_page');
+  assert.equal(pages.length, 2);
+  assert.deepEqual(pages[1], {
+    name: 'campus_feed_page', p_limit: 30, p_scope: 'all', p_before_at: pool[19].created_at, p_before_id: pool[19].id,
+  });
+  // 往前翻出来的不存进本机缓存；再同步一次，翻出来的更早动态还在，不会被当成已经删除
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('campus_wall_lg_v2')).posts.length), 20);
+  assert.ok(await page.evaluate(() => syncFromCloud(true)));
+  assert.equal(await cardCount(page), 45);
+  await close();
+
+  // 数据库还没执行迁移：滑到底悄悄退回原来的样子，不报错
+  const old = await fixture({ posts: olderPool(25), reduced: true });
+  await waitCards(old.page, 25);
+  await old.page.evaluate(() => { scrollViewport.scrollTop = scrollViewport.scrollHeight; });
+  await old.page.waitForFunction(() => discovery.missing);
+  assert.ok(await old.get('#feedMore').isHidden());
+  assert.equal(await cardCount(old.page), 25);
+  pass('首页往前翻：滑到底自动加载更早的动态，游标原样带回服务端时间；失败就地写原因给重试；到底写明；同步后翻出来的还在；旧库悄悄退回');
+  await old.close();
+}
+
+async function ServerSearch() {
+  // 首页一屏放满 20 条，底部不露出来，不会自动往前翻
+  const recent = olderPool(20);
+  const cups = olderPool(35, { prefix: 'e', base: Date.UTC(2026, 10, 1), text: (i) => `操场捡到水杯 ${i + 1}` });
+  const books = olderPool(5, { prefix: 'f', base: Date.UTC(2026, 9, 1), text: (i) => `出旧课本 ${i + 1}` });
+  const pool = [...recent, ...cups, ...books];
+  const { page, state, click, fill, has, visible, capture, close } = await fixture({
+    posts: pool, discovery: { pool, feedLimit: 20 }, reduced: true,
+  });
+  await waitCards(page, 20);
+  await page.evaluate(() => openSearchSheet());
+  await visible('#searchSheet.open');
+  await fill('#searchInput', '水杯');
+  await has('#searchSheetBody', '找到 30 条相关动态');
+  await has('#searchSheetBody [data-server-search-more]', '在服务器上继续找更早的');
+  await page.evaluate(() => { $('#searchSheetBody').scrollTop = 1e6; });
+  await capture('server-search-more');
+  await click('#searchSheetBody [data-server-search-more]');
+  await has('#searchSheetBody', '找到 35 条相关动态');
+  assert.equal(await page.locator('#searchSheetBody [data-server-search-more]').count(), 0);
+  const calls = state.discovery.calls.filter((c) => c.name === 'campus_feed_page' && c.p_query);
+  assert.deepEqual(calls.map((c) => [c.p_query, c.p_before_id || null]), [['水杯', null], ['水杯', cups[29].id]]);
+  // 搜到的更早动态能直接打开，但不进首页时间线
+  await click(`#searchSheetBody .post-card[data-post-id="${cups[0].id}"] .post-body`);
+  await visible('#detailSheet.open');
+  await has('#detailSheet', '操场捡到水杯 1');
+  await page.evaluate(() => closeAllSheets());
+  assert.equal(await cardCount(page), 20);
+  // 服务器搜索出错：就地说明，点「重新搜索服务器」再试
+  state.discovery.fail = { campus_feed_page: '模拟失败' };
+  await page.evaluate(() => openSearchSheet());
+  await fill('#searchInput', '旧课本');
+  await has('#searchSheetBody .inline-error', '服务器上的搜索没完成：模拟失败');
+  await has('#searchSheetBody', '没有找到包含「旧课本」的同学或动态');
+  await click('#searchSheetBody [data-server-search-retry]');
+  await has('#searchSheetBody', '找到 5 条相关动态');
+  assert.equal(await page.locator('#searchSheetBody .inline-error').count(), 0);
+  // 只选了学校范围时，一初、四初的同学也按学校筛（以前只认子华、三彩）
+  const names = await page.evaluate(() => {
+    social.profiles.push({ id: 'yi-1', nickname: '阿禾一初', college: '第一初中 初二' }, { id: 'zh-1', nickname: '阿禾子华', college: '子华中学 高一' });
+    ui.searchScope = { school: 'yichu', type: 'all' };
+    ui.searchQuery = '阿禾';
+    renderSearchSheet();
+    return document.querySelector('#searchSheetBody').textContent;
+  });
+  assert.ok(names.includes('阿禾一初') && !names.includes('阿禾子华'));
+  pass('服务器搜索：关键词去服务器找更早的动态，可继续往前找；结果能打开、不混进首页；出错就地说明能重试；一初四初同学按学校筛');
+  await close();
+}
+
+async function DeepLinkServer() {
+  const older = olderPool(5, { prefix: 'e', base: Date.UTC(2026, 10, 1), text: (i) => `很早以前的旧帖 ${i + 1}` });
+  const pool = [...olderPool(20), ...older];
+  const { page, has, visible, close } = await fixture({ posts: pool, discovery: { pool, feedLimit: 20 }, reduced: true });
+  await page.goto(`${origin}/app.html?from=share#${older[4].id}`, { waitUntil: 'domcontentloaded' });
+  await visible('#detailSheet.open');
+  await has('#detailSheet', '很早以前的旧帖 5');
+  await page.evaluate(() => closeAllSheets());
+  assert.equal(await cardCount(page), 20);
+  await page.goto(`${origin}/app.html?from=share&n=2#cccccccc-cccc-4ccc-accc-999999999999`, { waitUntil: 'domcontentloaded' });
+  await has('#toastText', '这条分享的帖子打不开');
+  pass('分享链接直达：比首页最新一批更早的帖子单独向服务器要来打开，要不到再说明原因');
+  await close();
+}
+
+async function CloudBookmark() {
+  const pool = olderPool(3);
+  const { page, state, click, has, visible, get, capture, close } = await fixture({
+    posts: pool, discovery: { pool, bookmarks: [pool[2].id] }, reduced: true,
+  });
+  await waitCards(page, 3);
+  const mark = (id) => `#feedList .post-card[data-post-id="${id}"] [data-action=bookmark]`;
+  // 服务端带回本人的收藏状态
+  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('aria-pressed') === 'true', mark(pool[2].id));
+  await click(mark(pool[0].id));
+  await has('#toastText', '已加入我的收藏');
+  await page.waitForFunction(() => !bookmarkJobs.size);
+  assert.deepEqual(
+    state.discovery.calls.filter((c) => c.name === 'campus_set_bookmark'),
+    [{ name: 'campus_set_bookmark', p_post: pool[0].id, p_enabled: true }]
+  );
+  assert.ok(state.discovery.bookmarks.includes(pool[0].id));
+  // 存失败：书签退回原样，提示写明原因
+  state.discovery.fail = { campus_set_bookmark: '模拟失败' };
+  await click(mark(pool[1].id));
+  await has('#toastText', '收藏没有存上：模拟失败');
+  await page.waitForFunction((sel) => document.querySelector(sel)?.getAttribute('aria-pressed') === 'false', mark(pool[1].id));
+  assert.equal(await page.evaluate((id) => appState.posts.find((p) => p.id === id).bookmarked, pool[1].id), false);
+  // 以前存在本机的收藏：服务端第一次带回状态时记下，用户点了才存进账号
+  await page.evaluate((id) => {
+    const p = appState.posts.find((x) => x.id === id);
+    p.bookmarked = true;
+    p.bookmarkKnown = false;
+  }, pool[1].id);
+  assert.ok(await page.evaluate(() => syncFromCloud(true)));
+  assert.deepEqual(await page.evaluate(() => appState.legacyBookmarkIds), [pool[1].id]);
+  await click('[data-tab=profile]');
+  await click('.footprint-entry[data-open-footprints=saved]');
+  await visible('#footprintSheet.open');
+  await has('#footprintBody', '这台设备上还有 1 条以前的收藏没存进账号');
+  await capture('footprint-legacy');
+  const btn = await get('[data-footprint-import]').boundingBox();
+  assert.ok(btn.height >= 44);
+  await click('[data-footprint-import]');
+  await has('#footprintBody', '已把 1 条以前的收藏存进账号');
+  await waitCards(page, 3, '#footprintBody');
+  assert.ok(state.discovery.bookmarks.includes(pool[1].id));
+  assert.deepEqual(await page.evaluate(() => appState.legacyBookmarkIds), []);
+  await close();
+
+  // 游客：收藏存在账号里以后，点书签先去登录
+  const guest = await fixture({ guest: true, posts: pool, discovery: { pool }, reduced: true });
+  await guest.visible('#authSheet.open');
+  await guest.click('#authSheet [data-close-sheet]');
+  await guest.idle('#authSheet.open');
+  await waitCards(guest.page, 3);
+  await guest.click(mark(pool[0].id));
+  await guest.visible('#authSheet.open');
+  assert.equal((guest.state.discovery.calls || []).filter((c) => c.name === 'campus_set_bookmark').length, 0);
+  pass('收藏存进账号：先在界面上点亮再存，失败退回并写明原因；以前存在本机的收藏由用户点了才存进账号；游客先登录');
+  await guest.close();
+}
+
+async function Footprints() {
+  const pool = olderPool(6);
+  [1, 4].forEach((i) => Object.assign(pool[i], { author_id: me, author_name: '小叶', content: `我发的第 ${i} 条` }));
+  pool[0].liked = true; // 服务端给本人赞过的帖子带 liked: true
+  const { page, state, click, has, visible, get, capture, close } = await fixture({
+    posts: pool,
+    discovery: { pool, bookmarks: [pool[2].id], scopes: { liked: [pool[0].id], commented: [pool[3].id], reported: [] } },
+    reduced: true,
+  });
+  await waitCards(page, 6);
+  await click('[data-tab=profile]');
+  const entry = '.footprint-entry[data-open-footprints=mine]';
+  await visible(entry);
+  const box = await get(entry).boundingBox();
+  assert.ok(box.height >= 44);
+  assert.ok((await contrastOf(page, entry)) >= 4.5);
+  await get(entry).scrollIntoViewIfNeeded();
+  await capture('profile-footprint-entry');
+  await click(entry);
+  await visible('#footprintSheet.open');
+  await waitCards(page, 2, '#footprintBody');
+  await has('#footprintBody', '我发的第 1 条');
+  await has('#footprintBody', '已经到最早的一条了');
+  await capture('footprints-mine');
+  const show = async (tab, n, text) => {
+    await click(`[data-footprint-tab=${tab}]`);
+    await page.waitForFunction((t) => document.querySelector(`[data-footprint-tab=${t}]`)?.getAttribute('aria-pressed') === 'true', tab);
+    if (n) await waitCards(page, n, '#footprintBody');
+    await has('#footprintBody', text);
+  };
+  await show('saved', 1, '第 3 条动态');
+  await show('liked', 1, '第 1 条动态');
+  await show('commented', 1, '第 4 条动态');
+  await show('reported', 0, '没有举报过的动态。');
+  const scopes = state.discovery.calls.filter((c) => c.name === 'campus_feed_page' && c.p_scope !== 'all').map((c) => c.p_scope);
+  assert.deepEqual(scopes, ['mine', 'saved', 'liked', 'commented', 'reported']);
+  // 来回切换，取过的分栏不重复取
+  await show('mine', 2, '我发的第 4 条');
+  assert.equal(state.discovery.calls.filter((c) => c.p_scope === 'mine').length, 1);
+  // 足迹里取消收藏：先从列表里拿掉，撤销后回来
+  await show('saved', 1, '第 3 条动态');
+  await click(`#footprintBody .post-card[data-post-id="${pool[2].id}"] [data-action=bookmark]`);
+  await waitCards(page, 0, '#footprintBody');
+  await click('#toastAction');
+  await waitCards(page, 1, '#footprintBody');
+  // 从足迹点开详情，返回回到足迹
+  await click(`#footprintBody .post-card[data-post-id="${pool[2].id}"] .post-body`);
+  await visible('#detailSheet.open');
+  await page.evaluate(() => document.querySelector('#detailSheet [data-close-sheet]').click());
+  await visible('#footprintSheet.open');
+  await close();
+
+  // 数据库还没执行迁移：只列这台设备上加载过的，并写明
+  const old = await fixture({ reduced: true });
+  await old.visible('#feedList .post-card');
+  await old.click('[data-tab=profile]');
+  await old.click('.footprint-entry[data-open-footprints=mine]');
+  await old.visible('#footprintSheet.open');
+  await old.has('#footprintBody', '现在只能列出这台设备上加载过的动态');
+  await old.has('#footprintBody', '南门见');
+  await old.close();
+
+  // 游客：先登录
+  const guest = await fixture({ guest: true, reduced: true });
+  await guest.visible('#authSheet.open');
+  await guest.click('#authSheet [data-close-sheet]');
+  await guest.idle('#authSheet.open');
+  await guest.click('[data-tab=profile]');
+  await guest.click('.footprint-entry[data-open-footprints=saved]');
+  await guest.visible('#authSheet.open');
+  pass('我的足迹：发布、收藏、赞过、评论过、举报过按页从服务器取，切回不重复取；取消收藏先拿掉可撤销；返回回到足迹；旧库只列本机并写明；游客先登录');
+  await guest.close();
+}
+
+// 帖子卡片收色：类型标签、话题、置顶、卡内按钮在浅色深色下都过 4.5:1，卡内按钮同一个样子；
+// 标题小字写真实状态；热搜不重复四校；系统「降低透明度」时液态玻璃变实色
+async function Polish() {
+  const types = [
+    post('pl-confess', 'confess', '表白一下', { target: '窗边的你', mood: '心动瞬间' }),
+    post('pl-secret', 'secret', '有点难过', { mood: '需要抱抱', hugs: 2, hugged: false }),
+    post('pl-lost', 'lost', '丢了水杯', { lostKind: 'lost', itemName: '水杯', location: '操场', resolved: false }),
+    post('pl-market', 'market', '出一本书', { price: 18, originalPrice: 56, condition: '九成新', campus: '校内面交', sold: false }),
+    post('pl-carpool', 'carpool', '一起去车站', { from: '北门', to: '巩义站', departTime: '周五 17:30', cost: '6 元', totalSeats: 4, takenSeats: 1, joined: false }),
+    post('pl-poll', 'poll', '选哪个', { options: [{ id: 'a', label: '甲', votes: 1 }, { id: 'b', label: '乙', votes: 2 }] }),
+    { ...post('pl-study', 'study', '置顶的学习帖', { pinned: true }), tags: ['期中复习'] },
+  ];
+  const { page, visible, capture, close } = await fixture({ posts: types });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  const card = (id) => `#feedList .post-card[data-post-id="${id}"]`;
+  for (const dark of [false, true]) {
+    await setTheme(page, dark);
+    const mode = dark ? '深色' : '浅色';
+    for (const p of types) {
+      const sel = `${card(p.id)} .type-badge`;
+      const bg = await page.$eval(sel, (el) => getComputedStyle(el).backgroundColor);
+      assert.equal(bg, 'rgba(0, 0, 0, 0)', `${mode} ${p.type} 类型标签不再有底色`);
+      const c = await contrastOf(page, sel);
+      assert.ok(c >= 4.5, `${mode} ${p.type} 类型标签对比度 ${c.toFixed(2)}`);
+    }
+    const tag = await contrastOf(page, `${card('pl-study')} .post-tags .tag-chip`);
+    assert.ok(tag >= 4.5, `${mode} 话题对比度 ${tag.toFixed(2)}`);
+    const pin = await contrastOf(page, `${card('pl-study')} .pinned-chip`);
+    assert.ok(pin >= 4.5, `${mode} 置顶标签对比度 ${pin.toFixed(2)}`);
+    const ctaBgs = [];
+    for (const id of ['pl-lost', 'pl-market', 'pl-carpool']) {
+      const sel = `${card(id)} .structured-box .cta-chip`;
+      const c = await contrastOf(page, sel);
+      assert.ok(c >= 4.5, `${mode} ${id} 卡内按钮对比度 ${c.toFixed(2)}`);
+      ctaBgs.push(await page.$eval(sel, (el) => getComputedStyle(el).backgroundColor));
+    }
+    assert.equal(new Set(ctaBgs).size, 1, `${mode} 失物、闲置、拼车的卡内按钮同一个底色：${ctaBgs.join(' / ')}`);
+    await capture(`polish-feed-${dark ? 'dark' : 'light'}`);
+  }
+  await setTheme(page, false);
+
+  // 消息页标题小字：有未读写几条，读完写「没有未读消息」
+  await page.evaluate(() => { switchTab('messages'); appState.chats[0].unread = 2; updateUnreadBadge(); });
+  assert.match(await page.textContent('#msgKicker'), /^2 条未读私信( · \d+ 条未读通知)?$/);
+  await page.click('#markAllReadBtn');
+  await sleep(300);
+  assert.equal(await page.textContent('#msgKicker'), '没有未读消息');
+  // 「我的」页：标题小字写学校全称；身份卡排在四校联名卡前面
+  await page.evaluate(() => { social.profileMap[Cloud.getSession().user.id] = { ...(social.profileMap[Cloud.getSession().user.id] || {}), college: '子华中学 初二' }; switchTab('profile'); renderProfile(); });
+  assert.equal(await page.textContent('#profileKicker'), '巩义市子华初级中学');
+  assert.ok(await page.evaluate(() => {
+    const a = document.querySelector('#profileWrap .profile-card');
+    const b = document.querySelector('#profileWrap .school-collab-card');
+    return a && b && (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }), '身份卡在四校联名卡前面');
+  assert.ok(await contrastOf(page, '#profileKicker') >= 4.5, '标题小字对比度够');
+
+  // 搜索页热搜：四所学校已经在上面的范围按钮里，热搜里不再重复
+  await page.evaluate(() => { switchTab('feed'); openSearchSheet(); });
+  await visible('#searchSheet.open .hot-grid');
+  const hot = await page.evaluate(() => [...document.querySelectorAll('#searchSheetBody [data-hot-word]')].map((e) => e.dataset.hotWord));
+  assert.ok(hot.length > 0, '热搜还在');
+  for (const s of ['子华中学', '三彩实验', '第一初中', '第四初中']) assert.ok(!hot.includes(s), `热搜里不再有「${s}」`);
+  // 搜索页开着也一起量：浮层标题栏同样不该再毛玻璃
+
+  // 系统「降低透明度」：看得见的元素都不再毛玻璃，底部导航是实色
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-transparency', value: 'reduce' }] });
+  assert.ok(await page.evaluate(() => matchMedia('(prefers-reduced-transparency: reduce)').matches), '浏览器认得「降低透明度」');
+  for (const dark of [false, true]) {
+    await setTheme(page, dark);
+    const blurred = await page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden')
+      .filter((e) => { const f = getComputedStyle(e).backdropFilter; return f && f !== 'none'; })
+      .map((e) => `${e.tagName.toLowerCase()}.${[...e.classList].join('.')}`));
+    assert.deepEqual(blurred, [], `${dark ? '深色' : '浅色'}下还有毛玻璃：${blurred.join(', ')}`);
+    const alpha = await page.$eval('#bottomTabBar', (el) => { const m = getComputedStyle(el).backgroundColor.match(/[\d.]+/g).map(Number); return m[3] ?? 1; });
+    assert.equal(alpha, 1, '底部导航是实色');
+    await capture(`polish-reduced-transparency-${dark ? 'dark' : 'light'}`);
+  }
+  await cdp.send('Emulation.setEmulatedMedia', { features: [] });
+  await close();
+  pass('收色与质感：类型标签、话题、置顶、卡内按钮浅色深色都过 4.5:1；标题小字写真实状态；热搜不重复四校；降低透明度时玻璃变实色');
+}
+
+async function HelpLine() {
+  const { page, get, visible, capture, close } = await fixture({ reduced: true });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => openComposeSheet('secret'));
+  await visible('#composeSheet.open');
+  const call = '#composeSheet .help-line-call';
+  await visible(call);
+  assert.equal(await get(call).getAttribute('href'), 'tel:12355');
+  assert.ok((await get(call).boundingBox()).height >= 44);
+  assert.ok((await contrastOf(page, call)) >= 4.5);
+  assert.ok((await contrastOf(page, '#composeSheet .help-line p')) >= 4.5);
+  await get(call).scrollIntoViewIfNeeded();
+  await capture('help-line-compose');
+  await page.evaluate(() => { closeAllSheets(); openComposeSheet('lost'); });
+  await visible('#composeSheet.open');
+  assert.equal(await page.locator('#composeSheet .help-line').count(), 0);
+  await close();
+  // 大肥鱼欢迎页（另开一页：连着在页面里关弹层会把浏览器历史退过头）
+  const ai = await fixture({ reduced: true });
+  await ai.visible('#feedList .post-card');
+  await ai.click('#openAiFishTopBtn');
+  await ai.visible('#aiChatSheet.open');
+  await ai.visible('#aiChatSheet .help-line-call');
+  assert.equal(await ai.get('#aiChatSheet .help-line-call').getAttribute('href'), 'tel:12355');
+  assert.ok((await contrastOf(ai.page, '#aiChatSheet .help-line-call')) >= 4.5);
+  await ai.get('#aiChatSheet .help-line-call').scrollIntoViewIfNeeded();
+  await ai.capture('help-line-ai');
+  await setTheme(ai.page, true);
+  assert.ok((await contrastOf(ai.page, '#aiChatSheet .help-line-call')) >= 4.5);
+  await ai.capture('help-line-ai-dark');
+  assert.ok((await contrastOf(ai.page, '#aiChatSheet .help-line p')) >= 4.5);
+  pass('求助入口：树洞发帖页和大肥鱼欢迎页都有 12355 一键拨打，按钮够大，浅色深色都看得清；别的类型不出现');
+  await ai.close();
+}
+
 // 清单 0819：回顶部滑过第一屏才出现，悬在发帖球正上方，隐藏时读屏和 Tab 键选不到
 async function BackToTop() {
   const { page, get, click, visible, capture, close } = await fixture({ posts: schoolPosts(), reduced: true });
@@ -4813,6 +5223,13 @@ try {
   await run(SocialPoll);
   await run(PostAlerts);
   await run(DeepLinkMissing);
+  await run(FeedPaging);
+  await run(ServerSearch);
+  await run(DeepLinkServer);
+  await run(CloudBookmark);
+  await run(Footprints);
+  await run(HelpLine);
+  await run(Polish);
   await run(Legacy);
   if (!nativePlatform) await run(Admin);
   assert.deepEqual(errors, []);

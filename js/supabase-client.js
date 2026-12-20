@@ -341,6 +341,8 @@
       const msg = (data && (data.msg || data.message || data.error_description || data.error)) || `HTTP ${res.status}`;
       const error = new Error(friendlyAuthError(msg));
       error.status = res.status;
+      // PostgREST 的错误码，比如 PGRST202 = 数据库里没有这个函数（迁移还没执行）
+      error.code = (data && typeof data === 'object' && data.code) || '';
       throw error;
     }
     return data;
@@ -637,6 +639,41 @@
     return mediaRows.map(mapFeedRow);
   }
 
+  // 数据库还没执行对应迁移：PostgREST 回 404 + PGRST202（个别代理只给 404 不带错误码）。
+  // 只有这种情况才回退旧做法，别的错误照常报给用户。
+  function isMissingRpc(error) {
+    return Boolean(error) && error.status === 404 && (!error.code || error.code === 'PGRST202');
+  }
+
+  // 动态分页、搜索、个人足迹（supabase/community_discovery_migration.sql 的 campus_feed_page）。
+  // before 是上一页最后一帖的 { at: 原始 created_at 字符串, id }；返回条数少于 limit 就到底了。
+  // scope：all、mine、saved、liked、reported、commented（除 all 以外要登录）。
+  async function fetchFeedPage({ scope = 'all', query = '', limit = 30, before = null } = {}) {
+    const payload = { p_limit: limit, p_scope: scope };
+    if (query) payload.p_query = query;
+    if (before && before.at && before.id) {
+      payload.p_before_at = before.at;
+      payload.p_before_id = before.id;
+    }
+    const rows = await rpc('campus_feed_page', payload, true, scope === 'all' ? undefined : getSession()?.user?.id);
+    if (!Array.isArray(rows)) return [];
+    const mediaRows = await resolvePostMedia(rows);
+    return mediaRows.map(mapFeedRow);
+  }
+
+  // 单帖直达：已删除、审核中、没权限看或不存在都返回 null
+  async function fetchPostById(postId) {
+    const row = await rpc('campus_post_by_id', { p_post: postId });
+    if (!row || typeof row !== 'object' || Array.isArray(row) || !row.id) return null;
+    const [mediaRow] = await resolvePostMedia([row]);
+    return mapFeedRow(mediaRow);
+  }
+
+  // 收藏存在账号里。传希望达到的状态，原样重试安全；返回 { id, bookmarked }
+  function setBookmark(postId, enabled) {
+    return rpc('campus_set_bookmark', { p_post: postId, p_enabled: Boolean(enabled) }, true, getSession()?.user?.id);
+  }
+
   // 本周热榜：服务端按热度排好、带同样的匿名遮罩（supabase/hot_posts_migration.sql），顺序原样保留
   async function fetchHotPosts({ category = null, school = null, days = 7 } = {}) {
     const rows = await rpc('campus_hot_posts', { p_category: category, p_school: school, p_days: days });
@@ -662,7 +699,11 @@
       meta: r.meta || {},
       likes: Number(r.likes_count || 0),
       liked: Boolean(r.liked),
-      bookmarked: false,
+      // 执行动态分页迁移后服务端会带上本人的 bookmarked；没带（旧库）就由调用方沿用本机记录
+      bookmarked: Boolean(r.bookmarked),
+      bookmarkKnown: typeof r.bookmarked === 'boolean',
+      // 翻页游标要用服务端原始时间字符串（带微秒），换成毫秒会漏帖或重复
+      createdAtRaw: typeof r.created_at === 'string' ? r.created_at : '',
       comments: Array.isArray(r.campus_comments)
         ? r.campus_comments
             .slice()
@@ -1210,6 +1251,10 @@
     refreshSession,
     changePassword,
     fetchPosts,
+    fetchFeedPage,
+    fetchPostById,
+    setBookmark,
+    isMissingRpc,
     fetchHotPosts,
     fetchAnnouncement,
     fetchAppRelease,

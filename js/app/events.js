@@ -93,7 +93,7 @@ const PHONE_CLICK_HANDLERS = [
   handleComposeVisibilityClick, // compose.js
   handleForwardAndFriendClick,  // social.js
   handleShareCardClick,         // share-card.js
-  handleProfileTabClick,        // tabs.js
+  handleDiscoveryClick,         // discovery.js：加载更早的动态、服务器搜索、我的足迹
   handleCardTap,                // navigation.js：点帖子卡片空白处进详情，必须排在最后
 ];
 

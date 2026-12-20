@@ -526,8 +526,9 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify({
         ...state,
         cacheFormat: 2,
-        // hotOnly 是只为热榜临时补进来的旧帖（js/app/feed.js），下次打开会重新取，不存
-        posts: publicFeedCache(state.posts.filter((post) => !post.hotOnly)),
+        // hotOnly 是只为热榜临时补进来的旧帖（js/app/feed.js）；pagedIn、extra 是往前翻、搜索、足迹补进来的
+        // （js/app/discovery.js）。下次打开会重新取，都不存
+        posts: publicFeedCache(state.posts.filter((post) => !post.hotOnly && !post.pagedIn && !post.extra)),
         chats: [],
         blockedUsers: [],
       }));

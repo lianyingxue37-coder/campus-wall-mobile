@@ -236,7 +236,8 @@ function tryOpenPendingDeepLink({ afterSync = false } = {}) {
     history.replaceState(null, '', `${location.pathname}${location.search}`);
   } catch {}
   if (found) openDetailSheet(targetId);
-  else notifyToast('这条分享的帖子打不开：可能已经删除，或只有作者的好友能看', 'orange');
+  // 比首页最新一批更早的帖子，单独向服务器要这一条（discovery.js）；要不到再说明原因
+  else openSharedPostFromServer(targetId);
 }
 
 // ─── 帖子业务动作处理 ──────────────────────────────────────
@@ -422,27 +423,9 @@ async function handleAction(action, postId, targetEl) {
     return;
   }
 
+  // 收藏：数据库执行迁移后存进账号，之前存在本机（discovery.js）
   if (action === 'bookmark') {
-    post.bookmarked = !post.bookmarked;
-    fx(post.bookmarked ? 'like' : 'tap');
-    save();
-    refreshCurrentTab();
-    if (post.bookmarked) bookmarkSpark(reactionButton('bookmark', postId, targetEl));
-    if (post.bookmarked) {
-      notifyToast('已加入我的收藏', 'orange');
-      return;
-    }
-    // 取消收藏后帖子会从「我的收藏」里消失，给 5 秒撤销
-    notifyToast('已取消收藏', 'orange', {
-      undo: () => {
-        const again = appState.posts.find((p) => p.id === postId);
-        if (!again) return;
-        again.bookmarked = true;
-        save();
-        refreshCurrentTab();
-        notifyToast('已放回我的收藏', 'orange');
-      },
-    });
+    setPostBookmark(postId, !post.bookmarked, targetEl);
     return;
   }
 

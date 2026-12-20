@@ -525,10 +525,8 @@ async function syncFromCloud(silent = false) {
     if (wasStale) noteFeedRecovered();
     renderFeedStaleNotice();
     const prevMap = new Map(appState.posts.map((p) => [p.id, p]));
-    const nextPosts = cloudPosts.map((cp) => {
-      const old = prevMap.get(cp.id);
-      return old ? { ...cp, bookmarked: Boolean(old.bookmarked) } : cp;
-    });
+    // 收藏状态、往前翻补进来的帖子怎么留，见 discovery.js
+    const nextPosts = mergeCloudFeed(cloudPosts, uid || '');
     const changed = nextPosts.length !== appState.posts.length || (nextPosts[0] && appState.posts[0] && nextPosts[0].id !== appState.posts[0].id);
     // 打开 App 后第一次同步照常入场；之后后台来的新帖改为从顶部滑入或先攒着（见 live-list.js）
     if (changed && !feedCloudSyncedOnce) ui.feedAnimateNext = true;

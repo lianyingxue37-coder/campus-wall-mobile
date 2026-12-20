@@ -150,7 +150,7 @@ function renderFriendCardRow(u, mode = 'friend', extra = {}) {
             <span>${esc(u.nickname || '校园同学')}${renderTitleBadge(u.equipped_title, 'sm', u)}</span>
             ${schoolBadge}
           </div>
-          <div class="friend-row-sub">${esc(extra.remark ? `验证：${extra.remark}` : u.bio || u.college || '子华×三彩同学')}${online ? ' · 🟢 在线' : ''}</div>
+          <div class="friend-row-sub">${esc(extra.remark ? `验证：${extra.remark}` : u.bio || u.college || '四校同学')}${online ? ' · 🟢 在线' : ''}</div>
         </div>
         <div class="friend-row-actions">${actionsHtml}</div>
       </article>
@@ -222,7 +222,7 @@ function renderMessages() {
 
         ${
         discoverList.length
-          ? `<div class="friends-section-title"><span>✨ 可能认识的同学（子华 × 三彩）</span></div>
+          ? `<div class="friends-section-title"><span>✨ 可能认识的同学</span></div>
                ${discoverList.map((u) => renderFriendCardRow(u, 'discover')).join('')}`
           : ''
       }
@@ -382,20 +382,10 @@ function renderMessages() {
 function renderProfile() {
   const me = getActiveUser();
   const reportedSet = new Set(appState.reportedIds || []);
-  const myPosts = me ? appState.posts.filter((p) => p.authorId === me.id) : [];
-  const savedPosts = appState.posts.filter((p) => p.bookmarked && !reportedSet.has(p.id));
-  const likedPosts = appState.posts.filter((p) => p.liked && !reportedSet.has(p.id));
-  const reportedPosts = appState.posts.filter((p) => reportedSet.has(p.id));
+  // 搜索、足迹补进来的帖子（extra）不算进统计，免得翻过足迹数字就变
+  const myPosts = me ? appState.posts.filter((p) => p.authorId === me.id && !p.extra && !p.hotOnly) : [];
+  const savedPosts = appState.posts.filter((p) => p.bookmarked && !p.extra && !p.hotOnly && !reportedSet.has(p.id));
   const totalLikesReceived = myPosts.reduce((s, p) => s + p.likes, 0);
-
-  const currentList =
-    ui.profileTab === 'mine'
-      ? myPosts
-      : ui.profileTab === 'saved'
-      ? savedPosts
-      : ui.profileTab === 'liked'
-      ? likedPosts
-      : reportedPosts;
 
   const showInstallGroup = !IS_CAPACITOR && !IN_SHOWCASE;
 
@@ -419,18 +409,18 @@ function renderProfile() {
           </div>
         </div>
         <div class="profile-stats tabular-nums" style="grid-template-columns:repeat(4,1fr)">
-          <div id="jumpFriendsHubBtn" style="cursor:pointer">
-            <div class="stat-num">${getAcceptedFriendIds().size}</div>
-            <div class="stat-lbl">我的好友</div>
-          </div>
-          <div>
-            <div class="stat-num">${myPosts.length}</div>
-            <div class="stat-lbl">我的发布</div>
-          </div>
-          <div>
-            <div class="stat-num">${savedPosts.length}</div>
-            <div class="stat-lbl">我的收藏</div>
-          </div>
+          <button type="button" class="profile-stat-btn" id="jumpFriendsHubBtn">
+            <span class="stat-num">${getAcceptedFriendIds().size}</span>
+            <span class="stat-lbl">我的好友</span>
+          </button>
+          <button type="button" class="profile-stat-btn" data-open-footprints="mine">
+            <span class="stat-num">${myPosts.length}</span>
+            <span class="stat-lbl">我的发布</span>
+          </button>
+          <button type="button" class="profile-stat-btn" data-open-footprints="saved">
+            <span class="stat-num">${savedPosts.length}</span>
+            <span class="stat-lbl">我的收藏</span>
+          </button>
           <div>
             <div class="stat-num">${totalLikesReceived}</div>
             <div class="stat-lbl">累计获赞</div>
@@ -448,8 +438,14 @@ function renderProfile() {
         </div>
       </div>`;
 
+  const profileKicker = $('#profileKicker');
+  if (profileKicker) {
+    const school = me && SCHOOL_CATALOG.find((x) => textMatchesSchoolId(me.college, x.id));
+    profileKicker.textContent = me ? (school ? school.fullName : '校园身份') : '游客身份 · 登录后能发帖、私信和收藏';
+  }
   $('#profileWrap').innerHTML = `
       ${me && !IN_SHOWCASE ? '<div id="inviteNotice" role="status"></div>' : ''}
+      ${accountCardHtml}
       <div class="school-collab-card">
         <div class="school-collab-logos school-collab-logos-4">
           <img class="school-collab-emblem" src="icons/school-zihua.png" alt="巩义市子华初级中学" />
@@ -462,8 +458,6 @@ function renderProfile() {
           <div class="school-collab-sub">主打服务子华中学、三彩实验、第一初中与第四初中，也欢迎周边同学交流</div>
         </div>
       </div>
-
-      ${accountCardHtml}
       ${
         me && !IN_SHOWCASE
           ? '<div id="checkinCard"></div><div id="inviteProfile"></div>'
@@ -569,35 +563,10 @@ function renderProfile() {
         </div>
       </div>
 
+      <!-- 「我的足迹」窗口：发布、收藏、赞过、评论过、举报过，按页从服务器取（discovery.js） -->
       <div class="settings-group-title">我的校园墙足迹</div>
-      <div class="lg-tabs hub-segment" id="profileTabs">
-        <button type="button" class="lg-tab ${ui.profileTab === 'mine' ? 'active' : ''}" data-ptab="mine">发布 (${myPosts.length})</button>
-        <button type="button" class="lg-tab ${ui.profileTab === 'saved' ? 'active' : ''}" data-ptab="saved">收藏 (${savedPosts.length})</button>
-        <button type="button" class="lg-tab ${ui.profileTab === 'liked' ? 'active' : ''}" data-ptab="liked">赞过 (${likedPosts.length})</button>
-        <button type="button" class="lg-tab ${ui.profileTab === 'reported' ? 'active' : ''}" data-ptab="reported">屏蔽 (${reportedPosts.length})</button>
-      </div>
-
-      <div style="display: flex; flex-direction: column; gap: 10px;">
-        ${
-        currentList.length
-          ? currentList
-              .map((p) =>
-                renderPostCard(p, {
-                  allowDelete: ui.profileTab === 'mine',
-                  allowUnreport: ui.profileTab === 'reported',
-                })
-              )
-              .join('')
-          : `<div class="empty-box">${
-              ui.profileTab === 'mine'
-                ? me
-                  ? '还没有发布过内容，点右下角「+」发一条吧！'
-                  : '登录后即可查看和管理你发布的校园动态。'
-                : ui.profileTab === 'reported'
-                ? '暂无已屏蔽或举报的帖子。'
-                : '这里暂时空空如也。'
-            }</div>`
-      }
+      <div class="footprint-entry-grid" role="group" aria-label="打开我的足迹">
+        ${FOOTPRINT_TABS.map((t) => `<button type="button" class="footprint-entry lg-tactile" data-open-footprints="${t.id}">${t.label}</button>`).join('')}
       </div>
     `;
 
@@ -606,15 +575,4 @@ function renderProfile() {
     CampusInvites.mount();
   }
   LG.bindTabs($('#profileWrap'));
-  requestAnimationFrame(() => LG.syncTabGroup($('#profileTabs')));
-}
-
-// 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：「我的」页内的分栏切换。返回 true 表示已处理。
-function handleProfileTabClick(e) {
-  const pTab = e.target.closest('[data-ptab]');
-  if (pTab) {
-    ui.profileTab = pTab.dataset.ptab;
-    renderProfile();
-  }
-  return false;
 }

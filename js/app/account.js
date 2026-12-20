@@ -87,6 +87,11 @@ function resetToGuest({ closeSheets = true } = {}) {
     appState.chats = [];
     appState.blockedUsers = [];
     appState.posts = D.publicFeedCache(appState.posts);
+    // 存在账号里的收藏不留给下一个人；往前翻、搜索补进来的帖子也清掉（discovery.js）
+    appState.posts.forEach((p) => {
+      if (p.bookmarkKnown) p.bookmarked = false;
+    });
+    resetDiscovery('');
     if (closeSheets) closeAllSheets();
     syncFromCloud(true);
   }

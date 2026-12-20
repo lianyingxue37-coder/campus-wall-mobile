@@ -333,7 +333,7 @@ function renderPostCard(post, options = {}) {
 
   return `
       <article class="post-card ${officialPost ? 'is-official-post' : ''}" data-post-id="${post.id}">
-        ${post.meta && post.meta.pinned ? '<div style="margin-bottom:6px;padding-left:52px;"><span class="tag-chip" style="background:var(--hig-orange-soft);color:var(--hig-orange);font-weight:700">📌 置顶公告</span></div>' : ''}
+        ${post.meta && post.meta.pinned ? '<div style="margin-bottom:6px;padding-left:52px;"><span class="tag-chip pinned-chip">📌 置顶公告</span></div>' : ''}
         <div class="x-post-row">
           <div class="x-avatar-col">
             <button type="button" class="avatar x-avatar-btn" ${userAttr} style="background: ${esc((peerProf && peerProf.avatar_bg) || post.avatarBg || '#007AFF')}">${renderAvatarInner(postAvatarUrl, post.avatarText || '校')}</button>
@@ -380,7 +380,7 @@ function renderPostCard(post, options = {}) {
                 : canDelete
                 ? `<button type="button" class="action-btn lg-tactile" style="color: var(--hig-blue)" data-action="edit-post" data-id="${post.id}">编辑</button>
                      <button type="button" class="action-btn lg-tactile" style="color: var(--hig-red)" data-action="delete" data-id="${post.id}">删除</button>`
-                : `<button type="button" class="action-btn lg-tactile ${post.bookmarked ? 'bookmarked' : ''}" data-action="bookmark" data-id="${post.id}" aria-label="收藏">
+                : `<button type="button" class="action-btn lg-tactile ${post.bookmarked ? 'bookmarked' : ''}" data-action="bookmark" data-id="${post.id}" aria-label="收藏" aria-pressed="${Boolean(post.bookmarked)}">
                        <svg width="16" height="16" viewBox="0 0 24 24" fill="${post.bookmarked ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg>
                      </button>`
             }
@@ -451,11 +451,17 @@ function schoolMentionLabel(p, school = ui.feedSchool) {
 }
 
 // ─── 渲染：X 风格双流时间线 Feed ───────────────────────────
+// 列表底下是「加载更早的动态」（discovery.js）
 function renderFeed() {
+  renderFeedList();
+  if (typeof renderFeedMore === 'function') renderFeedMore();
+}
+
+function renderFeedList() {
   syncHeaderAvatar();
   const reportedSet = new Set(appState.reportedIds || []);
-  // hotOnly：只为热榜补进来的旧帖，不进时间线（见文件末尾的热榜部分）
-  let list = appState.posts.filter((p) => !p.hotOnly && !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
+  // hotOnly：只为热榜补进来的旧帖；extra：搜索、足迹、分享直达补进来的（discovery.js）。都不进时间线
+  let list = appState.posts.filter((p) => !p.hotOnly && !p.extra && !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
   const feedEl = $('#feedList');
   feedEl.setAttribute('aria-busy', 'false');
   const me = getActiveUser();
@@ -577,6 +583,7 @@ function renderFeed() {
 // ─── 二级页 4：X 风格全校实时搜索（固定顶栏不重绘，支持搜帖 + 搜同学） ──
 // 范围搜索（清单 0715）：关键词在输入框里（✕ 清空），学校、分类是顶栏下面那排可单独去掉的条件。
 // 只选学校或分类、不输关键词，也能按范围浏览。结果先给 30 条，条件一变就回到第一页、滚回顶上。
+// 有关键词时还会去服务器搜更早的动态（discovery.js），找到的补进 appState.posts，和本机的一起列出来。
 // 搜索范围里的学校跟着四校目录走，以后再加学校不用改这里
 const SEARCH_SCHOOLS = SCHOOL_CATALOG.map((s) => ({ id: s.id, label: s.name }));
 const SEARCH_PAGE = 30;
@@ -617,7 +624,9 @@ function openSearchSheet() {
 }
 
 function renderSearchSheet() {
-  const q = ui.searchQuery.trim().toLowerCase();
+  const rawQ = ui.searchQuery.trim();
+  const q = rawQ.toLowerCase();
+  syncServerSearch(rawQ);
   const clearBtn = $('#clearSearchInputBtn');
   if (clearBtn) clearBtn.classList.toggle('hidden', !q);
   const scope = searchScope();
@@ -633,14 +642,13 @@ function renderSearchSheet() {
 
   const reportedSet = new Set(appState.reportedIds || []);
   const me = getActiveUser();
-  // 选了分类就只找帖子；选了学校，同学也按学校过滤
-  const schoolKw = scope.school === 'zihua' ? '子华' : scope.school === 'sancai' ? '三彩' : '';
+  // 选了分类就只找帖子；选了学校，同学也按学校过滤（四所学校都按学校目录里的关键词认）
   const matchedUsers = q && scope.type === 'all'
     ? social.profiles
         .filter((u) => {
           if (isUserBlocked(u.id)) return false;
           if (me && u.id === me.id) return false;
-          if (schoolKw && !String(u.college || '').includes(schoolKw)) return false;
+          if (scope.school !== 'all' && !textMatchesSchoolId(u.college, scope.school)) return false;
           const hay = `${u.nickname || ''} ${u.college || ''} ${u.bio || ''}`.toLowerCase();
           return hay.includes(q);
         })
@@ -670,6 +678,8 @@ function renderSearchSheet() {
         return blob.includes(q);
       })
     : [];
+  // 本机已有的和服务器补进来的合在一起，按发布时间从新到旧
+  matches.sort((a, b) => b.createdAt - a.createdAt);
 
   const usersBlock = matchedUsers.length
     ? `<div class="friends-section-title" style="margin-top:0"><span>相关同学 (${matchedUsers.length})</span></div>
@@ -682,11 +692,12 @@ function renderSearchSheet() {
     : '';
   const shown = matches.slice(0, ui.searchLimit);
   const rest = matches.length - shown.length;
+  const serverBusy = Boolean(serverSearchState(rawQ)?.loading);
   const body = $('#searchSheetBody');
   body.innerHTML = !q && !filtering
     ? `<div style="font-size:12.5px;font-weight:600;color:var(--hig-text-3);margin-bottom:8px;">巩义四校大家都在搜</div>
          <div class="hot-grid">
-           ${D.HOT_SEARCHES.map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
+           ${D.HOT_SEARCHES.filter((w) => !SCHOOL_CATALOG.some((s) => s.name === w)).map((w) => `<button type="button" class="filter-chip lg-tactile" data-hot-word="${esc(w)}">${esc(w)}</button>`).join('')}
          </div>`
     : matchedUsers.length || matches.length
     ? `${usersBlock}
@@ -696,13 +707,16 @@ function renderSearchSheet() {
                 <span>找到 ${matches.length} 条${q ? '相关' : ''}动态${scopeText ? `（${esc(scopeText)}）` : ''}</span>${clearScope}
               </div>
               <div class="feed-list x-timeline" style="margin:0 -16px;padding-bottom:8px">${shown.map((p) => renderPostCard(p, { mention: schoolMentionLabel(p, scope.school) })).join('')}</div>
-              ${rest > 0 ? `<button type="button" class="search-more-btn" data-search-more>再显示 ${Math.min(rest, SEARCH_PAGE)} 条（还有 ${rest} 条）</button>` : ''}`
-           : ''
+              ${rest > 0 ? `<button type="button" class="search-more-btn" data-search-more>再显示 ${Math.min(rest, SEARCH_PAGE)} 条（还有 ${rest} 条）</button>` : ''}
+              ${serverSearchFooter(rawQ, { rest })}`
+           : serverSearchFooter(rawQ, { rest })
        }`
+    : serverBusy
+    ? `<div class="empty-box" role="status">正在服务器上找包含「${esc(rawQ)}」的动态…</div>`
     : `<div class="empty-box">${
         q ? `没有找到包含「${esc(ui.searchQuery)}」的同学或动态` : '这个范围里还没有动态'
       }${scopeText ? `（范围：${esc(scopeText)}）` : ''}。${filtering ? '可以去掉学校或分类再找找。' : '换个关键词试试。'}
-        ${clearScope ? `<div style="margin-top:10px">${clearScope}</div>` : ''}</div>`;
+        ${clearScope ? `<div style="margin-top:10px">${clearScope}</div>` : ''}</div>${serverSearchFooter(rawQ)}`;
   if (changed) body.scrollTop = 0;
 }
 
