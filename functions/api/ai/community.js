@@ -9,7 +9,25 @@ const SYSTEM = [
   '只返回 JSON 对象。确定可以帮助时返回 {"decision":"reply","text":"简短回答"}，其他情况返回 {"decision":"skip"}。',
 ].join('\n');
 
-const reply = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
+const DEFAULT_SUPABASE_URL = 'https://aqwzuowsamushbyqclnx.supabase.co';
+
+function corsHeaders(request) {
+  return {
+    'access-control-allow-origin': request?.headers?.get('origin') || '*',
+    'access-control-allow-methods': 'POST, OPTIONS',
+    'access-control-allow-headers': 'authorization, apikey, content-type, x-campus-wakeup',
+    'access-control-max-age': '86400',
+  };
+}
+
+const reply = (status, body, request = null) =>
+  Response.json(body, {
+    status,
+    headers: {
+      'cache-control': 'no-store',
+      ...(request ? corsHeaders(request) : {}),
+    },
+  });
 const named =
   /(^|[^a-z0-9_@＠])[@＠](?:蓝色)?大肥鱼(?:\s*·\s*AI)?(?=$|[\s，。？！：；、,?!:;…（）]|请|帮|怎么|怎样|如何|为什么|能否|能不能|可以|这道题)/giu;
 const contact =
@@ -80,18 +98,28 @@ async function answer(job, env) {
     },
     15000
   );
+  const totalTokens = Number.isInteger(result?.usage?.total_tokens) && result.usage.total_tokens > 0
+    ? Math.min(20000, result.usage.total_tokens)
+    : 0;
+  const tokenField = totalTokens > 0 ? { p_tokens: totalTokens } : {};
   const choice = result?.choices?.[0];
-  if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') return { p_outcome: 'skip' };
+  if (choice?.finish_reason !== 'stop' || typeof choice.message?.content !== 'string') {
+    return { p_outcome: 'skip', ...tokenField };
+  }
   let response;
   try {
     response = JSON.parse(choice.message.content);
   } catch {
-    return { p_outcome: 'skip' };
+    return { p_outcome: 'skip', ...tokenField };
   }
-  if (response?.decision !== 'reply' || typeof response.text !== 'string') return { p_outcome: 'skip' };
+  if (response?.decision !== 'reply' || typeof response.text !== 'string') {
+    return { p_outcome: 'skip', ...tokenField };
+  }
   const text = normalize(response.text);
-  if (!safe(text) || [...text].length < 2 || [...text].length > 240) return { p_outcome: 'skip' };
-  return { p_outcome: 'reply', p_text: text };
+  if (!safe(text) || [...text].length < 2 || [...text].length > 240) {
+    return { p_outcome: 'skip', ...tokenField };
+  }
+  return { p_outcome: 'reply', p_text: text, ...tokenField };
 }
 
 function matches(header, key) {
@@ -103,22 +131,78 @@ function matches(header, key) {
 }
 
 export async function onRequest({ request, env = {} }) {
-  if (request.method !== 'POST') return reply(405, { ok: false });
-  const tick = env.CAMPUS_FISH_TRIGGER_SECRET;
-  if (typeof tick !== 'string' || tick.length < 32) return reply(503, { ok: false });
-  if (!matches(request.headers.get('authorization'), tick)) return reply(401, { ok: false });
-  const secret = env.CAMPUS_FISH_RPC_SECRET;
-  const base = String(env.SUPABASE_UPSTREAM_URL || '').replace(/\/+$/, '');
-  const key = env.SUPABASE_ANON_KEY;
-  if (
-    !key ||
-    !env.DEEPSEEK_API_KEY ||
-    !/^https:\/\/[a-z0-9.-]+$/i.test(base) ||
-    typeof secret !== 'string' ||
-    secret.length < 32 ||
-    secret === tick
-  )
-    return reply(503, { ok: false });
+  if (request.method === 'OPTIONS') {
+    return new Response(null, { status: 204, headers: corsHeaders(request) });
+  }
+  if (request.method !== 'POST') return reply(405, { ok: false }, request);
+
+  const authHeader = request.headers.get('authorization') || '';
+  const reqApiKey = (request.headers.get('apikey') || '').trim();
+  const isUserWakeup = request.headers.get('x-campus-wakeup') === '1' && Boolean(reqApiKey) && authHeader.startsWith('Bearer ');
+
+  let base;
+  let key;
+  let secret;
+
+  if (isUserWakeup) {
+    // 订阅/体验卡用户发完 @蓝色大肥鱼 评论后的即时唤醒通道：
+    // 复用已在线的 DEEPSEEK_API_KEY 与 CAMPUS_AI_LEDGER_SECRET，先核验调用者 JWT 与订阅资格，不接受任何客户端文本
+    base = String(env.SUPABASE_UPSTREAM_URL || DEFAULT_SUPABASE_URL).replace(/\/+$/, '');
+    key = String(env.SUPABASE_ANON_KEY || reqApiKey).trim();
+    secret = String(env.CAMPUS_FISH_RPC_SECRET || env.CAMPUS_AI_LEDGER_SECRET || '').trim();
+    if (!key || !env.DEEPSEEK_API_KEY || !/^https:\/\/[a-z0-9.-]+$/i.test(base) || secret.length < 32) {
+      return reply(503, { ok: false }, request);
+    }
+    let statusRes;
+    try {
+      const abort = new AbortController();
+      const timer = setTimeout(() => abort.abort(), 4600);
+      try {
+        statusRes = await fetch(base + '/rest/v1/rpc/campus_fish_status', {
+          method: 'POST',
+          redirect: 'error',
+          signal: abort.signal,
+          headers: { authorization: authHeader, apikey: key, 'content-type': 'application/json' },
+          body: '{}',
+        });
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return reply(502, { ok: false }, request);
+    }
+    if (statusRes.status === 401) {
+      statusRes.body?.cancel().catch(() => {});
+      return reply(401, { ok: false, code: 'AUTH_INVALID' }, request);
+    }
+    if (!statusRes.ok) {
+      statusRes.body?.cancel().catch(() => {});
+      return reply(502, { ok: false }, request);
+    }
+    const fishStatus = await statusRes.json().catch(() => null);
+    if (!fishStatus || fishStatus.mentions !== true || fishStatus.can_use !== true) {
+      return reply(403, { ok: false, code: 'SUBSCRIPTION_REQUIRED' }, request);
+    }
+  } else {
+    // 定时调度器模式（保持与既有安全契约 100% 一致）
+    const tick = env.CAMPUS_FISH_TRIGGER_SECRET;
+    if (typeof tick !== 'string' || tick.length < 32) return reply(503, { ok: false });
+    if (!matches(authHeader, tick)) return reply(401, { ok: false });
+    secret = env.CAMPUS_FISH_RPC_SECRET;
+    base = String(env.SUPABASE_UPSTREAM_URL || '').replace(/\/+$/, '');
+    key = env.SUPABASE_ANON_KEY;
+    if (
+      !key ||
+      !env.DEEPSEEK_API_KEY ||
+      !/^https:\/\/[a-z0-9.-]+$/i.test(base) ||
+      typeof secret !== 'string' ||
+      secret.length < 32 ||
+      secret === tick
+    )
+      return reply(503, { ok: false });
+  }
+
+  const corsReq = isUserWakeup ? request : null;
   const rpc = (name, params) =>
     fetchJSON(base + '/rest/v1/rpc/campus_fish_' + name, 'Bearer ' + key, { p_secret: secret, ...params }, 4600, {
       apikey: key,
@@ -149,8 +233,8 @@ export async function onRequest({ request, env = {} }) {
     );
     // 响应不含帖子、模型返回值、任务凭据或上游错误。未能确认提交的租约由数据库回收。
     const ok = !outcomes.some((o) => o.status === 'rejected') && !counts.failed && !counts.waiting;
-    return reply(ok ? 200 : 502, { ok, claimed: jobs.length, ...counts });
+    return reply(ok ? 200 : 502, { ok, claimed: jobs.length, ...counts }, corsReq);
   } catch {
-    return reply(502, { ok: false });
+    return reply(502, { ok: false }, corsReq);
   }
 }

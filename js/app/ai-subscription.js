@@ -252,6 +252,7 @@ async function celebrateAiOrderPaid() {
     notifyToast('🎉 已到账！每日 100 万 tok + 3 会话 + 专属蓝标称号已开通', 'green');
   }
   const me = getActiveUser();
+  if (typeof socialPoll !== 'undefined' && socialPoll.at) socialPoll.at.fish = 0;
   const [st] = await Promise.all([
     Cloud.fetchAiStatus().catch(() => null),
     me && Cloud.fetchProfile ? Cloud.fetchProfile(me.id).catch(() => null) : Promise.resolve(null),
@@ -626,8 +627,8 @@ function renderAiSubBody() {
           <div class="ai-perk-item"><span>💬</span><span>多会话扩容（3 / 5 / 8 / 12 个）</span></div>
           <div class="ai-perk-item"><span>🧠</span><span>深度思考（中/高双档可调）</span></div>
           <div class="ai-perk-item"><span>🎭</span><span>角色扮演全套模板 + 自定义人设</span></div>
+          <div class="ai-perk-item"><span>📣</span><span>评论区 @蓝色大肥鱼 公开助答（Grok 同款）</span></div>
           <div class="ai-perk-item"><span class="title-badge-icon blue-seal" style="margin:0;width:16px;height:16px">${renderBadgeSvg('ai_plus')}</span><span>赠送 X 风格专属蓝标称号</span></div>
-          <div class="ai-perk-item"><span>🎁</span><span>免费 10万/周 + 邀请 50万体验卡照常</span></div>
         </div>
       </div>
 

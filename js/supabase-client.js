@@ -505,7 +505,61 @@
       mentions: flags?.mentions === true,
       proactive: flags?.proactive === true,
       waitSeconds: Math.max(60, Math.min(3600, Number(flags?.wait_seconds) || 600)),
+      subscriberOnly: flags?.subscriber_only === true,
+      hasEntitlement: flags?.has_entitlement !== false,
+      canUse: flags?.can_use !== false,
+      remainingTokens: Number(flags?.remaining_tokens || 0),
     };
+  }
+
+  // 订阅 / 体验卡用户在评论区 @蓝色大肥鱼 后即时唤醒边缘助答（复用登录态与账本密钥，不传任何不受信任文本）
+  async function wakeCommunityFish(retriedAuth = false) {
+    const cfg = getConfig();
+    const sess = getSession();
+    if (!sess || !sess.access_token || !cfg.anonKey) return null;
+    const endpoints = buildAiEndpoints().map((u) => u.replace(/\/api\/ai\/chat$/, '/api/ai/community'));
+    let res = null;
+    for (let i = 0; i < endpoints.length; i++) {
+      try {
+        const r = await fetch(endpoints[i], {
+          method: 'POST',
+          headers: {
+            apikey: cfg.anonKey,
+            Authorization: `Bearer ${sess.access_token}`,
+            'Content-Type': 'application/json',
+            'x-campus-wakeup': '1',
+          },
+          body: '{}',
+        });
+        const rct = (r.headers.get('content-type') || '').toLowerCase();
+        const isGeoBlock = (r.status === 401 || r.status === 403) && rct.includes('text/html');
+        if ((r.status === 502 || r.status === 503 || r.status === 504 || isGeoBlock) && i < endpoints.length - 1) {
+          res = r;
+          continue;
+        }
+        res = r;
+        break;
+      } catch {}
+    }
+    if (!res) return null;
+    if (res.status === 401 && !retriedAuth) {
+      const refreshed = await refreshSession();
+      if (refreshed && refreshed.access_token) return wakeCommunityFish(true);
+    }
+    try {
+      return await res.json();
+    } catch {
+      return null;
+    }
+  }
+
+  async function fetchMilestoneNotice() {
+    try {
+      const rows = await requestJson('/rest/v1/campus_settings?key=eq.milestone_notice&select=value&limit=1', { auth: false });
+      return rows && rows[0] && rows[0].value ? rows[0].value : null;
+    } catch {
+      return null;
+    }
   }
 
   async function removeFriendship(friendshipId) {
@@ -1285,6 +1339,8 @@
     resolvePostMedia,
     fetchMentions,
     fetchFishStatus,
+    wakeCommunityFish,
+    fetchMilestoneNotice,
     rpc,
     previewInvitation,
     mutationId,

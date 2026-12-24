@@ -185,3 +185,81 @@ test('拒绝异常批次，空队列没有模型流量', async (t) => {
     t.mock.restoreAll();
   }
 });
+
+test('订阅用户即时唤醒复用账本密钥、校验资格并回传真实消耗 token', async (t) => {
+  const ledgerEnv = {
+    CAMPUS_AI_LEDGER_SECRET: randomUUID(),
+    DEEPSEEK_API_KEY: 'test-only-model',
+    SUPABASE_UPSTREAM_URL: 'https://db.example.test',
+  };
+  const finished = [];
+  t.mock.method(globalThis, 'fetch', async (url, init) => {
+    if (url === 'https://db.example.test/rest/v1/rpc/campus_fish_status') {
+      assert.equal(init.headers.authorization, 'Bearer user-jwt');
+      assert.equal(init.headers.apikey, 'pub-anon-key');
+      return Response.json({ mentions: true, proactive: false, subscriber_only: true, can_use: true });
+    }
+    if (url === 'https://db.example.test/rest/v1/rpc/campus_fish_claim') {
+      assert.equal(JSON.parse(init.body).p_secret, ledgerEnv.CAMPUS_AI_LEDGER_SECRET);
+      return Response.json([job('二次函数顶点怎么求？', '@蓝色大肥鱼 讲讲配方法')]);
+    }
+    if (url === 'https://api.deepseek.com/chat/completions') {
+      return Response.json({
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify({ decision: 'reply', text: '先把二次项系数提出来，再配成完全平方式就能看出顶点。' }) } }],
+        usage: { total_tokens: 412 },
+      });
+    }
+    assert.equal(url, 'https://db.example.test/rest/v1/rpc/campus_fish_finish');
+    finished.push(JSON.parse(init.body));
+    return Response.json({ state: 'posted' });
+  });
+
+  const res = await onRequest({
+    env: ledgerEnv,
+    request: new Request('https://edge.example.test/api/ai/community', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer user-jwt',
+        apikey: 'pub-anon-key',
+        'x-campus-wakeup': '1',
+      },
+      body: '{}',
+    }),
+  });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.posted, 1);
+  assert.equal(finished.length, 1);
+  assert.equal(finished[0].p_tokens, 412);
+});
+
+test('未订阅用户的即时唤醒被 403 拦截，不会领取或消耗模型', async (t) => {
+  const ledgerEnv = {
+    CAMPUS_AI_LEDGER_SECRET: randomUUID(),
+    DEEPSEEK_API_KEY: 'test-only-model',
+    SUPABASE_UPSTREAM_URL: 'https://db.example.test',
+  };
+  let claims = 0;
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (url.endsWith('/campus_fish_status')) {
+      return Response.json({ mentions: true, subscriber_only: true, can_use: false });
+    }
+    claims++;
+    return Response.json([]);
+  });
+  const res = await onRequest({
+    env: ledgerEnv,
+    request: new Request('https://edge.example.test/api/ai/community', {
+      method: 'POST',
+      headers: {
+        authorization: 'Bearer free-user-jwt',
+        apikey: 'pub-anon-key',
+        'x-campus-wakeup': '1',
+      },
+      body: '{}',
+    }),
+  });
+  assert.equal(res.status, 403);
+  assert.equal((await res.json()).code, 'SUBSCRIPTION_REQUIRED');
+  assert.equal(claims, 0);
+});

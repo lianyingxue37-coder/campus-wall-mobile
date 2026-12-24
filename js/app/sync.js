@@ -290,18 +290,132 @@ async function syncSocialData(force = false) {
 async function syncCloudConfig() {
   if (IN_SHOWCASE || !Cloud || !Cloud.getConfig().enabled) return;
   try {
-    const [words, rel] = await Promise.all([
+    const [words, rel, milestone] = await Promise.all([
       Cloud.fetchSensitiveWords ? Cloud.fetchSensitiveWords() : Promise.resolve([]),
       Cloud.fetchAppRelease ? Cloud.fetchAppRelease() : Promise.resolve(null),
+      Cloud.fetchMilestoneNotice ? Cloud.fetchMilestoneNotice() : Promise.resolve(null),
     ]);
     if (words && words.length && Mod && Mod.setCustomWords) {
       Mod.setCustomWords(words);
+    }
+    if (milestone && typeof milestone === 'object') {
+      ui.cloudMilestone = milestone;
     }
     if (rel && rel.latestVersion) {
       ui.latestRelease = rel;
       maybePromptUpdate(rel, false);
     }
+    maybeShowMilestoneNotice();
   } catch {}
+}
+
+// ─── 每更新 5 个版本的应用内重要更新内容公告（Milestone What's New）─────
+// 规则：每当 APP_RELEASE_SEQ 达到 5 的倍数（第 60 / 65 / 70 版……）时自动面向全体用户弹出一次汇总公告；
+// 每次里程碑发布前必须提前把公告正文告示站长确认后再将 published 置为 true。
+const MILESTONE_SEEN_KEY = 'campus_wall_seen_milestone_seq_v1';
+const MILESTONE_ANNOUNCEMENTS = {
+  60: {
+    seq: 60,
+    versionRange: 'v2.15 → v2.17+',
+    badge: '每 5 版重要更新汇总 · 预告草稿',
+    title: '纸飞机阶段性重大升级',
+    subtitle: '近期 5 个版本最值得体验的核心新功能',
+    published: false, // 到达第 60 版且经站长确认文案后改为 true 正式自动弹出
+    items: [
+      { icon: '🐟', title: '蓝色大肥鱼切换官方 DeepSeek-V4.1-Flash', desc: '随聊轻快流畅，数理/代码自动轻量思考，订阅深度思考支持中/高双档可调。' },
+      { icon: '📣', title: '评论区 @蓝色大肥鱼 公开助答（Grok 同款）', desc: '订阅与体验卡用户在公开帖下 @大肥鱼，2～4 秒即时回复，直接从个人额度池结算。' },
+      { icon: '🎭', title: '角色扮演剧场 + 四档全新订阅体系', desc: '8 套精选校园角色模板与自定义人设，Plus（¥1.9 起）至 Ultra 全面解锁多会话与蓝标。' },
+      { icon: '📚', title: '个人足迹、账号收藏与单帖直达', desc: '动态分页更轻快，分享帖子链接可直接定位原帖，收藏与足迹跨设备同步。' },
+    ],
+    footer: '感谢子华、三彩、一初、四初每一位同学的陪伴，遇到建议随时可在设置里反馈。',
+  },
+};
+
+function getNextMilestoneSeq() {
+  return APP_RELEASE_SEQ % MILESTONE_STEP === 0
+    ? APP_RELEASE_SEQ
+    : APP_RELEASE_SEQ + (MILESTONE_STEP - (APP_RELEASE_SEQ % MILESTONE_STEP));
+}
+
+function resolveMilestoneNotice(forPreview = false) {
+  const cloud = ui.cloudMilestone;
+  if (cloud && cloud.published === true && Number(cloud.seq) > 0 && Array.isArray(cloud.items) && cloud.items.length) {
+    if (forPreview || (Number(cloud.seq) % MILESTONE_STEP === 0 && APP_RELEASE_SEQ >= Number(cloud.seq))) {
+      return cloud;
+    }
+  }
+  const targetSeq = getNextMilestoneSeq();
+  const local = MILESTONE_ANNOUNCEMENTS[APP_RELEASE_SEQ] || MILESTONE_ANNOUNCEMENTS[targetSeq];
+  if (!local) return null;
+  if (forPreview) return local;
+  if (APP_RELEASE_SEQ % MILESTONE_STEP === 0 && local.seq === APP_RELEASE_SEQ && local.published === true) {
+    return local;
+  }
+  return null;
+}
+
+function openMilestoneModal(notice, { preview = false } = {}) {
+  const modal = $('#milestoneModal');
+  if (!modal || !notice) return;
+  const badgeEl = $('#milestoneModalBadge');
+  const titleEl = $('#milestoneModalTitle');
+  const subEl = $('#milestoneModalSub');
+  const listEl = $('#milestoneModalList');
+  const footEl = $('#milestoneModalFooter');
+  if (badgeEl) badgeEl.textContent = preview && !notice.published ? `${notice.badge || '里程碑预告'}（第 ${notice.seq} 版生效）` : (notice.badge || `第 ${notice.seq} 版重要更新公告`);
+  if (titleEl) titleEl.textContent = notice.title || '纸飞机重要更新公告';
+  if (subEl) subEl.textContent = notice.subtitle || `${notice.versionRange || `v${APP_VERSION}`} · 每 5 版汇总`;
+  if (listEl) {
+    listEl.innerHTML = (notice.items || [])
+      .map(
+        (it) => `
+          <div class="milestone-item">
+            <span class="milestone-item-icon" aria-hidden="true">${esc(it.icon || '✨')}</span>
+            <div class="milestone-item-body">
+              <strong>${esc(it.title || '')}</strong>
+              <p>${esc(it.desc || '')}</p>
+            </div>
+          </div>`
+      )
+      .join('');
+  }
+  if (footEl) {
+    footEl.textContent = notice.footer || '';
+    footEl.hidden = !notice.footer;
+  }
+  modal.dataset.seq = String(notice.seq || '');
+  modal.dataset.preview = preview ? '1' : '0';
+  modal.hidden = false;
+  modal.classList.remove('hidden');
+}
+
+function closeMilestoneModal() {
+  const modal = $('#milestoneModal');
+  if (!modal) return;
+  const seq = Number(modal.dataset.seq || 0);
+  if (seq > 0 && modal.dataset.preview !== '1') {
+    try {
+      localStorage.setItem(MILESTONE_SEEN_KEY, String(seq));
+    } catch {}
+  }
+  modal.hidden = true;
+  modal.classList.add('hidden');
+}
+
+function maybeShowMilestoneNotice() {
+  if (IN_SHOWCASE) return;
+  // 若正在展示强更/新版本弹窗或处于登录引导页，不叠加打扰
+  const updateModal = $('#updateModal');
+  if (updateModal && !updateModal.hidden) return;
+  if (ui.activeSheet === 'authSheet') return;
+  const notice = resolveMilestoneNotice(false);
+  if (!notice || !notice.seq) return;
+  let seen = 0;
+  try {
+    seen = Number(localStorage.getItem(MILESTONE_SEEN_KEY) || 0);
+  } catch {}
+  if (seen >= Number(notice.seq)) return;
+  openMilestoneModal(notice, { preview: false });
 }
 
 function showUpdatePill(text) {

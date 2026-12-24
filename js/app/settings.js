@@ -313,6 +313,13 @@ function renderSettingsSheet() {
                </div>`
           : ''
       }
+        <div class="setting-row" style="cursor:pointer" id="milestoneNoticeRow">
+          <div>
+            <div class="setting-label">重要更新内容公告</div>
+            <div class="setting-sub">每更新 ${MILESTONE_STEP} 个版本自动汇总推送 · 当前第 ${APP_RELEASE_SEQ} 版（下次：第 ${getNextMilestoneSeq()} 版）</div>
+          </div>
+          <span style="font-size:13px;color:var(--hig-blue);font-weight:600">查看 ›</span>
+        </div>
         <div class="setting-row" style="cursor:pointer" id="checkUpdateRow">
           <div>
             <div class="setting-label">检查应用更新</div>
@@ -449,6 +456,21 @@ function handleSettingsClick(e) {
   if (e.target.closest('#toggleGuidelineRow')) {
     ui.settingsGuidelineOpen = !ui.settingsGuidelineOpen;
     renderSettingsSheet();
+    return true;
+  }
+  if (e.target.closest('#milestoneNoticeRow')) {
+    const notice = typeof resolveMilestoneNotice === 'function' ? resolveMilestoneNotice(true) : null;
+    if (notice) openMilestoneModal(notice, { preview: !notice.published || APP_RELEASE_SEQ < notice.seq });
+    else notifyToast(`每更新 ${MILESTONE_STEP} 个版本汇总推送一次重要公告`, 'blue');
+    return true;
+  }
+  if (e.target.closest('#milestoneCloseBtn') || e.target.id === 'milestoneModal') {
+    if (typeof closeMilestoneModal === 'function') closeMilestoneModal();
+    return true;
+  }
+  if (e.target.closest('#milestoneSubBtn')) {
+    if (typeof closeMilestoneModal === 'function') closeMilestoneModal();
+    if (typeof openAiSubSheet === 'function') openAiSubSheet();
     return true;
   }
   if (e.target.closest('#checkUpdateRow')) {

@@ -205,6 +205,33 @@ async function submitComment(e) {
   refreshCurrentTab();
   fx('send');
   flyPaperPlane($('#commentForm .send-circle-btn'));
+
+  // 订阅 / 体验卡用户点名 @蓝色大肥鱼：静默即时唤醒边缘助答，2～4 秒内把 AI 回复刷入评论区
+  const mentionedFish = !IN_SHOWCASE && !newComment.isAnonymous && typeof FISH_MENTION_RE !== 'undefined' && FISH_MENTION_RE.test(text);
+  if (mentionedFish && typeof canMentionFish === 'function' && canMentionFish(post)) {
+    if (typeof canUseFishMentions === 'function' && canUseFishMentions() && Cloud && Cloud.wakeCommunityFish) {
+      notifyToast('评论已送达 · 蓝色大肥鱼正在组织回复…', 'blue');
+      const targetPostId = post.id;
+      Cloud.wakeCommunityFish()
+        .then(async (res) => {
+          if (res && res.posted > 0) {
+            await syncFromCloud(true).catch(() => {});
+            if (typeof refreshAiStatus === 'function') refreshAiStatus().catch(() => {});
+            if (ui.activeSheet === 'detailSheet' && ui.detailPostId === targetPostId) {
+              openDetailSheet(targetPostId);
+            }
+            fx('like');
+            notifyToast('🐟 蓝色大肥鱼已在评论区回复！', 'green');
+          }
+        })
+        .catch(() => {});
+      return;
+    }
+    if (ui.fishStatus?.subscriberOnly) {
+      notifyToast('评论已送达（开通订阅或体验卡后，@蓝色大肥鱼 才会自动回复哦）', 'orange');
+      return;
+    }
+  }
   notifyToast('评论已送达', 'blue');
 }
 

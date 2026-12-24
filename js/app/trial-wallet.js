@@ -44,7 +44,7 @@ function renderTrialWallet() {
     ? `<strong class="trial-sum">${trialBalance(active.remaining_tokens)}</strong>
        <p>${paid?'优先使用订阅额度，体验卡仍在计时。':'剩余额度 · '}${trialDate(active.expires_at)} 到期（北京时间）</p>`
     : `<strong class="trial-sum">3 天 <span>合计 50 万 tok</span></strong>
-       <p>手动启用后开始计时，仅增加随聊额度。</p>`;
+       <p>手动启用后开始计时，支持大肥鱼随聊与评论区 @大肥鱼 助答。</p>`;
 
   return `<section id="trialWallet" aria-label="大肥鱼体验卡包" class="trial-wallet">
       <div class="trial-heading"><b>我的卡包</b><span>${ready.length} 张待使用</span></div>
@@ -71,7 +71,7 @@ async function activateTrial(cardId) {
   try {
     const accepted = await window.confirmCampusAction({
       title:'现在使用 3 天体验卡？',
-      detail:'从现在起计时 72 小时，合计可用 50 万 tok。先用卡内额度，用完或到期后自动回到免费周额度。体验卡不含订阅特权。',
+      detail:'从现在起计时 72 小时，合计可用 50 万 tok，可用于大肥鱼随聊和评论区 @蓝色大肥鱼 助答（先用卡内额度，用完或到期后自动回到免费周额度）。',
       accept:'立即使用',
     });
     if (!accepted || !sameOwner() || ui.activeSheet !== 'aiSubSheet') return;
@@ -84,6 +84,8 @@ async function activateTrial(cardId) {
       if (!sameOwner()) return;
       if (result?.ok) {
         fx('like');
+        if (typeof socialPoll !== 'undefined' && socialPoll.at) socialPoll.at.fish = 0;
+        if (typeof syncFishStatus === 'function') void syncFishStatus(uid);
         message = `体验卡已启用，${trialDate(result.expires_at)} 到期（北京时间）。`;
       } else {
         message = ({

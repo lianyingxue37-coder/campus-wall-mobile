@@ -118,12 +118,13 @@ const CampusInvites = (() => {
     return `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${lines[name]}</svg>`;
   }
   function stats(d) {
-    const count = Math.min(3, Math.max(0,Number(d.earned)||0));
-    return `<div class="flight-stat"><b>本月已得 ${count} / 3 张</b>
+    const limit = Number(d.lifetime_limit) || Number(d.monthly_limit) || 3;
+    const count = Math.min(limit, Math.max(0, Number(d.earned) || 0));
+    return `<div class="flight-stat"><b>累计已得 ${count} / ${limit} 张（每号限 ${limit} 次）</b>
       <span class="flight-meter" aria-hidden="true">${[1,2,3].map(n=>`<i class="${count>=n?'filled':''}"></i>`).join('')}</span>
       <button type="button" class="flight-inline" data-invite="wallet">我的卡包 ${icon('chevron')}</button>
     </div>
-    ${count===3?'<p class="flight-limit">本月 3 张已领满，下月 1 日起再邀请会继续得卡</p>':''}`;
+    ${count>=limit?`<p class="flight-limit">本账号 ${limit} 张邀请体验卡已全部领满（终身限 ${limit} 次）</p>`:''}`;
   }
 
   function progress(v) {
@@ -139,10 +140,10 @@ const CampusInvites = (() => {
       ${d.completed?`<p>${Number(d.completed)} 位同学已发出第一条内容</p>`:''}
       ${waiting.map(p=>`<p><b>${esc(p.label)}</b> 等 TA 发第一条帖子或评论</p>`).join('')}
       ${Number(d.pending)>waiting.length?'只展示最近 12 位待发言的同学。':''}
-      ${Number(d.full)>0?`<p>本月满额未发卡 ${Number(d.full)} 张，不会补发。</p>`:''}
-      ${Number(d.muted)>0?`<p>本月禁言期间未发卡 ${Number(d.muted)} 张。</p>`:''}
+      ${Number(d.full)>0?`<p>超出终身 3 张上限未发卡 ${Number(d.full)} 张，不会补发。</p>`:''}
+      ${Number(d.muted)>0?`<p>禁言期间未发卡 ${Number(d.muted)} 张。</p>`:''}
       ${!d.completed&&!d.pending?'<p>还没有同学通过你的链接注册。</p>':''}
-      <p>名额每月 1 日按北京时间重置。禁言期间不发卡。你看不到同学发了哪条内容。</p>
+      <p>每个账号终身最多领取 3 张邀请体验卡（共 150 万 tok），领满后不再按月刷新。禁言期间不发卡。你看不到同学发了哪条内容。</p>
     </div>`;
   }
 

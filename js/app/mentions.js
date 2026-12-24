@@ -8,6 +8,8 @@
 'use strict';
 
 const MAX_MENTIONS = 5;
+const FISH_MENTION_RE =
+  /(^|[^a-z0-9_@＠])[@＠](?:蓝色)?大肥鱼(?:\s*·\s*AI)?(?=$|[\s，。？！：；、,?!:;…（）]|请|帮|怎么|怎样|如何|为什么|能否|能不能|可以|这道题)/iu;
 const mentionState = { postId: '', picks: new Map(), options: [], active: 0, token: null };
 
 // 换帖子或发出去以后清空
@@ -32,6 +34,25 @@ function paintReplyChip() {
   } else if (input.placeholder.startsWith('回复 ')) {
     input.placeholder = COMMENT_PLACEHOLDER;
   }
+}
+
+// 当前账号是否拥有「评论区 @蓝色大肥鱼」订阅 / 体验卡资格且余额充足
+function canUseFishMentions() {
+  if (ui.fishStatus?.mentions !== true) return false;
+  if (ui.fishStatus?.subscriberOnly === true) return ui.fishStatus?.canUse === true;
+  return true;
+}
+
+function promptFishSubRequired() {
+  fx('warn');
+  const hasEnt = ui.fishStatus?.hasEntitlement === true;
+  notifyToast(
+    hasEnt
+      ? '当前套餐/体验卡剩余额度不足，补充额度后即可在评论区 @蓝色大肥鱼'
+      : '评论区 @蓝色大肥鱼 为订阅与体验卡专属（扣个人额度），开通 Plus 或领体验卡即可召唤',
+    'orange'
+  );
+  if (typeof openAiSubSheet === 'function') openAiSubSheet();
 }
 
 // UI 与数据库 open_post / opted_out 对齐。未知或尚未启用服务时仍可正常 @ 同学。
@@ -66,6 +87,10 @@ function startReply(commentId) {
   if (ui.replyTarget?.isAi) cancelCommentReply();
   if (target.isAi) {
     if (!canMentionFish(post) || !input) return;
+    if (!canUseFishMentions()) {
+      promptFishSubRequired();
+      return;
+    }
     // 楼中楼的 reply_to 本身不唤醒模型。只在明确点「@ 追问」时补上可删除的点名。
     const prefix = /^[@＠](蓝色)?大肥鱼(?:\s|$)/u.test(input.value) ? '' : '@蓝色大肥鱼 ';
     input.value = prefix + input.value;
@@ -149,7 +174,13 @@ function paintMentionPicker() {
     ? opts.map((o, i) => `
         <button type="button" role="option" id="mentionOpt${i}" class="mention-option${i === mentionState.active ? ' is-active' : ''}"
           aria-selected="${i === mentionState.active}" data-mention-pick="${i}">
-          <span class="mention-at" aria-hidden="true">@</span>${esc(o.name)}${o.isAi ? ' <span class="ai-comment-pill">AI 助答</span>' : ''}
+          <span class="mention-at" aria-hidden="true">@</span>${esc(o.name)}${
+            o.isAi
+              ? canUseFishMentions()
+                ? ' <span class="ai-comment-pill">AI 助答</span>'
+                : ' <span class="ai-comment-pill locked">🔒 订阅/体验卡专属</span>'
+              : ''
+          }
         </button>`).join('')
     : '<p class="mention-empty">没有找到这个同学。能 @ 的是你的好友和这条帖子里实名发言的人</p>';
   if (opts[mentionState.active]) input.setAttribute('aria-activedescendant', `mentionOpt${mentionState.active}`);
@@ -180,6 +211,11 @@ function pickMention(index) {
   const token = mentionState.token;
   if (!option || !input || !token) return;
   if (option.isAi && !canMentionFish(appState.posts.find((p) => p.id === ui.detailPostId))) return closeMentionPicker();
+  if (option.isAi && !canUseFishMentions()) {
+    closeMentionPicker();
+    promptFishSubRequired();
+    return;
+  }
   // 真人昵称恰好与机器人重名时，插入不会命中服务端点名规则的区分后缀。
   const suffix = !option.isAi && /^(蓝色)?大肥鱼(?:\s*·\s*AI)?$/iu.test(option.name) ? '·同学' : '';
   const insert = `@${option.name}${suffix} `;
