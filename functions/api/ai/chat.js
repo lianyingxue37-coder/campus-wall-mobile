@@ -1,8 +1,9 @@
 /**
- * 纸飞机校园墙（子华 × 三彩）·「蓝色大肥鱼」DeepSeek 大模型纯文字对话边缘接口 (/api/ai/chat)
+ * 纸飞机校园墙（四校联校）·「蓝色大肥鱼」DeepSeek-V4.1-Flash（deepseek-flash）纯文字对话边缘接口 (/api/ai/chat)
  * - 兼容 Cloudflare Pages 与腾讯云 EdgeOne Pages
  * - DeepSeek API Key 仅存在服务端环境变量（DEEPSEEK_API_KEY），绝不暴露前端
- * - 按真实 Token 额度计量：Free 每周 100,000 tok（周一 0 点刷新），升级订阅后每天 1,000,000 tok（每日 0 点刷新）
+ * - 按真实 Token 额度计量：Free 每周 100,000 tok（周一 0 点刷新），订阅按套餐档位周期额度计量
+ * - 官方 deepseek-flash 分级推理：日常随聊/角色扮演关闭思考，数理/代码自动 low 档提档，深度思考支持 medium/high 封顶
  * - 调用前预留额度，按 DeepSeek 的流式 usage 结算并回传剩余额度
  */
 
@@ -34,7 +35,7 @@ const ROLEPLAY_NAME_MAX = 12;
 const ROLEPLAY_PERSONA_MIN = 10;
 const ROLEPLAY_PERSONA_MAX = 500;
 
-// 识别计算/数理化/代码类问题：平时聊天默认走 chat，遇到此类问题自动小幅提档（配置 AI_MODEL_STEM 时走 low 档推理）
+// 识别计算/数理化/代码类问题：平时聊天默认走非思考流畅模式，遇到此类问题自动小幅提档至 low 档轻量思考
 const STEM_CODE_RE = /```|(?:python|javascript|typescript|html|css|sql|java|c\+\+|react|node\.js|代码|编程|函数|算法|报错|bug|调试|方程|不等式|二次函数|勾股|几何|求证|证明|因式分解|化简|计算题|物理|化学|电路|力学|压强|浮力|相对分子质量|化学方程式)|(?:\d+\s*[\+\-\*\/=×÷\^]\s*\d+)/i;
 
 function isStemOrCodePrompt(messages) {
@@ -203,9 +204,14 @@ export async function onRequest(context) {
 
   const encoder = new TextEncoder();
   const thinkLevel = normalizeThinkLevel(body && body.deepThinkLevel);
+  const isStemCandidate = !body.deepThink && !roleplay && isStemOrCodePrompt(cleanMessages);
   const inputChars = cleanMessages.reduce((total, message) => total + message.content.length, systemPrompt.length);
   const inputBudget = Math.ceil(inputChars * 1.2) + 24 * cleanMessages.length + 64;
-  const reservedTokens = inputBudget + (body.deepThink ? (thinkLevel === 'high' ? 2400 : 1800) : 1000);
+  const reservedTokens = inputBudget + (
+    body.deepThink
+      ? (thinkLevel === 'high' ? 2400 : 1800)
+      : (isStemCandidate ? 1600 : 1000)
+  );
 
   const attemptId = globalThis.crypto?.randomUUID?.();
   let scoped = Boolean(attemptId);
@@ -314,9 +320,11 @@ export async function onRequest(context) {
     });
   }
 
-  // 2. 智能模型路由：
-  //    - 普通随聊走 chat；计算/代码类自动小幅提档（若配了 AI_MODEL_STEM 如 4.1-flash 则带 reasoning_effort: low）
-  //    - 深度思考仅订阅可用，支持中档（medium）/ 高档（high）可调，绝不超过官方 high 档
+  // 2. 官方 DeepSeek-V4.1-Flash（deepseek-flash）分级推理路由：
+  //    - 普通随聊 / 角色扮演：deepseek-flash 关闭思考（thinking: disabled, reasoning_effort: none）
+  //    - 计算 / 数理化 / 代码题：自动小幅提档至轻量思考（thinking: enabled, reasoning_effort: low）
+  //    - 深度思考（订阅专属）：支持中档（medium）/ 高档（high）可调，严格封顶官方 high 档，绝不超过 high（不传 max）
+  //    - 仍保留 AI_MODEL_CHAT / AI_MODEL_STEM / AI_MODEL_DEEP / AI_REASONING_API_URL / AI_REASONING_API_KEY 环境变量覆盖能力
   const wantDeep = Boolean(body && body.deepThink && quota.is_sub);
   const stemBoost = !wantDeep && !roleplay && isStemOrCodePrompt(cleanMessages);
   const customReasoningUrl = String(env?.AI_REASONING_API_URL || '').trim();
@@ -327,32 +335,35 @@ export async function onRequest(context) {
 
   let upstreamUrl = DEEPSEEK_API;
   let upstreamKey = dsKey;
-  let model = customChatModel || 'deepseek-chat';
-  let reasoningEffort = '';
+  let model = customChatModel || 'deepseek-flash';
+  let thinkingType = 'disabled';
+  let reasoningEffort = 'none';
   let maxTokens = 1000;
   let temperature = 0.82;
 
   if (wantDeep) {
-    model = customDeepModel || 'deepseek-reasoner';
+    model = customDeepModel || 'deepseek-flash';
+    thinkingType = 'enabled';
+    reasoningEffort = thinkLevel; // 经 normalizeThinkLevel 严格限定 'medium' | 'high'，封顶 high
     maxTokens = thinkLevel === 'high' ? 3200 : 2000;
     temperature = undefined;
     if (customDeepModel) {
-      reasoningEffort = thinkLevel; // 严格限定 'medium' | 'high'
       if (customReasoningUrl) upstreamUrl = customReasoningUrl;
       if (customReasoningKey) upstreamKey = customReasoningKey;
     }
   } else if (stemBoost) {
-    maxTokens = 1400;
-    temperature = 0.55;
+    model = customStemModel || 'deepseek-flash';
+    thinkingType = 'enabled';
+    reasoningEffort = 'low';
+    maxTokens = 1600;
+    temperature = undefined;
     if (customStemModel) {
-      model = customStemModel;
-      reasoningEffort = 'low';
       if (customReasoningUrl) upstreamUrl = customReasoningUrl;
       if (customReasoningKey) upstreamKey = customReasoningKey;
     }
   }
 
-  const finalSystemPrompt = wantDeep && !customDeepModel
+  const finalSystemPrompt = wantDeep
     ? `${systemPrompt}\n\n【深度思考档位：${thinkLevel === 'high' ? '高档（请进行完整严密的逐步推导与边界验证）' : '中档（请保持清晰高效的推理节奏，重点讲透核心步骤）'}】`
     : systemPrompt;
 
@@ -362,8 +373,9 @@ export async function onRequest(context) {
     stream: true,
     stream_options: { include_usage: true },
     max_tokens: maxTokens,
+    thinking: { type: thinkingType },
+    reasoning_effort: reasoningEffort,
     ...(temperature !== undefined ? { temperature } : {}),
-    ...(reasoningEffort ? { reasoning_effort: reasoningEffort } : {}),
   };
 
   if (clientSignal?.aborted) {
@@ -475,6 +487,8 @@ export async function onRequest(context) {
     'x-ai-limit-tokens': String(quota.limit_tokens ?? ''),
     'x-ai-period': String(quota.period || 'week'),
     'x-ai-sub': quota.is_sub ? '1' : '0',
+    'x-ai-model': model,
+    'x-ai-effort': reasoningEffort,
     ...corsHeaders(request),
   });
 

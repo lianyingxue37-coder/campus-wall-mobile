@@ -29,7 +29,12 @@ function mockChat(t, upstream, options = {}) {
     if (url.endsWith('/campus_ai_reserve_attempt') || url.endsWith('/campus_ai_reserve')) {
       reservations.push(JSON.parse(init.body));
       if (options.reserve) return options.reserve(url);
-      return Response.json({ ok: true, remaining_tokens: 40000, limit_tokens: 100000 });
+      return Response.json({
+        ok: true,
+        remaining_tokens: 40000,
+        limit_tokens: 100000,
+        is_sub: Boolean(options.isSub),
+      });
     }
     if (url.endsWith('/campus_ai_settle')) {
       settlements.push(JSON.parse(init.body));
@@ -47,6 +52,8 @@ function mockChat(t, upstream, options = {}) {
       requestId: options.noRequestId ? undefined : REQUEST_ID,
       messages: options.messages || [{ role: 'user', content: '你好' }],
       ...(options.roleplay ? { roleplay: options.roleplay } : {}),
+      ...(options.deepThink ? { deepThink: true } : {}),
+      ...(options.deepThinkLevel !== undefined ? { deepThinkLevel: options.deepThinkLevel } : {}),
     }),
     signal: options.signal,
   });
@@ -262,4 +269,71 @@ test('retries an incomplete settlement with the same amount and handles a fragme
   assert.match(await (await x.response).text(), /"spent_tokens":188/);
   assert.deepEqual(x.settlements.map((s) => s.p_tokens), [188, 188]);
   assert.equal(x.background.length, 1);
+});
+
+test('ordinary chat routes to official deepseek-flash with thinking disabled and effort none', async (t) => {
+  const x = mockChat(t, okStream, { messages: [{ role: 'user', content: '今天晚自习好困呀' }] });
+  const res = await x.response;
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-ai-model'), 'deepseek-flash');
+  assert.equal(res.headers.get('x-ai-effort'), 'none');
+  await res.text();
+  const body = x.upstreamBodies[0];
+  assert.equal(body.model, 'deepseek-flash');
+  assert.deepEqual(body.thinking, { type: 'disabled' });
+  assert.equal(body.reasoning_effort, 'none');
+  assert.equal(body.temperature, 0.82);
+  assert.equal(body.max_tokens, 1000);
+});
+
+test('math or code prompt in normal chat auto-boosts to deepseek-flash low thinking effort', async (t) => {
+  const x = mockChat(t, okStream, { messages: [{ role: 'user', content: '帮我解方程 x^2 - 5x + 6 = 0 并写一段 python 验证' }] });
+  const res = await x.response;
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get('x-ai-model'), 'deepseek-flash');
+  assert.equal(res.headers.get('x-ai-effort'), 'low');
+  await res.text();
+  const body = x.upstreamBodies[0];
+  assert.equal(body.model, 'deepseek-flash');
+  assert.deepEqual(body.thinking, { type: 'enabled' });
+  assert.equal(body.reasoning_effort, 'low');
+  assert.equal(body.temperature, undefined);
+  assert.equal(body.max_tokens, 1600);
+});
+
+test('subscriber deep think routes to medium or high and strictly caps at high (never max)', async (t) => {
+  const mediumRun = mockChat(t, okStream, { isSub: true, deepThink: true, deepThinkLevel: 'medium' });
+  const medRes = await mediumRun.response;
+  assert.equal(medRes.headers.get('x-ai-effort'), 'medium');
+  await medRes.text();
+  assert.equal(mediumRun.upstreamBodies[0].model, 'deepseek-flash');
+  assert.deepEqual(mediumRun.upstreamBodies[0].thinking, { type: 'enabled' });
+  assert.equal(mediumRun.upstreamBodies[0].reasoning_effort, 'medium');
+  assert.equal(mediumRun.upstreamBodies[0].max_tokens, 2000);
+  assert.equal(mediumRun.upstreamBodies[0].temperature, undefined);
+  t.mock.restoreAll();
+
+  const highRun = mockChat(t, okStream, { isSub: true, deepThink: true, deepThinkLevel: 'high' });
+  const highRes = await highRun.response;
+  assert.equal(highRes.headers.get('x-ai-effort'), 'high');
+  await highRes.text();
+  assert.equal(highRun.upstreamBodies[0].reasoning_effort, 'high');
+  assert.equal(highRun.upstreamBodies[0].max_tokens, 3200);
+  t.mock.restoreAll();
+
+  // 即使客户端尝试传入 max / ultra，也绝不放行超过官方 high 档
+  const cappedRun = mockChat(t, okStream, { isSub: true, deepThink: true, deepThinkLevel: 'max' });
+  const cappedRes = await cappedRun.response;
+  await cappedRes.text();
+  assert.notEqual(cappedRun.upstreamBodies[0].reasoning_effort, 'max');
+  assert.equal(cappedRun.upstreamBodies[0].reasoning_effort, 'medium');
+});
+
+test('non-subscriber deep think request falls back to non-thinking normal chat', async (t) => {
+  const x = mockChat(t, okStream, { isSub: false, deepThink: true, deepThinkLevel: 'high', messages: [{ role: 'user', content: '讲个睡前小故事' }] });
+  const res = await x.response;
+  assert.equal(res.headers.get('x-ai-effort'), 'none');
+  await res.text();
+  assert.deepEqual(x.upstreamBodies[0].thinking, { type: 'disabled' });
+  assert.equal(x.upstreamBodies[0].reasoning_effort, 'none');
 });
