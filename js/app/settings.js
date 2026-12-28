@@ -82,23 +82,27 @@ function renderSettingsSheet() {
             .join('')}
           </div>
         </div>
-        <div class="setting-row">
-          <div>
-            <div class="setting-label">阅读字体大小</div>
-            <div class="setting-sub">即时调整动态正文与聊天字号</div>
+        <div class="setting-row is-stacked">
+          <div class="setting-row-head">
+            <div>
+              <div class="setting-label">阅读字体大小</div>
+              <div class="setting-sub">即时调整动态正文与聊天字号</div>
+            </div>
           </div>
-          <div class="font-scale-pills">
+          <div class="font-scale-pills setting-seg-row">
             <button type="button" class="font-scale-pill lg-tactile ${prefs.fontScale === 'md' ? 'active' : ''}" data-font-scale="md">标准</button>
             <button type="button" class="font-scale-pill lg-tactile ${prefs.fontScale === 'lg' ? 'active' : ''}" data-font-scale="lg">大号</button>
             <button type="button" class="font-scale-pill lg-tactile ${prefs.fontScale === 'xl' ? 'active' : ''}" data-font-scale="xl">超大</button>
           </div>
         </div>
-        <div class="setting-row">
-          <div>
-            <div class="setting-label">按键与页面动效</div>
-            <div class="setting-sub">丝滑物理弹簧或精简省电模式</div>
+        <div class="setting-row is-stacked">
+          <div class="setting-row-head">
+            <div>
+              <div class="setting-label">按键与页面动效</div>
+              <div class="setting-sub">丝滑物理弹簧或精简省电模式</div>
+            </div>
           </div>
-          <div class="font-scale-pills">
+          <div class="font-scale-pills setting-seg-row cols-2">
             <button type="button" class="font-scale-pill lg-tactile ${prefs.motionTier !== 'lite' ? 'active' : ''}" data-motion-tier="rich">丝滑高级</button>
             <button type="button" class="font-scale-pill lg-tactile ${prefs.motionTier === 'lite' ? 'active' : ''}" data-motion-tier="lite">精简省电</button>
           </div>
@@ -123,16 +127,18 @@ function renderSettingsSheet() {
         </div>
         ${
         prefs.hapticEnabled
-          ? `<div class="setting-row">
-                 <div>
-                   <div class="setting-label">震动细腻强度</div>
-                   <div class="setting-sub">按你的手机马达手感自由微调</div>
+          ? `<div class="setting-row is-stacked">
+                 <div class="setting-row-head">
+                   <div>
+                     <div class="setting-label">震动细腻强度</div>
+                     <div class="setting-sub">按你的手机马达手感自由微调</div>
+                   </div>
+                   <button type="button" class="setting-try-btn lg-tactile" id="testHapticBtn">试震</button>
                  </div>
-                 <div class="font-scale-pills" style="align-items:center">
+                 <div class="font-scale-pills setting-seg-row">
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.hapticLevel === 'light' ? 'active' : ''}" data-haptic-level="light">轻柔</button>
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.hapticLevel === 'medium' ? 'active' : ''}" data-haptic-level="medium">适中</button>
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.hapticLevel === 'strong' ? 'active' : ''}" data-haptic-level="strong">强韧</button>
-                   <button type="button" class="x-text-btn" id="testHapticBtn" style="font-size:12px;font-weight:700;color:var(--hig-blue);padding:0 7px">试震</button>
                  </div>
                </div>`
           : ''
@@ -146,24 +152,28 @@ function renderSettingsSheet() {
         </div>
         ${
         prefs.soundEnabled
-          ? `<div class="setting-row">
-                 <div>
-                   <div class="setting-label">音效风格</div>
-                   <div class="setting-sub">纯声学合成，0 延迟离线可用</div>
+          ? `<div class="setting-row is-stacked">
+                 <div class="setting-row-head">
+                   <div>
+                     <div class="setting-label">音效风格</div>
+                     <div class="setting-sub">纯声学合成，0 延迟离线可用</div>
+                   </div>
+                   <button type="button" class="setting-try-btn lg-tactile" id="testSoundBtn">试听</button>
                  </div>
-                 <div class="font-scale-pills" style="align-items:center">
+                 <div class="font-scale-pills setting-seg-row">
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.soundTheme === 'droplet' ? 'active' : ''}" data-sound-theme="droplet">水滴</button>
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.soundTheme === 'marimba' ? 'active' : ''}" data-sound-theme="marimba">木琴</button>
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.soundTheme === 'minimal' ? 'active' : ''}" data-sound-theme="minimal">极简</button>
-                   <button type="button" class="x-text-btn" id="testSoundBtn" style="font-size:12px;font-weight:700;color:var(--hig-blue);padding:0 7px">试听</button>
                  </div>
                </div>
-               <div class="setting-row">
-                 <div>
-                   <div class="setting-label">提示音音量</div>
-                   <div class="setting-sub">上课时可切轻柔或关闭音效</div>
+               <div class="setting-row is-stacked">
+                 <div class="setting-row-head">
+                   <div>
+                     <div class="setting-label">提示音音量</div>
+                     <div class="setting-sub">上课时可切轻柔或关闭音效</div>
+                   </div>
                  </div>
-                 <div class="font-scale-pills">
+                 <div class="font-scale-pills setting-seg-row">
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.soundVolume === 'soft' ? 'active' : ''}" data-sound-vol="soft">轻柔</button>
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.soundVolume === 'normal' ? 'active' : ''}" data-sound-vol="normal">适中</button>
                    <button type="button" class="font-scale-pill lg-tactile ${prefs.soundVolume === 'crisp' ? 'active' : ''}" data-sound-vol="crisp">清亮</button>
@@ -292,14 +302,14 @@ function renderSettingsSheet() {
             <div class="setting-label">清理本地缓存</div>
             <div class="setting-sub">刷新静态资源与公告缓存（不会退出登录）</div>
           </div>
-          <span style="font-size:13px;color:var(--hig-blue);font-weight:600">清理 ›</span>
+          <span style="font-size:13px;color:var(--hig-link);font-weight:600">清理 ›</span>
         </div>
         <div class="setting-row" style="cursor:pointer" id="toggleGuidelineRow">
           <div>
             <div class="setting-label">纸飞机社区文明公约</div>
             <div class="setting-sub">共建友善、真诚的四校联校校园环境</div>
           </div>
-          <span style="font-size:13px;color:var(--hig-blue);font-weight:600">${ui.settingsGuidelineOpen ? '收起' : '查看 ›'}</span>
+          <span style="font-size:13px;color:var(--hig-link);font-weight:600">${ui.settingsGuidelineOpen ? '收起' : '查看 ›'}</span>
         </div>
         ${
         ui.settingsGuidelineOpen
@@ -318,7 +328,7 @@ function renderSettingsSheet() {
             <div class="setting-label">重要更新内容公告</div>
             <div class="setting-sub">每更新 ${MILESTONE_STEP} 个版本自动汇总推送 · 当前第 ${APP_RELEASE_SEQ} 版（下次：第 ${getNextMilestoneSeq()} 版）</div>
           </div>
-          <span style="font-size:13px;color:var(--hig-blue);font-weight:600">查看 ›</span>
+          <span style="font-size:13px;color:var(--hig-link);font-weight:600">查看 ›</span>
         </div>
         <div class="setting-row" style="cursor:pointer" id="checkUpdateRow">
           <div>

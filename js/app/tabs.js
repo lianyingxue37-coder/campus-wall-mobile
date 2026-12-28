@@ -48,7 +48,12 @@ function renderHub() {
       items = items.filter((p) => (p.meta && p.meta.category) === ui.hubFilter);
     }
     if (!items.length) {
-      contentEl.innerHTML = `<div style="padding: 0 14px"><div class="empty-box">暂无该分类闲置物品，点击右上角「+ 出闲置」发布吧。</div></div>`;
+      contentEl.innerHTML = `<div style="padding: 0 14px"><div class="campus-empty-card">
+        <div class="campus-empty-icon" aria-hidden="true">🛍</div>
+        <div class="campus-empty-title">暂无该分类闲置物品</div>
+        <div class="campus-empty-desc">闲置教材、电子数码或代步好物，发出来给四校同学流转吧。</div>
+        <button type="button" class="campus-empty-btn lg-tactile" data-hub-compose="market">+ 发布闲置</button>
+      </div></div>`;
       return;
     }
     contentEl.innerHTML = `
@@ -92,7 +97,12 @@ function renderHub() {
 
     contentEl.innerHTML = items.length
       ? `<div class="feed-list">${items.map((p) => renderPostCard(p)).join('')}</div>`
-      : `<div style="padding: 0 14px"><div class="empty-box">当前筛选下暂无失物招领信息。</div></div>`;
+      : `<div style="padding: 0 14px"><div class="campus-empty-card">
+           <div class="campus-empty-icon" aria-hidden="true">🔍</div>
+           <div class="campus-empty-title">当前筛选下暂无失物招领</div>
+           <div class="campus-empty-desc">丢了水杯校园卡或捡到物品，发一条四校同学一起帮忙找。</div>
+           <button type="button" class="campus-empty-btn lg-tactile" data-hub-compose="lost">+ 发布失物招领</button>
+         </div></div>`;
     return;
   }
 
@@ -105,7 +115,12 @@ function renderHub() {
     }
     contentEl.innerHTML = items.length
       ? `<div class="feed-list">${items.map((p) => renderPostCard(p)).join('')}</div>`
-      : `<div style="padding: 0 14px"><div class="empty-box">暂无匹配的拼车或搭子行程，点击「+ 约拼车」发起一趟吧！</div></div>`;
+      : `<div style="padding: 0 14px"><div class="campus-empty-card">
+           <div class="campus-empty-icon" aria-hidden="true">🚗</div>
+           <div class="campus-empty-title">暂无匹配的拼车或搭子行程</div>
+           <div class="campus-empty-desc">放学拼车、周末打球或图书馆结伴自习，发起一趟一起走。</div>
+           <button type="button" class="campus-empty-btn lg-tactile" data-hub-compose="carpool">+ 发起拼车 / 找搭子</button>
+         </div></div>`;
   }
 }
 
@@ -392,38 +407,33 @@ function renderProfile() {
   const accountCardHtml = me
     ? `
       <div class="profile-card">
-        <div class="profile-top">
+        <div class="profile-top profile-top-compact">
           <div class="avatar profile-avatar" style="background: ${esc(me.avatarBg)};cursor:pointer" id="profileAvatarEditBtn" title="点击更换头像">${renderAvatarInner(me.avatarUrl, me.avatarText)}</div>
           <div style="flex:1;min-width:0;">
             <div class="profile-name-row">
               <span class="profile-name">${esc(me.name)}${renderTitleBadge(me.equippedTitle, 'lg', me)}</span>
-              ${me.isOfficial ? '<span class="official-content-pill">官方特权</span>' : renderSchoolBadge(me.college)}
-              <span class="verified-chip">✓ 已登录</span>
+              ${me.isOfficial ? '<span class="official-content-pill">官方</span>' : renderSchoolBadge(me.college)}
             </div>
-            <div class="profile-college">${esc(me.isOfficial ? '纸飞机官方 · 免校区分区，全站发布即官方内容' : me.college)}</div>
-            ${me.bio ? `<div class="profile-college" style="color:var(--hig-text-2);margin-top:4px">${esc(me.bio)}</div>` : ''}
-            <div class="profile-college" style="font-size:11.5px;color:var(--hig-text-4)">${esc(me.email)}</div>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;">
-              <button type="button" class="alias-refresh-btn lg-tactile" style="margin-top:0;background:var(--hig-blue-soft);color:var(--hig-blue)" id="openEditProfileBtn">头像与资料</button>
-            </div>
+            <div class="profile-college profile-bio-line">${esc(me.bio || (me.isOfficial ? '纸飞机官方 · 全站发布即官方内容' : me.college))}</div>
           </div>
+          <button type="button" class="alias-refresh-btn profile-edit-pill lg-tactile" id="openEditProfileBtn">编辑资料</button>
         </div>
-        <div class="profile-stats tabular-nums" style="grid-template-columns:repeat(4,1fr)">
+        <div class="profile-stats profile-stats-pill tabular-nums" style="grid-template-columns:repeat(4,1fr)">
           <button type="button" class="profile-stat-btn" id="jumpFriendsHubBtn">
             <span class="stat-num">${getAcceptedFriendIds().size}</span>
-            <span class="stat-lbl">我的好友</span>
+            <span class="stat-lbl">好友</span>
           </button>
           <button type="button" class="profile-stat-btn" data-open-footprints="mine">
             <span class="stat-num">${myPosts.length}</span>
-            <span class="stat-lbl">我的发布</span>
+            <span class="stat-lbl">发布</span>
           </button>
           <button type="button" class="profile-stat-btn" data-open-footprints="saved">
             <span class="stat-num">${savedPosts.length}</span>
-            <span class="stat-lbl">我的收藏</span>
+            <span class="stat-lbl">收藏</span>
           </button>
-          <div>
+          <div class="profile-stat-static">
             <div class="stat-num">${totalLikesReceived}</div>
-            <div class="stat-lbl">累计获赞</div>
+            <div class="stat-lbl">获赞</div>
           </div>
         </div>
       </div>`
@@ -446,18 +456,6 @@ function renderProfile() {
   $('#profileWrap').innerHTML = `
       ${me && !IN_SHOWCASE ? '<div id="inviteNotice" role="status"></div>' : ''}
       ${accountCardHtml}
-      <div class="school-collab-card">
-        <div class="school-collab-logos school-collab-logos-4">
-          <img class="school-collab-emblem" src="icons/school-zihua.png" alt="巩义市子华初级中学" />
-          <img class="school-collab-emblem" src="icons/school-sancai.png" alt="巩义市三彩实验学校" />
-          <img class="school-collab-emblem" src="icons/school-yichu.png" alt="巩义市第一初级中学" />
-          <img class="school-collab-emblem" src="icons/school-sichu.png" alt="巩义市第四初级中学" />
-        </div>
-        <div class="school-collab-meta">
-          <div class="school-collab-title">纸飞机 · 子华 × 三彩 × 一初 × 四初</div>
-          <div class="school-collab-sub">主打服务子华中学、三彩实验、第一初中与第四初中，也欢迎周边同学交流</div>
-        </div>
-      </div>
       ${
         me && !IN_SHOWCASE
           ? '<div id="checkinCard"></div><div id="inviteProfile"></div>'
@@ -479,7 +477,7 @@ function renderProfile() {
                   <span class="guest-growth-icon" aria-hidden="true">✈️</span>
                   <div>
                     <div class="guest-growth-title">邀请同学 · 领 3 天 50 万 tok 体验卡</div>
-                    <div class="guest-growth-sub">新同学注册并首发帖或评论后，自动送你大肥鱼体验卡（每月最多 3 张）</div>
+                    <div class="guest-growth-sub">新同学注册并首发帖或评论后，自动送你大肥鱼体验卡（每号终身限 3 张）</div>
                   </div>
                 </div>
                 <button type="button" class="friend-mini-btn soft lg-tactile" data-guest-auth="邀请同学领体验卡">去邀请</button>
@@ -567,6 +565,19 @@ function renderProfile() {
       <div class="settings-group-title">我的校园墙足迹</div>
       <div class="footprint-entry-grid" role="group" aria-label="打开我的足迹">
         ${FOOTPRINT_TABS.map((t) => `<button type="button" class="footprint-entry lg-tactile" data-open-footprints="${t.id}">${t.label}</button>`).join('')}
+      </div>
+
+      <div class="school-collab-card" style="margin-top:14px">
+        <div class="school-collab-logos school-collab-logos-4">
+          <img class="school-collab-emblem" src="icons/school-zihua.png" alt="巩义市子华初级中学" />
+          <img class="school-collab-emblem" src="icons/school-sancai.png" alt="巩义市三彩实验学校" />
+          <img class="school-collab-emblem" src="icons/school-yichu.png" alt="巩义市第一初级中学" />
+          <img class="school-collab-emblem" src="icons/school-sichu.png" alt="巩义市第四初级中学" />
+        </div>
+        <div class="school-collab-meta">
+          <div class="school-collab-title">纸飞机 · 子华 × 三彩 × 一初 × 四初</div>
+          <div class="school-collab-sub">主打服务子华中学、三彩实验、第一初中与第四初中，也欢迎周边同学交流</div>
+        </div>
       </div>
     `;
 

@@ -70,9 +70,9 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.17.0';
+const APP_VERSION = '2.18.0';
 // 累计正式发布序号（每满 5 个版本在应用内弹出重要更新汇总公告，发布前提前向站长告示正文）
-const APP_RELEASE_SEQ = 58;
+const APP_RELEASE_SEQ = 59;
 const MILESTONE_STEP = 5;
 
 // ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────
@@ -336,7 +336,7 @@ const ui = {
     deepThinkLevel: 'medium', // 'medium' | 'high'，严格不超过官方 high 档
     scenario: '',
     roleplay: null, // 角色扮演权限 { allowed, until, reason }，null 表示还没查到
-    rpEditor: null, // 正在写人设：{ sessionId, name, icon, tones, greeting, persona }
+    rpEditor: null, // 本次人设编辑，drafts 分开保留自定义与各模板的临时输入
     celebrate: null, // 刚到账：套餐页顶部翻出开通徽章 { planName, played }
     status: null,
     plans: [],

@@ -35,9 +35,17 @@ function renderChatImage(message) {
       </button>`;
   }
   let note = '图片加载中…';
+  let retryable = false;
   if (message.from === 'me' && message.delivery && !chatImageRetryable(message)) note = '这张图没发出去，请重新选择';
-  else if (!isChatImagePath(message.text) || chatImageUrls.get(message.text) === '') note = '图片已失效';
-  return `<div class="bubble-image is-empty" data-chat-img="${key}" role="img" aria-label="${note}"><span>${note}</span></div>`;
+  else if (!isChatImagePath(message.text) || chatImageUrls.get(message.text) === '') {
+    note = '图片已失效或网络波动';
+    retryable = isChatImagePath(message.text);
+  }
+  const iconSvg = '<svg class="bubble-img-empty-ico" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-4.5-4.5L7 20"/></svg>';
+  if (retryable) {
+    return `<button type="button" class="bubble-image is-empty is-retryable" data-chat-img="${key}" data-retry-chat-img="${key}" aria-label="${note}，点击重新加载">${iconSvg}<span>${note}</span><small>点击重试</small></button>`;
+  }
+  return `<div class="bubble-image is-empty" data-chat-img="${key}" role="img" aria-label="${note}">${iconSvg}<span>${note}</span></div>`;
 }
 
 // 进度写在时间那一行，「发送中 42%」

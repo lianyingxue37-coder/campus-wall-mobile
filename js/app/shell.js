@@ -667,5 +667,29 @@ function handleShellClick(e) {
     openPhotoPreview(zoomEl);
     return true;
   }
+  const jumpTab = e.target.closest('[data-tab-jump]');
+  if (jumpTab) {
+    fx('tap');
+    switchTab(jumpTab.dataset.tabJump);
+    return true;
+  }
+  const hubCompose = e.target.closest('[data-hub-compose]');
+  if (hubCompose) {
+    fx('tap');
+    openComposeSheet(hubCompose.dataset.hubCompose || 'market');
+    return true;
+  }
+  const retryChatImg = e.target.closest('[data-retry-chat-img]');
+  if (retryChatImg && typeof chatImageUrls !== 'undefined' && typeof loadChatImages === 'function') {
+    const imgPath = retryChatImg.dataset.retryChatImg;
+    const chat = appState.chats.find((c) => c.id === ui.activeChatId);
+    if (imgPath && chat) {
+      fx('tap');
+      chatImageUrls.delete(imgPath);
+      retryChatImg.innerHTML = '<span>重新加载中…</span>';
+      loadChatImages(chat);
+    }
+    return true;
+  }
   return false;
 }

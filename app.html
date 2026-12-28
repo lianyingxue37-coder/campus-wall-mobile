@@ -13,10 +13,10 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.17.0" />
-  <link rel="stylesheet" href="styles/app.css?v=2.17.0" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.17.0" />
-  <link rel="stylesheet" href="styles/invites.css?v=2.17.0" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.18.0" />
+  <link rel="stylesheet" href="styles/app.css?v=2.18.0" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.18.0" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.18.0" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -92,12 +92,6 @@
               <div class="x-brand-center">
                 <img src="icons/icon-192.png" alt="纸飞机" width="24" height="24" class="x-brand-icon" />
                 <span class="x-brand-name">纸飞机</span>
-                <span class="x-school-mini school-emblem-stack xs">
-                  <img src="icons/school-zihua.png" alt="子华" width="15" height="15" />
-                  <img src="icons/school-sancai.png" alt="三彩" width="15" height="15" />
-                  <img src="icons/school-yichu.png" alt="一初" width="15" height="15" />
-                  <img src="icons/school-sichu.png" alt="四初" width="15" height="15" />
-                </span>
               </div>
               <div class="header-icon-row" style="gap:6px">
                 <button type="button" class="fish-orb-btn lg-tactile" id="openAiFishTopBtn" aria-label="蓝色大肥鱼大模型聊天" title="蓝色大肥鱼 · 大模型纯文字聊天">
@@ -151,7 +145,7 @@
                 <img src="icons/school-sichu.png" alt="" width="15" height="15" />
                 <span>第四初中</span>
               </button>
-              <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="margin-left:auto;color:var(--hig-blue)">
+              <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="margin-left:auto;color:var(--hig-link)">
                 <span>+ 找同学</span>
               </button>
             </div>
@@ -205,13 +199,16 @@
         <section class="tab-view" id="view-games" data-title="校园小游戏">
           <div class="large-header">
             <div>
-              <div class="large-kicker">课间放松 · 直跳横屏畅玩 · 一键返回纸飞机</div>
+              <div class="large-kicker">1 款校园自研可玩</div>
               <h1 class="large-title">小游戏</h1>
             </div>
           </div>
           <div class="games-wrap" id="gamesWrap">
             <article class="game-hero-card">
               <div class="game-hero-cover">
+                <svg class="game-hero-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+                  <path d="M26 94L92 28M76 26h18v18M24 38l54 54M26 26l14 14" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
                 <div class="game-hero-badges">
                   <span class="game-pill featured">开发者自研 · 主推</span>
                   <span class="game-pill">1V1 格斗</span>
@@ -219,23 +216,27 @@
                 </div>
                 <div class="game-hero-title-block">
                   <h2>断链 · 1V1 格斗</h2>
-                  <p>点击直接跳转全屏横屏开打，国内已去除阻塞字体极速加载，左上角悬浮胶囊可一键连贯返回纸飞机。</p>
+                  <p>点击直接跳转全屏横屏开打，国内极速加载，左上角悬浮胶囊可一键连贯返回纸飞机。</p>
                 </div>
               </div>
               <div class="game-hero-foot">
                 <div class="game-meta-tags">
-                  <span>📱 强制横屏</span>
-                  <span>↩️ 连贯返回</span>
+                  <span>✓ 自动横屏沉浸</span>
+                  <span>✓ 一键连贯返回</span>
+                  <span>✓ 国内极速加载</span>
                 </div>
-                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-                  <a class="cta-chip muted lg-tactile" href="https://duanliangame.github.io/" target="_blank" rel="noopener" style="min-height:38px;padding:0 12px;font-size:12.5px;text-decoration:none">原站 ↗</a>
-                  <button type="button" class="cta-chip blue lg-tactile" id="launchDuanlianBtn" style="min-height:40px;padding:0 20px;font-size:14px">立即开玩</button>
+                <div class="game-hero-actions">
+                  <a class="cta-chip muted lg-tactile game-action-sub" href="https://duanliangame.github.io/" target="_blank" rel="noopener">原站 ↗</a>
+                  <button type="button" class="cta-chip blue lg-tactile game-action-main" id="launchDuanlianBtn">立即横屏开玩</button>
                 </div>
               </div>
             </article>
 
-            <div class="empty-box" style="padding:20px 16px;font-size:13px;">
-              更多校园自研小游戏持续接入中 · 欢迎通过「我的 → 联系开发者」投稿作品
+            <div class="campus-empty-card">
+              <div class="campus-empty-icon" aria-hidden="true">✦</div>
+              <div class="campus-empty-title">更多校园自研小游戏持续接入中</div>
+              <div class="campus-empty-desc">如果你有自己做的网页小游戏，欢迎联系开发者一起上架纸飞机。</div>
+              <button type="button" class="campus-empty-btn lg-tactile" data-tab-jump="profile">前往「我的」联系开发者 ›</button>
             </div>
           </div>
         </section>
@@ -360,9 +361,9 @@
         <div class="sheet-title-bar">
           <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
           <span class="sheet-title">帖子详情</span>
-          <div style="display:flex;align-items:center;gap:2px;">
-            <button type="button" class="sheet-text-btn" style="color:var(--hig-red);font-size:13.5px" id="detailOwnerOrReportBtn">举报</button>
-            <button type="button" class="sheet-text-btn" id="detailShareBtn">分享</button>
+          <div style="display:flex;align-items:center;gap:4px;">
+            <button type="button" class="sheet-text-btn detail-secondary-act" id="detailOwnerOrReportBtn">举报</button>
+            <button type="button" class="sheet-text-btn detail-primary-act" id="detailShareBtn">分享</button>
           </div>
         </div>
       </div>
@@ -687,46 +688,46 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.17.0"></script>
-  <script src="js/config.js?v=2.17.0"></script>
-  <script src="js/feedback.js?v=2.17.0"></script>
-  <script src="js/moderation.js?v=2.17.0"></script>
-  <script src="js/supabase-client.js?v=2.17.0"></script>
-  <script src="js/invite-link.js?v=2.17.0"></script>
-  <script src="js/data.js?v=2.17.0"></script>
-  <script src="js/confirmation.js?v=2.17.0"></script>
+  <script src="glass/liquid-glass.js?v=2.18.0"></script>
+  <script src="js/config.js?v=2.18.0"></script>
+  <script src="js/feedback.js?v=2.18.0"></script>
+  <script src="js/moderation.js?v=2.18.0"></script>
+  <script src="js/supabase-client.js?v=2.18.0"></script>
+  <script src="js/invite-link.js?v=2.18.0"></script>
+  <script src="js/data.js?v=2.18.0"></script>
+  <script src="js/confirmation.js?v=2.18.0"></script>
   <!-- 主应用：按顺序加载，共享同一个全局作用域（说明见 js/app/core.js 顶部），main.js 必须最后 -->
-  <script src="js/app/core.js?v=2.17.0"></script>
-  <script src="js/app/shell.js?v=2.17.0"></script>
-  <script src="js/app/motion.js?v=2.17.0"></script>
-  <script src="js/app/motion-pack.js?v=2.17.0"></script>
-  <script src="js/app/navigation.js?v=2.17.0"></script>
-  <script src="js/app/live-list.js?v=2.17.0"></script>
-  <script src="js/app/notifications.js?v=2.17.0"></script>
-  <script src="js/app/feed.js?v=2.17.0"></script>
-  <script src="js/app/tabs.js?v=2.17.0"></script>
-  <script src="js/app/compose.js?v=2.17.0"></script>
-  <script src="js/app/posts.js?v=2.17.0"></script>
-  <script src="js/app/social.js?v=2.17.0"></script>
-  <script src="js/vendor/qrcode-generator.js?v=2.17.0"></script>
-  <script src="js/app/share-card.js?v=2.17.0"></script>
-  <script src="js/app/invites.js?v=2.17.0"></script>
-  <script src="js/app/account.js?v=2.17.0"></script>
-  <script src="js/app/settings.js?v=2.17.0"></script>
-  <script src="js/app/ai-chat.js?v=2.17.0"></script>
-  <script src="js/app/trial-wallet.js?v=2.17.0"></script>
-  <script src="js/app/redeem.js?v=2.17.0"></script>
-  <script src="js/app/mute.js?v=2.17.0"></script>
-  <script src="js/app/checkin.js?v=2.17.0"></script>
-  <script src="js/app/compose-photos.js?v=2.17.0"></script>
-  <script src="js/app/chat-images.js?v=2.17.0"></script>
-  <script src="js/app/mentions.js?v=2.17.0"></script>
-  <script src="js/app/ai-subscription.js?v=2.17.0"></script>
-  <script src="js/app/alerts.js?v=2.17.0"></script>
-  <script src="js/app/sync.js?v=2.17.0"></script>
-  <script src="js/app/discovery.js?v=2.17.0"></script>
-  <script src="js/app/game.js?v=2.17.0"></script>
-  <script src="js/app/events.js?v=2.17.0"></script>
-  <script src="js/app/main.js?v=2.17.0"></script>
+  <script src="js/app/core.js?v=2.18.0"></script>
+  <script src="js/app/shell.js?v=2.18.0"></script>
+  <script src="js/app/motion.js?v=2.18.0"></script>
+  <script src="js/app/motion-pack.js?v=2.18.0"></script>
+  <script src="js/app/navigation.js?v=2.18.0"></script>
+  <script src="js/app/live-list.js?v=2.18.0"></script>
+  <script src="js/app/notifications.js?v=2.18.0"></script>
+  <script src="js/app/feed.js?v=2.18.0"></script>
+  <script src="js/app/tabs.js?v=2.18.0"></script>
+  <script src="js/app/compose.js?v=2.18.0"></script>
+  <script src="js/app/posts.js?v=2.18.0"></script>
+  <script src="js/app/social.js?v=2.18.0"></script>
+  <script src="js/vendor/qrcode-generator.js?v=2.18.0"></script>
+  <script src="js/app/share-card.js?v=2.18.0"></script>
+  <script src="js/app/invites.js?v=2.18.0"></script>
+  <script src="js/app/account.js?v=2.18.0"></script>
+  <script src="js/app/settings.js?v=2.18.0"></script>
+  <script src="js/app/ai-chat.js?v=2.18.0"></script>
+  <script src="js/app/trial-wallet.js?v=2.18.0"></script>
+  <script src="js/app/redeem.js?v=2.18.0"></script>
+  <script src="js/app/mute.js?v=2.18.0"></script>
+  <script src="js/app/checkin.js?v=2.18.0"></script>
+  <script src="js/app/compose-photos.js?v=2.18.0"></script>
+  <script src="js/app/chat-images.js?v=2.18.0"></script>
+  <script src="js/app/mentions.js?v=2.18.0"></script>
+  <script src="js/app/ai-subscription.js?v=2.18.0"></script>
+  <script src="js/app/alerts.js?v=2.18.0"></script>
+  <script src="js/app/sync.js?v=2.18.0"></script>
+  <script src="js/app/discovery.js?v=2.18.0"></script>
+  <script src="js/app/game.js?v=2.18.0"></script>
+  <script src="js/app/events.js?v=2.18.0"></script>
+  <script src="js/app/main.js?v=2.18.0"></script>
 </body>
 </html>

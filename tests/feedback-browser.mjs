@@ -256,9 +256,15 @@ async function fixture({
       };
       // 只替换网络层，真实客户端仍要解析响应头、SSE 和取消信号。
       const original = window.fetch;
-      window.mockAI = { requests: [], headers: null, write: null, abortCount: 0 };
+      window.mockAI = { requests: [], wakeups: [], headers: null, write: null, abortCount: 0 };
       window.fetch = (input, options = {}) => {
         const url = new URL(String(input), location.href);
+        // v2.17 公开助答是独立的边缘请求。只模拟项目两条线路，检查私聊人设不会发到评论区。
+        if (url.pathname === '/api/ai/community' &&
+            ['https://campus-wall-mobile.pages.dev', 'https://campus-wall-mobile.edgeone.dev'].includes(url.origin)) {
+          window.mockAI.wakeups.push({ method: options.method, flag: new Headers(options.headers).get('x-campus-wakeup'), body: options.body });
+          return Promise.resolve(Response.json({ ok: true, processed: 0 }));
+        }
         if (url.pathname !== '/api/ai/chat') return original(input, options);
         return new Promise((resolve, reject) => {
           const s = window.mockAI;
@@ -2369,7 +2375,7 @@ async function Pay() {
 async function Roleplay() {
   // v2.15.0 起「已订阅」也能解锁角色扮演，所以这里明确给免费额度（假后台默认的额度状态带 is_sub: true）
   {
-    const { page, click, visible, has, get, close } = await fixture({ aiStatus: { ...freeWeek } });
+    const { page, click, fill, visible, has, get, close } = await fixture({ aiStatus: { ...freeWeek } });
     await visible('#feedList .post-card');
     await click('#openAiFishTopBtn');
     await visible('#aiChatSheet.open');
@@ -2377,6 +2383,9 @@ async function Roleplay() {
     await click('[data-ai-mode=roleplay]');
     await visible('.ai-rp-editor');
     await has('.ai-rp-editor', '角色扮演与深度思考均为订阅专属');
+    await click('[data-rp-source=custom]');
+    await fill('#aiRpName', '小满');
+    await fill('#aiRpRelationship', '同龄恋人');
     assert.equal(await page.locator('[data-rp-start]').count(), 0);
     assert.equal(await get('#aiChatForm').isVisible(), false);
     await click('[data-rp-unlock]');
@@ -2429,8 +2438,8 @@ async function Roleplay() {
   await click('#aiSendBtn');
   await page.waitForFunction(() => mockAI.requests.length === 1);
   const sent = await page.evaluate(() => mockAI.requests[0]);
-  // v2.15.0 起模板自带的语气标签会接在人设后面一起发
-  assert.deepEqual(sent.roleplay, { name: '年糕', persona: `${persona}\n说话风格偏好：幽默吐槽、温柔治愈。` });
+  // 语气独立传递，避免改标签时旧语气还留在正文里。
+  assert.deepEqual(sent.roleplay, { name: '年糕', relationship: '', persona, tones: ['幽默吐槽', '温柔治愈'] });
   assert.equal(sent.messages.at(-1).content, '你好呀');
   await page.evaluate(() => {
     mockAI.headers();
@@ -2453,6 +2462,332 @@ async function Roleplay() {
   await page.waitForFunction(() => document.querySelector('[data-ai-mode=chat]')?.classList.contains('active'));
   assert.equal(await page.locator('[data-ai-mode=roleplay].active').count(), 0, '三段切换回到随聊');
   pass('结束扮演先确认会删记录，可以取消；结束后回到普通会话');
+  await close();
+}
+
+async function CustomRoles() {
+  const { page, get, click, fill, visible, idle, has, close, capture } = await fixture({ roleplay: { allowed: true } });
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await click('[data-ai-mode=roleplay]');
+  await visible('[data-rp-start]');
+  const preset = '[data-rp-source=preset]';
+  const custom = '[data-rp-source=custom]';
+  const keys = await page.locator('[data-rp-template]').evaluateAll(btns => btns.map(b => b.dataset.rpTemplate));
+  assert.equal(keys.length, 8);
+  await capture('roleplay-templates');
+  for (const key of keys) {
+    await click(`[data-rp-template="${key}"]`);
+    assert.equal(await get('[data-rp-template][aria-pressed=true]').getAttribute('data-rp-template'), key);
+    assert.equal(await get('#aiRpRelationship').inputValue(), '');
+    await fill('#aiRpRelationship', '一起记录晚霞的搭档');
+  }
+  await click('[data-rp-template=desk]');
+  await fill('#aiRpName', '年糕');
+  await fill('#aiRpRelationship', '小说里的青梅竹马');
+  await click(custom);
+  assert.equal(await page.locator('[data-rp-template]').count(), 0);
+  for (const field of ['#aiRpName', '#aiRpRelationship', '#aiRpPersona', '#aiRpGreeting']) assert.equal(await get(field).inputValue(), '');
+  await has('.ai-rp-rules', '虚构恋人');
+  await has('.ai-rp-rules', '请勿冒充真人');
+  await capture('roleplay-custom-empty');
+  await fill('#aiRpName', '小满');
+  await fill('#aiRpRelationship', '故事里的同龄恋人');
+  await fill('#aiRpGreeting', '要不要一起收集一百种晚霞？');
+  await click('.ai-rp-options summary');
+  await click('[data-rp-icon="🌙"]');
+  await click('[data-rp-tone="温柔治愈"]');
+  for (const selector of [preset, custom, '.ai-rp-options summary', '[data-rp-icon]', '[data-rp-tone]', '[data-rp-start]']) {
+    const box = await get(selector).boundingBox();
+    assert.ok(box.width >= 44 && box.height >= 44, selector + ' 命中区不足');
+  }
+  await click(preset);
+  assert.equal(await get('[data-rp-template][aria-pressed=true]').getAttribute('data-rp-template'), 'desk');
+  assert.equal(await get('#aiRpName').inputValue(), '年糕');
+  assert.equal(await get('#aiRpRelationship').inputValue(), '小说里的青梅竹马');
+  await click(custom);
+  await click('[data-ai-mode=roleplay]');
+  assert.equal(await get('#aiRpRelationship').inputValue(), '故事里的同龄恋人');
+  assert.equal(await get('#aiRpName').inputValue(), '小满');
+  await has('#aiRpStyle', '温柔治愈');
+  await has('.ai-rp-studio-badge', '🌙');
+  pass('八个模板都能自定关系，同名不误选。模板和自定义分开记住人设、语气和开场白');
+  for (const dark of [true, false]) {
+    await setTheme(page, dark);
+    for (const sel of [custom, preset, '.ai-rp-rules', '#aiRpStyle', '[data-rp-start]']) {
+      const contrast = await contrastOf(page, sel);
+      assert.ok(contrast >= 4.5, sel + ' 对比度 ' + contrast);
+    }
+    await capture(dark ? 'roleplay-custom-dark' : 'roleplay-custom-light');
+  }
+  await click('[data-rp-start]');
+  await has('.ai-rp-strip', '故事里的同龄恋人');
+  await has('#aiChatBody', '要不要一起收集一百种晚霞？');
+  assert.equal(await page.locator('[data-ai-regen]').count(), 0);
+  await click('[data-rp-edit]');
+  await fill('#aiRpGreeting', '今天是橘子汽水色的晚霞。');
+  await click('[data-rp-start]');
+  await has('#aiChatBody', '今天是橘子汽水色的晚霞。');
+  await fill('#aiChatInput', '那就从今天开始吧。');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  const first = await page.evaluate(() => mockAI.requests[0]);
+  assert.deepEqual(first.roleplay, { name: '小满', relationship: '故事里的同龄恋人', persona: '', tones: ['温柔治愈'] });
+  assert.deepEqual(first.messages.map(m => m.content), ['今天是橘子汽水色的晚霞。', '那就从今天开始吧。']);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('好，把它放在第一张。明天会是什么颜色呢？', true); });
+  await idle('#aiStopBtn');
+  await has('#aiChatBody', '明天会是什么颜色呢？');
+  await capture('roleplay-custom-chat');
+  pass('自定义只填名字与关系即可开聊。发言前能替换开场白，空人设与语气独立发送');
+
+  await click('[data-rp-new]');
+  await click('[data-rp-template=desk]');
+  await fill('#aiRpRelationship', '小说里的青梅竹马');
+  await click('[data-rp-start]');
+  await has('.ai-rp-strip', '小说里的青梅竹马');
+  await click('[data-ai-mode=roleplay]');
+  await has('.ai-rp-strip', '江澈');
+  await click('[data-ai-mode=deep]');
+  await click('#aiSessionBar [data-ai-switch-session]:has-text("小满")');
+  await visible('[data-ai-mode=roleplay].active');
+  await click('[data-rp-edit]');
+  await fill('#aiRpRelationship', '观星搭档');
+  await fill('#aiRpPersona', '夏'.repeat(500));
+  await click('.ai-rp-options summary');
+  await click('[data-rp-tone="温柔治愈"]');
+  await click('[data-rp-tone="神秘冷静"]');
+  await click('[data-rp-start]');
+  await has('#aiChatBody', '明天会是什么颜色呢？');
+  await fill('#aiChatInput', '给第一张起个名字吧');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 2);
+  const second = await page.evaluate(() => mockAI.requests[1]);
+  assert.deepEqual(second.roleplay, { name: '小满', relationship: '观星搭档', persona: '夏'.repeat(500), tones: ['神秘冷静'] });
+  assert.equal(second.deepThink, false);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('落日来信。', true); });
+  await idle('#aiStopBtn');
+  await click('[data-ai-mode=chat]');
+  await fill('#aiChatInput', '怎么拍晚霞？');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 3);
+  const normal = await page.evaluate(() => mockAI.requests[2]);
+  assert.equal(normal.roleplay, undefined);
+  assert.deepEqual(normal.messages, [{ role: 'user', content: '怎么拍晚霞？' }]);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('可以先找一处开阔的地方。', true); });
+  await idle('#aiStopBtn');
+  pass('新角色另开会话，模板也能改关系。500 字全文与新语气一起发送，切回随聊不携带人设和对话');
+
+  await page.reload();
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await click('#aiSessionBar [data-ai-switch-session]:has-text("小满")');
+  await has('.ai-rp-strip', '观星搭档');
+  await has('#aiChatBody', '落日来信');
+  await click('[data-rp-edit]');
+  assert.equal(await get(custom).getAttribute('aria-pressed'), 'true');
+  await fill('#aiRpRelationship', '未保存的新关系');
+  await click('[data-rp-cancel]');
+  await has('.ai-rp-strip', '观星搭档');
+  await click('#aiSessionBar [data-ai-switch-session]:has-text("江澈")');
+  await has('.ai-rp-strip', '小说里的青梅竹马');
+  await click('[data-rp-edit]');
+  assert.equal(await get('[data-rp-template=desk]').getAttribute('aria-pressed'), 'true');
+  pass('重开后找回两份人设和原聊天，取消修改不会覆盖已保存的角色');
+  await close();
+}
+
+async function StudioRoles() {
+  const { page, get, click, fill, visible, has, idle, capture, close } = await fixture({
+    width: 360, height: 760, roleplay: { allowed: true }, aiStatus: { is_sub: true, max_sessions: 5 },
+  });
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  const custom = '[data-rp-source=custom]';
+  const photo = { name: 'avatar.png', mimeType: 'image/png', buffer: png };
+  const choose = () => get('#aiRpPhoto').setInputFiles(photo);
+  const again = async () => {
+    await click('[data-rp-edit]');
+    await click('.ai-rp-options summary');
+  };
+  const rename = async (value, save = true) => {
+    await click('[data-ai-rename]');
+    await fill('#aiSessionName', value);
+    await page.evaluate(() => renderAiSessionBar());
+    assert.equal(await get('#aiSessionName').inputValue(), value);
+    await click(save ? '.ai-rename button[type=submit]' : '[data-ai-name-cancel]');
+  };
+  await rename('  数学   练习  ');
+  await has('#aiSessionBar', '数学 练习');
+  await click('[data-ai-mode=roleplay]');
+  await click(custom);
+  await has('.ai-rp-tip', '大肥鱼');
+  await capture('studio-tip');
+  await click('[data-rp-dismiss]');
+  await click('[data-rp-source=preset]');
+  await click(custom);
+  assert.equal(await page.locator('.ai-rp-tip').count(), 0);
+  assert.equal(await page.evaluate(() => mockAI.requests.length), 0);
+  pass('首次自定义提示仅出现一次，切换模板不重弹，也不发请求。随聊可独立改名');
+  await fill('#aiRpName', '橘子');
+  await fill('#aiRpRelationship', '我的英语搭档');
+  await fill('#aiRpSessionName', '晚霞英语角');
+  await fill('#aiRpGreeting', '喵，日落用英语怎么说？');
+  await click('.ai-rp-options summary');
+  await click('[data-rp-tone="元气热血"]');
+  const tone = '先用短句夸我，答对后轻轻喵一声。';
+  await fill('#aiRpCustomTone', tone);
+  const pending = page.waitForEvent('filechooser');
+  await click('[data-rp-upload]');
+  await (await pending).setFiles(photo);
+  await visible('[data-rp-upload] img');
+  const src = await get('[data-rp-upload] img').getAttribute('src');
+  assert.match(src, /^data:image\/jpeg;base64,/);
+  assert.ok(src.length < 64001);
+  assert.equal(await get('[data-rp-upload] img').evaluate(el => el.naturalWidth), 160);
+  await get('#aiRpPhoto').setInputFiles({ name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg/>') });
+  await has('#aiRpAvatarError', '15 MB');
+  assert.equal(await get('[data-rp-upload] img').getAttribute('src'), src);
+  await get('#aiRpPhoto').setInputFiles({ name: 'broken.png', mimeType: 'image/png', buffer: Buffer.from('broken') });
+  await has('#aiRpAvatarError', '无法解析');
+  assert.equal(await get('[data-rp-upload] img').getAttribute('src'), src);
+  await click('[data-rp-remove-photo]');
+  assert.equal(await page.locator('[data-rp-upload] img').count(), 0);
+  await choose();
+  await visible('[data-rp-upload] img');
+  await capture('studio-voice');
+  for (const selector of ['[data-rp-upload]', '[data-rp-remove-photo]', '#aiRpCustomTone', '#aiRpSessionName']) {
+    const rect = await get(selector).boundingBox();
+    assert.ok(rect.height >= 44 && rect.width >= 44, selector);
+  }
+  await click('[data-rp-source=preset]');
+  assert.equal(await get('#aiRpSessionName').inputValue(), '');
+  assert.equal(await get('#aiRpCustomTone').inputValue(), '');
+  await click(custom);
+  await has('#aiRpStyle', '自定义语气');
+  assert.equal(await get('#aiRpCustomTone').inputValue(), tone);
+  await click('[data-rp-start]');
+  await has('.ai-session-pill.active', '晚霞英语角');
+  await has('.ai-rp-who', '橘子');
+  for (const selector of ['.ai-session-pill.active img', '.ai-rp-who-icon img', '.assistant img.ai-msg-avatar']) {
+    assert.equal(await get(selector).getAttribute('src'), src);
+  }
+  pass('照片在本机压缩，格式错误保留原图。模板和自定义分别保留头像、会话名和语气，头像同步到对话中');
+  await fill('#aiChatInput', 'Sunset!');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 1);
+  const sent = await page.evaluate(() => mockAI.requests[0]);
+  assert.deepEqual(sent.roleplay, { name: '橘子', relationship: '我的英语搭档', persona: '', tones: ['元气热血'], customTone: tone });
+  assert.doesNotMatch(JSON.stringify(sent), /data:image|晚霞英语角|数学 练习/);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('答对了，喵！', true); });
+  await idle('#aiStopBtn');
+  await capture('studio-session');
+  assert.equal(await page.locator('.assistant img.ai-msg-avatar').count(), 2);
+  await rename('不保存', false);
+  await has('.ai-session-pill.active', '晚霞英语角');
+  await rename('橘子的英语角');
+  await click('[data-ai-mode=chat]');
+  await has('.ai-session-pill.active', '数学 练习');
+  await fill('#aiChatInput', '抛物线怎么画？');
+  await click('#aiSendBtn');
+  await page.waitForFunction(() => mockAI.requests.length === 2);
+  assert.doesNotMatch(await page.evaluate(() => JSON.stringify(mockAI.requests[1])), /avatar|data:image|英语角|customTone|roleplay|练习/);
+  await page.evaluate(() => { mockAI.headers(); mockAI.write('先找出顶点。', true); });
+  await idle('#aiStopBtn');
+  assert.match(await get('.assistant .ai-msg-avatar').getAttribute('src'), /blue-fat-fish/);
+  await click('#aiClearChatBtn');
+  await has('.ai-session-pill.active', '数学 练习');
+  await rename('');
+  await has('.ai-session-pill.active', '会话 1');
+  pass('只向聊天接口传文字人设和语气，图片和会话名留在本机。清空聊天保留标题，改名支持取消与恢复默认');
+  await page.reload();
+  await visible('#feedList .post-card');
+  await click('#openAiFishTopBtn');
+  await click('[data-ai-switch-session]:has-text("橘子的英语角")');
+  await has('#aiChatBody', '答对了，喵！');
+  await again();
+  assert.equal(await get('#aiRpSessionName').inputValue(), '橘子的英语角');
+  assert.equal(await get('#aiRpCustomTone').inputValue(), tone);
+  assert.equal(await get('[data-rp-upload] img').getAttribute('src'), src);
+  await click('[data-rp-icon="🌙"]');
+  await click('[data-rp-cancel]');
+  await visible('.ai-rp-who-icon img');
+  await again();
+  await click('[data-rp-remove-photo]');
+  await fill('#aiRpCustomTone', '');
+  await fill('#aiRpName', '小橘');
+  await click('[data-rp-icon="🌙"]');
+  await click('[data-rp-start]');
+  await has('.ai-rp-who', '小橘');
+  await has('.ai-session-pill.active', '橘子的英语角');
+  await has('.assistant .ai-msg-avatar', '🌙');
+  await rename('');
+  await has('.ai-session-pill.active', '🌙 小橘');
+  await click('[data-rp-new]');
+  await click(custom);
+  assert.equal(await page.locator('.ai-rp-tip').count(), 0);
+  pass('重启保留对话、头像和自定义语气，改角色名不影响自定标题，移除头像可退回图标');
+  await close();
+}
+
+async function LegacyRoles() {
+  const { page, get, click, fill, visible, has, capture, close } = await fixture({ width: 320, height: 640, reduced: true, roleplay: { allowed: true } });
+  await visible('#feedList .post-card');
+  const original = '你是一名很有耐心的星图绘制师。';
+  await page.evaluate((persona) => {
+    const roleplay = { name: '年糕', tones: ['温柔治愈'], persona: persona + '\n说话风格偏好：温柔治愈。' };
+    localStorage.setItem(getAiSessionsKey(), JSON.stringify([{ id: 'old', title: '年糕', roleplay, messages: [] }]));
+  }, original);
+  await click('#openAiFishTopBtn');
+  await click('[data-rp-edit]');
+  await visible('[data-rp-source=custom][aria-pressed=true]');
+  assert.equal(await get('#aiRpPersona').inputValue(), original);
+  await fill('#aiRpRelationship', '一起记录了四十次星河变化的搭档'.repeat(3));
+  await click('.ai-rp-options summary');
+  await click('[data-rp-tone="温柔治愈"]');
+  await click('[data-rp-tone="古风文雅"]');
+  const fits = () => page.evaluate(() => {
+    const body = document.querySelector('#aiChatBody');
+    return body.scrollWidth <= body.clientWidth + 1;
+  });
+  assert.ok(await fits());
+  await capture('roleplay-custom-small');
+  await click('[data-rp-start]');
+  await has('.ai-rp-strip', 'AI 扮演中');
+  assert.ok(await fits());
+  await click('[data-rp-edit]');
+  assert.equal(await get('#aiRpPersona').inputValue(), original);
+  assert.equal(await get('#aiRpStyle').textContent(), '古风文雅');
+  assert.equal((await get('#aiRpRelationship').inputValue()).length, 40);
+  pass('旧人设不会误认同名模板，换语气无旧后缀，320px 小屏和长关系不溢出');
+  await close();
+}
+
+async function RoleplayRestore() {
+  const { page, click, get, visible, has, close } = await fixture({
+    roleplay: { allowed: true }, aiStatus: { is_sub: true, max_sessions: 5, tier: 'pro' }, aiStatusDelay: 450,
+  });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => {
+    const sessions = Array.from({ length: 5 }, (_, i) => ({
+      id: 'demo-' + i, title: '星星' + i, messages: [],
+      roleplay: { templateKey: 'custom', name: '星星' + i, persona: '', relationship: '搭档' + i },
+    }));
+    localStorage.setItem(getAiSessionsKey(), JSON.stringify(sessions));
+    ui.ai.status = { is_sub: true, max_sessions: 3 };
+  });
+  await click('#openAiFishTopBtn');
+  await visible('[data-ai-switch-session=demo-4]');
+  await click('[data-ai-switch-session=demo-4]');
+  await has('.ai-rp-strip', '搭档4');
+  await click('[data-ai-mode=chat]');
+  await has('#toastText', '会话已满');
+  await has('.ai-rp-strip', '星星4');
+  await click('[data-rp-edit]');
+  await get('#aiRpRelationship').fill('晚霞记录员');
+  await click('[data-rp-start]');
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem(getAiSessionsKey())));
+  assert.deepEqual(saved.map(s => s.roleplay.relationship), ['搭档0', '搭档1', '搭档2', '搭档3', '晚霞记录员']);
+  pass('套餐从暂存的 3 个恢复为 5 个，最后一个自定义角色仍可编辑，满额切随聊不挤掉角色');
   await close();
 }
 
@@ -3077,7 +3412,7 @@ async function LoginResume() {
 const inviteCode = 'K7M2P9QX4R8T3VWB';
 const inviteDash = (over = {}) => ({
   ready: true, code: inviteCode, earned: 1, pending: 2, completed: 1, full: 0, muted: 0,
-  monthly_limit: 3, month: '2026-12', waiting: [{ label: '同学**23' }, { label: '同学**07' }], ...over,
+  lifetime_limit: 3, waiting: [{ label: '同学**23' }, { label: '同学**07' }], ...over,
 });
 const trialCard = (over = {}) => ({
   id: 'eeeeeeee-eeee-4eee-aeee-000000000001', days: 3, tokens: 500000, remaining_tokens: 500000,
@@ -3140,7 +3475,7 @@ async function Invite() {
   await visible('#feedList .post-card');
   await page.evaluate(() => hideForegroundBanner());
   await click('[data-tab=profile]');
-  await has('#inviteProfile', '本月已得 1 / 3 张');
+  await has('#inviteProfile', '累计已得 1 / 3 张（每号限 3 次）');
   await has('#inviteProfile', '1 人已发言 · 2 人待发言');
   assert.equal(await get('#inviteLog').isHidden(), true);
   await click('[data-invite=details]');
@@ -3151,7 +3486,7 @@ async function Invite() {
   await page.waitForFunction(() => window.fakeClipboard);
   assert.equal(await page.evaluate(() => window.fakeClipboard), 'https://campus-wall-mobile.edgeone.dev/?invite=' + inviteCode);
   await has('#toastText', '邀请链接已复制');
-  pass('「我的」页邀请卡：本月已得几张、谁还没发言（昵称打码）；复制的是公开网址的邀请链接');
+  pass('邀请卡显示累计获得数量，昵称打码，复制公开网址的邀请链接');
 
   await click('[data-invite=poster]');
   await visible('#shareCardSheet.open');
@@ -3163,10 +3498,11 @@ async function Invite() {
 
   st.invite.dashboard = inviteDash({ earned: 3, full: 1 });
   await click('[data-invite=refresh]');
-  await has('#inviteProfile', '本月 3 张已领满，下月 1 日起再邀请会继续得卡');
+  await has('#inviteProfile', '本账号 3 张邀请体验卡已全部领满（终身限 3 次）');
   await click('[data-invite=details]');
-  await has('#inviteLog', '本月满额未发卡 1 张');
-  pass('当月 3 张领满：写明下月 1 日再继续得卡，满额未发的也列出来');
+  await has('#inviteLog', '超出终身 3 张上限未发卡 1 张，不会补发');
+  await has('#inviteLog', '领满后不再按月刷新');
+  pass('v2.17 终身 3 张领满，显示未发卡数量，说明不再按月刷新');
 
   // 4. 卡包：领到的卡手动启用才计时
   st.aiStatus = { ...freeWeek };
@@ -3823,6 +4159,8 @@ async function Fish() {
   await page.waitForFunction(() => !$('#commentInput').value);
   assert.equal(state.commentWrites.at(-1).content, '@蓝色大肥鱼 再举个例子');
   assert.equal(state.commentWrites.at(-1).mention_uids, undefined);
+  await page.waitForFunction(() => mockAI.wakeups.length > 0);
+  assert.deepEqual(await page.evaluate(() => mockAI.wakeups), [{ method: 'POST', flag: '1', body: '{}' }]);
   pass('全角 @ 补全不代发、不占真人名额，点追问保留原文，切匿名移除自动补入的点名');
 
   const eligible = await page.evaluate((id) => {
@@ -5177,6 +5515,10 @@ try {
   await run(AIScenes);
   await run(Pay);
   await run(Roleplay);
+  await run(CustomRoles);
+  await run(LegacyRoles);
+  await run(RoleplayRestore);
+  await run(StudioRoles);
   await run(Share);
   await run(Forms);
   await run(Ledger);
