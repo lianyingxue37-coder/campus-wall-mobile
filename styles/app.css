@@ -3415,8 +3415,10 @@ body.kb-open .bottom-dock-wrap {
 /* 每 5 个版本的重要更新内容汇总弹窗 */
 .milestone-modal-card {
   width: min(100%, 356px);
-  max-height: 82vh;
-  overflow-y: auto;
+  max-height: min(84dvh, 660px);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
 }
 .milestone-badge {
   align-self: flex-start;
@@ -3435,6 +3437,10 @@ body.kb-open .bottom-dock-wrap {
   background: var(--hig-card);
   border-radius: 16px;
   padding: 12px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 .milestone-item {
   display: flex;
@@ -4753,9 +4759,7 @@ body.theme-dark .ai-session-bar {
 .ai-welcome-box {
   position: relative;
   overflow: hidden;
-  background: rgba(255, 255, 255, 0.78);
-  backdrop-filter: blur(22px) saturate(180%);
-  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  background: rgba(255, 255, 255, 0.92);
   border-radius: 26px;
   padding: 24px 18px 20px;
   border: 0.5px solid rgba(14, 165, 233, 0.24);
@@ -4865,9 +4869,7 @@ body.theme-dark .ai-starter-btn {
   letter-spacing: 0.005em;
 }
 .ai-msg-row.assistant .ai-msg-bubble {
-  background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: rgba(255, 255, 255, 0.94);
   border: 0.5px solid rgba(14, 165, 233, 0.18);
   border-top-left-radius: 6px;
   box-shadow: 0 4px 16px rgba(15, 23, 42, 0.05), 0 1px 0 rgba(255, 255, 255, 0.7) inset;
@@ -5029,9 +5031,7 @@ body.theme-dark .ai-sub-hero {
   background: linear-gradient(145deg, rgba(14, 165, 233, 0.22) 0%, rgba(37, 99, 235, 0.18) 52%, rgba(18, 26, 44, 0.86) 100%) !important;
 }
 .ai-plan-card {
-  background: rgba(255, 255, 255, 0.82);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  background: rgba(255, 255, 255, 0.94);
 }
 body.theme-dark .ai-plan-card {
   background: rgba(18, 26, 44, 0.8);
@@ -8705,4 +8705,108 @@ body.reduce-fx .lg-droplet-fab svg {
   body:not(.theme-dark) .ai-plan-card {
     background: var(--hig-card) !important;
   }
+}
+
+/* ==========================================================================
+   v2.19.1 全量体检精修：私信主页直达、快捷条羽化与四校本周热力卡
+   ========================================================================== */
+.chat-title-link {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.chat-title-link:active {
+  background: var(--hig-card-subtle);
+}
+.chat-title-chev {
+  color: var(--hig-text-3);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1;
+}
+#quickReplyBar {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  padding-right: 18px;
+}
+
+/* 本周热榜 · 四校热力卡（对比度与点击热区均符合 HIG 规范） */
+.school-heat-card {
+  background: var(--hig-card);
+  border: 0.5px solid var(--hig-border);
+  border-radius: 20px;
+  padding: 12px 14px;
+  margin-bottom: 10px;
+}
+.school-heat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.school-heat-head strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hig-text-1);
+}
+.school-heat-head span {
+  font-size: 11.5px;
+  color: var(--hig-text-3);
+}
+.school-heat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px 10px;
+}
+.school-heat-row {
+  appearance: none;
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-card-subtle);
+  border-radius: 12px;
+  padding: 6px 8px;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  text-align: left;
+}
+.school-heat-row img {
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.school-heat-name {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--hig-text-1);
+  flex-shrink: 0;
+}
+.school-heat-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(120, 120, 128, 0.16);
+  overflow: hidden;
+  min-width: 24px;
+}
+.school-heat-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #007aff);
+}
+.school-heat-num {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--hig-link);
+  flex-shrink: 0;
 }

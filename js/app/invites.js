@@ -3,8 +3,23 @@ const CampusInvites = (() => {
   const link = window.CampusInviteLink;
   const currentId = () => !IN_SHOWCASE && Cloud?.getSession()?.user?.id;
   const key = (uid) => `campus_invite_for_v1:${uid}`;
+  const DEVICE_GUARD_KEY = 'campus_device_invite_guard_v1';
   let view;
   let retryTimer;
+
+  function readDeviceInviteGuard() {
+    try {
+      const g = JSON.parse(localStorage.getItem(DEVICE_GUARD_KEY) || 'null');
+      if (g && g.until > Date.now()) return g;
+    } catch {}
+    return null;
+  }
+
+  function markDeviceInviteBound(uid) {
+    try {
+      localStorage.setItem(DEVICE_GUARD_KEY, JSON.stringify({ uid, until: Date.now() + 86400000 }));
+    } catch {}
+  }
 
   function reset() {
     clearTimeout(retryTimer);
@@ -43,9 +58,12 @@ const CampusInvites = (() => {
     // 邮箱待确认时没有会话。只为这一次注册返回的 uid 暂存，不能留给下一位登录者。
     const registeredId = result?.user?.id || result?.id;
     if (register && invitation && registeredId) {
+      // 同设备 24 小时轻防刷：不拦正常注册，但同一台设备 24 小时内换小号重复吃邀新卡时不计入有效邀请
+      const guard = readDeviceInviteGuard();
+      const sameDeviceRepeat = Boolean(guard && guard.uid && guard.uid !== registeredId);
       const b = {
-        state: invitation.code ? 'pending' : 'invalid',
-        code: invitation.code,
+        state: invitation.code && !sameDeviceRepeat ? 'pending' : 'invalid',
+        code: sameDeviceRepeat ? '' : invitation.code,
         until: Date.now() + 86400000,
       };
       context();
@@ -72,6 +90,7 @@ const CampusInvites = (() => {
       const states = ['bound','expired','already_bound','invalid','throttled'];
       if (!states.includes(ack?.state)) throw new Error('unknown');
       // 成功、确已失效或已绑定过都不再保存邀请码。
+      if (ack.ok) markDeviceInviteBound(v.uid);
       saveBinding(v.uid, {
         state: ack.ok || ack.state === 'already_bound' ? 'bound' : 'invalid',
         until: b.until,

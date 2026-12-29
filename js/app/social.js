@@ -20,7 +20,7 @@ function openOrCreateChat(peerName, peerCollege, avatarBg, avatarText, contextBa
       id: peerUserId ? `u_${peerUserId}` : `chat_${Date.now()}`,
       peerId: peerUserId || '',
       peerName,
-      peerCollege: peerCollege || '子华×三彩同学',
+      peerCollege: peerCollege || '四校联校同学',
       avatarBg: avatarBg || '#007AFF',
       avatarText: avatarText || peerName.slice(0, 1),
       unread: 0,
@@ -65,7 +65,7 @@ function openChatWithUser(uid, contextBadge = '好友私聊') {
   const u = resolveUserProfile(uid);
   openOrCreateChat(
     u.nickname || '校园同学',
-    u.college || '子华×三彩同学',
+    u.college || '四校联校同学',
     u.avatar_bg || '#007AFF',
     (u.nickname || '同').slice(0, 1),
     contextBadge,
@@ -87,7 +87,14 @@ function openChatSheet(chatId) {
     Cloud.markMessagesRead(chat.peerId);
   }
 
-  $('#chatSheetTitle').textContent = chat.peerName;
+  const chatTitleEl = $('#chatSheetTitle');
+  if (chatTitleEl) {
+    if (chat.peerId && chat.peerId !== CAMPUS_FISH_AI_UID) {
+      chatTitleEl.innerHTML = `<button type="button" class="chat-title-link lg-tactile" data-open-user="${esc(chat.peerId)}" title="查看同学主页"><span>${esc(chat.peerName)}</span><span class="chat-title-chev" aria-hidden="true">›</span></button>`;
+    } else {
+      chatTitleEl.textContent = chat.peerName;
+    }
+  }
   renderChatMessages(chat, true);
   const draft = ui.chatDrafts?.[chatId];
   if (draft) {
@@ -369,7 +376,7 @@ function renderUserProfileSheet(uid) {
   if (relation !== 'self') {
     const blocked = isUserBlocked(uid);
     actionBtns += `
-        <button type="button" class="cta-chip muted lg-tactile" style="color:${blocked ? 'var(--hig-blue)' : 'var(--hig-red)'};min-height:34px;padding:0 12px" data-toggle-block="${esc(uid)}">${blocked ? '取消拉黑' : '拉黑'}</button>
+        <button type="button" class="cta-chip muted lg-tactile" style="color:${blocked ? 'var(--hig-link)' : 'var(--hig-text-2)'};min-height:34px;padding:0 12px" data-toggle-block="${esc(uid)}">${blocked ? '取消拉黑' : '拉黑'}</button>
       `;
   }
 

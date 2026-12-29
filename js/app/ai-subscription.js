@@ -441,8 +441,9 @@ function renderAiSubBody() {
                   <span class="ai-plan-spec-chip">💬 ${maxSess} 会话</span>
                   <span class="ai-plan-spec-chip">🧠 深度中/高</span>
                   <span class="ai-plan-spec-chip">🎭 角色扮演</span>
+                  <span class="ai-plan-spec-chip">📣 评论区 @大肥鱼</span>
+                  <span class="ai-plan-spec-chip">✓ 蓝标称号</span>
                 </div>
-                <div style="font-size:12px;color:var(--hig-text-3);margin-top:4px;line-height:1.45">${esc(p.description || 'DeepSeek 大模型驱动（非普通聊天机器人）')}</div>
               </div>
               <div class="ai-plan-price tabular-nums">¥${formatMoney(p.price_cny)}</div>
             </div>

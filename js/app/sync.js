@@ -237,7 +237,7 @@ async function syncSocialData(force = false) {
           id: `u_${peerId}`,
           peerId,
           peerName: u.nickname || '校园同学',
-          peerCollege: u.college || '子华×三彩同学',
+          peerCollege: u.college || '四校联校同学',
           avatarBg: u.avatar_bg || '#007AFF',
           avatarText: (u.nickname || '同').slice(0, 1),
           unread,
@@ -346,7 +346,14 @@ function resolveMilestoneNotice(forPreview = false) {
     }
   }
   const targetSeq = getNextMilestoneSeq();
-  const local = MILESTONE_ANNOUNCEMENTS[APP_RELEASE_SEQ] || MILESTONE_ANNOUNCEMENTS[targetSeq];
+  const latestLocalKey = Object.keys(MILESTONE_ANNOUNCEMENTS)
+    .map(Number)
+    .filter((k) => Number.isFinite(k) && k <= APP_RELEASE_SEQ)
+    .sort((a, b) => b - a)[0];
+  const local =
+    MILESTONE_ANNOUNCEMENTS[APP_RELEASE_SEQ] ||
+    MILESTONE_ANNOUNCEMENTS[targetSeq] ||
+    (forPreview && latestLocalKey ? MILESTONE_ANNOUNCEMENTS[latestLocalKey] : null);
   if (!local) return null;
   if (forPreview) return local;
   if (APP_RELEASE_SEQ % MILESTONE_STEP === 0 && local.seq === APP_RELEASE_SEQ && local.published === true) {
@@ -408,7 +415,7 @@ function maybeShowMilestoneNotice() {
   // 若正在展示强更/新版本弹窗或处于登录引导页，不叠加打扰
   const updateModal = $('#updateModal');
   if (updateModal && !updateModal.hidden) return;
-  if (ui.activeSheet === 'authSheet') return;
+  if (ui.activeSheet || !getActiveUser()) return;
   const notice = resolveMilestoneNotice(false);
   if (!notice || !notice.seq) return;
   let seen = 0;

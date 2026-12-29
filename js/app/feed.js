@@ -909,8 +909,55 @@ function bindHotBoard() {
       renderFeed();
     } else if (e.target.closest('[data-hot-latest]')) {
       selectFeedCategory('all');
+    } else if (e.target.closest('.school-heat-row[data-school-filter]')) {
+      const targetSchool = e.target.closest('.school-heat-row[data-school-filter]').dataset.schoolFilter;
+      if (targetSchool) {
+        ui.feedSchool = targetSchool;
+        $('#schoolFilterRow')?.querySelectorAll('.school-filter-chip').forEach((b) => b.classList.toggle('active', b.dataset.schoolFilter === targetSchool));
+        renderFeed();
+      }
     }
   });
+}
+
+function renderFourSchoolHeatHtml(list) {
+  if (ui.feedSchool !== 'all' || !Array.isArray(list) || list.length < 2) return '';
+  const buckets = SCHOOL_CATALOG.map((sc) => {
+    let posts = 0;
+    let score = 0;
+    list.forEach((p) => {
+      if (matchesFeedSchool(p, sc.id)) {
+        posts += 1;
+        score += 1 + Number(p.likes || 0) + (Array.isArray(p.comments) ? p.comments.length * 2 : 0) + Number(p.meta?.hugs || 0);
+      }
+    });
+    return { ...sc, posts, score };
+  });
+  const totalScore = buckets.reduce((sum, b) => sum + b.score, 0);
+  if (totalScore <= 0) return '';
+  const maxScore = Math.max(1, ...buckets.map((b) => b.score));
+  const sorted = [...buckets].sort((a, b) => b.score - a.score);
+  return `
+    <div class="school-heat-card" data-list-key="school-heat" aria-label="四校本周活跃热力">
+      <div class="school-heat-head">
+        <strong>🔥 四校本周热力值</strong>
+        <span>点击校徽直达分校热榜</span>
+      </div>
+      <div class="school-heat-grid">
+        ${sorted
+          .map((b) => {
+            const pct = b.score > 0 ? Math.max(12, Math.round((b.score / maxScore) * 100)) : 4;
+            return `
+              <button type="button" class="school-heat-row lg-tactile" data-school-filter="${esc(b.id)}">
+                <img src="${esc(b.icon)}" alt="" width="18" height="18" />
+                <span class="school-heat-name">${esc(b.short)}</span>
+                <span class="school-heat-bar"><i style="width:${pct}%"></i></span>
+                <span class="school-heat-num tabular-nums">${b.posts}帖</span>
+              </button>`;
+          })
+          .join('')}
+      </div>
+    </div>`;
 }
 
 function renderHotBoard(reportedSet, me) {
@@ -986,7 +1033,8 @@ function renderHotBoard(reportedSet, me) {
   const staleNote = entry && entry.error
     ? `<p class="hot-note" role="status" data-list-key="hot-note">刚才没刷新成功，下面是上次加载的热榜。<button type="button" class="hot-note-btn" data-hot-retry>重新加载</button></p>`
     : '';
-  const html = `<p class="hot-rule" data-list-key="hot-rule">最近 7 天 · 按点赞、评论人数和抱抱排</p>${staleNote}${list
+  const heatHtml = renderFourSchoolHeatHtml(list);
+  const html = `<p class="hot-rule" data-list-key="hot-rule">最近 7 天 · 按点赞、评论人数和抱抱排</p>${staleNote}${heatHtml}${list
     .map((p, i) => renderPostCard(p, { rank: i + 1 }))
     .join('')}`;
   // 换了学校、合集，或者刚从别的列表切过来：整列重新入场，前三名的徽标从头亮一遍

@@ -380,8 +380,11 @@ function renderRoleplayAccess() {
   if (!note || !button || !ui.ai.rpEditor) return;
   const editingExisting = Boolean(ui.ai.rpEditor.sessionId);
   const locked = !editingExisting && !roleplayAllowed();
-  const unknown = locked && roleplayStatusUnknown();
-  const lockedWhy = unknown
+  const isGuest = !getActiveUser() && !IN_SHOWCASE;
+  const unknown = !isGuest && locked && roleplayStatusUnknown();
+  const lockedWhy = isGuest
+    ? '登录后开通任意订阅（Plus ¥1.9 起），即可畅玩 8 套模板与自定义角色扮演！'
+    : unknown
     ? (ui.ai.roleplay ? '暂时查不到你的订阅状态。检查一下网络，再点「重新查询」。' : '正在查询你的订阅状态…')
     : ui.ai.roleplay && ui.ai.roleplay.reason === 'expired'
       ? '你的订阅已到期，续费 Plus / Pro / Max / Ultra 任意套餐即可恢复角色扮演与深度思考。'

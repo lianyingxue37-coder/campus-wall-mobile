@@ -43,7 +43,7 @@ function buildAllNotifications() {
         badgeIcon: '👋',
         actorId: req.requester_id,
         actorName: u.nickname || '校园同学',
-        actorCollege: u.college || '子华×三彩同学',
+        actorCollege: u.college || '四校联校同学',
         actorBg: u.avatar_bg || '#007AFF',
         titleHtml: `<strong>${esc(u.nickname || '校园同学')}</strong> 请求添加你为纸飞机好友`,
         quote: req.remark ? `附言：「${req.remark}」` : '点击可查看对方主页，或在下方直接通过好友申请',
@@ -240,10 +240,10 @@ function buildAllNotifications() {
             ? `<strong>🎉 订阅已生效 · 专属蓝标称号已解锁！</strong>`
             : `<strong>订单 ${esc(o.code)} 未通过核对</strong>`,
           quote: isPaid
-            ? `你开通的「${o.plan_name || o.plan_id}」已到账${expTxt ? `（有效期至 ${expTxt}）` : ''}：每天享 100万 tok + 最多 3 个独立会话，专属 X 风格蓝标认证称号已发放并装配在你的昵称右侧！`
+            ? `你开通的「${o.plan_name || o.plan_id}」已到账${expTxt ? `（有效期至 ${expTxt}）` : ''}：专属大模型额度、多会话扩容、深度思考、角色扮演、评论区 @蓝色大肥鱼 与专属蓝标称号现已全面解锁！`
             : `驳回原因：${o.reason || '未查到对应收款，请核对账单后重新提交'}`,
           fullText: isPaid
-            ? `恭喜解锁蓝色大肥鱼订阅全部权益：\n1. 每天 100 万 tok DeepSeek 大模型纯文字额度（每日 0 点刷新）\n2. 可同时开设最多 3 个独立聊天会话\n3. 已为你发放并自动装配「蓝色大肥鱼 · 订阅蓝标」称号（紧贴昵称右侧全站展示，可在「头像与资料」中随时切换）\n4. 解锁「深度思考」大模型模式${expTxt ? `\n\n当前订阅有效期至：${expTxt}` : ''}`
+            ? `恭喜解锁蓝色大肥鱼订阅全部权益：\n1. 专属 DeepSeek-V4.1-Flash 大模型额度池（1000万～5亿 tok 按档位发放）\n2. 多会话扩容（3 / 5 / 8 / 12 个独立会话）\n3. 解锁中/高双档深度思考与自定义角色扮演剧场\n4. 解锁评论区 @蓝色大肥鱼 公开助答（Grok 同款）\n5. 已为你发放并自动装配「蓝色大肥鱼 · 订阅蓝标」称号（可在「头像与资料」中随时切换）${expTxt ? `\n\n当前订阅有效期至：${expTxt}` : ''}`
             : `订单号：${o.code}\n套餐：${o.plan_name || o.plan_id}（¥${o.amount}）\n原因：${o.reason || '未查到对应收款，请核对后重新提交'}`,
           ctaHint: isPaid ? '查看权益详情 / 立即畅聊 ›' : '查看原因并重新下单 ›',
           timeTs: new Date(o.decided_at || o.created_at).getTime() || Date.now(),
@@ -272,8 +272,8 @@ function buildAllNotifications() {
         actorCollege: '订阅蓝标已解锁',
         actorBg: '#1D9BF0',
         titleHtml: `<strong>🎉 蓝色大肥鱼订阅权益已生效 · 专属蓝标已点亮！</strong>`,
-        quote: `已为你开通每天 100万 tok + 最多 3 个独立会话 + 专属 X 风格蓝标认证称号${expTxt ? `（有效期至 ${expTxt}）` : ''}！`,
-        fullText: `恭喜获得蓝色大肥鱼订阅全部权益：\n1. 每天 100 万 tok DeepSeek 大模型纯文字额度\n2. 最多开设 3 个独立会话\n3. 专属 X 风格蓝标称号已发放并装配在昵称右侧\n4. 解锁深度思考大模型模式${expTxt ? `\n\n有效期至：${expTxt}` : ''}`,
+        quote: `已为你开通蓝色大肥鱼订阅权益：专属额度池 + 多会话 + 深度思考 + 角色扮演 + 评论区 @蓝色大肥鱼 + 专属蓝标称号${expTxt ? `（有效期至 ${expTxt}）` : ''}！`,
+        fullText: `恭喜获得蓝色大肥鱼订阅全部权益：\n1. 专属 DeepSeek-V4.1-Flash 大模型额度池与多会话扩容\n2. 解锁中/高双档深度思考与自定义角色扮演剧场\n3. 解锁评论区 @蓝色大肥鱼 公开助答（Grok 同款）\n4. 专属 X 风格蓝标称号已发放并装配在昵称右侧${expTxt ? `\n\n有效期至：${expTxt}` : ''}`,
         ctaHint: '查看权益详情 / 去聊天 ›',
         timeTs: Date.now() - 30000,
         time: '已生效',

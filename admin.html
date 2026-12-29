@@ -9,10 +9,10 @@
   <link rel="manifest" href="admin-manifest.webmanifest" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校运营管理后台</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.0" />
-  <link rel="stylesheet" href="styles/admin.css?v=2.19.0" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.0" />
-  <link rel="stylesheet" href="styles/invites.css?v=2.19.0" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.1" />
+  <link rel="stylesheet" href="styles/admin.css?v=2.19.1" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.1" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.19.1" />
 </head>
 <body class="admin-body">
   <!-- 悬浮提示 Toast -->
@@ -48,7 +48,7 @@
 
       <form id="adminAuthForm" class="auth-form">
         <label class="field-label">管理员邮箱</label>
-        <input class="field-input" id="adminEmail" type="email" value="lianyingxue37@gmail.com" required />
+        <input class="field-input" id="adminEmail" type="email" placeholder="请输入管理员邮箱" autocomplete="username" required />
 
         <label class="field-label">登录密码</label>
         <input class="field-input" id="adminPass" type="password" placeholder="至少 6 位密码" required />
@@ -151,7 +151,7 @@
             </div>
             <div>
               <label class="field-label">公告内容</label>
-              <input class="field-input" id="annTextInput" placeholder="如：纸飞机校园墙（子华 × 三彩）正式开站！发帖即可参与首周置顶推荐" />
+              <input class="field-input" id="annTextInput" placeholder="如：纸飞机校园墙（子华 × 三彩 × 一初 × 四初）正式开站！发帖即可参与首周置顶推荐" />
             </div>
           </div>
           <div class="card-actions">
@@ -439,7 +439,7 @@
           <div class="card-head">
             <div>
               <h2>邀请与体验卡</h2>
-              <p>按邀请人汇总。首次正常发帖或评论后发卡，每人每月最多 3 张。作废记录仍计入已发卡数。</p>
+              <p>按邀请人汇总。首次正常发帖或评论后发卡，每个账号终身最多 3 张（上限 150 万 tok）。作废记录仍计入已发卡数。</p>
             </div>
           </div>
           <form id="inviteSearch" role="search">
@@ -596,15 +596,15 @@
     </div>
   </div>
 
-  <script src="glass/liquid-glass.js?v=2.19.0"></script>
-  <script src="js/config.js?v=2.19.0"></script>
-  <script src="js/moderation.js?v=2.19.0"></script>
-  <script src="js/supabase-client.js?v=2.19.0"></script>
-  <script src="js/data.js?v=2.19.0"></script>
-  <script src="js/confirmation.js?v=2.19.0"></script>
-  <script src="js/admin-invites.js?v=2.19.0"></script>
-  <script src="js/admin-redeem.js?v=2.19.0"></script>
-  <script src="js/admin-moderation.js?v=2.19.0"></script>
-  <script src="js/admin.js?v=2.19.0"></script>
+  <script src="glass/liquid-glass.js?v=2.19.1"></script>
+  <script src="js/config.js?v=2.19.1"></script>
+  <script src="js/moderation.js?v=2.19.1"></script>
+  <script src="js/supabase-client.js?v=2.19.1"></script>
+  <script src="js/data.js?v=2.19.1"></script>
+  <script src="js/confirmation.js?v=2.19.1"></script>
+  <script src="js/admin-invites.js?v=2.19.1"></script>
+  <script src="js/admin-redeem.js?v=2.19.1"></script>
+  <script src="js/admin-moderation.js?v=2.19.1"></script>
+  <script src="js/admin.js?v=2.19.1"></script>
 </body>
 </html>

@@ -64,7 +64,7 @@ async function submitRedeem() {
     if (res?.ok) {
       paid = true;
       r.text = '';
-      note = { ok: true, text: `已开通到${redeemDay(res.expires_at)}，每天 100 万 tok 和深度思考已解锁` };
+      note = { ok: true, text: `已开通到${redeemDay(res.expires_at)}，专属大模型额度、深度思考、角色扮演与评论区 @蓝色大肥鱼 已解锁` };
       fx('like');
     } else {
       note = { ok: false, text: REDEEM_ERRORS[res?.state] || '没兑换成功，请核对兑换码后再试' };

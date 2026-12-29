@@ -8,13 +8,28 @@ const IS_NATIVE = process.argv.includes('--native');
 const WEB_FILES = ['index.html', 'app.html', 'admin.html', 'manifest.webmanifest', 'admin-manifest.webmanifest', 'sw.js'];
 const DIRS = ['glass', 'styles', 'js', 'icons', 'profiles'];
 
+const NATIVE_SKIP_FILES = new Set([
+  'landing.css',
+  'landing.js',
+  'admin.css',
+  'admin.js',
+  'admin-invites.js',
+  'admin-redeem.js',
+  'admin-moderation.js',
+  'poster-bg.png',
+  'campuswall-poster.png',
+  'icon-1024.png',
+  'icon-512.png',
+  'paperplane.ico',
+]);
+
 function copyRecursive(src, dest) {
   if (!fs.existsSync(src)) return;
   const stat = fs.statSync(src);
   if (stat.isDirectory()) {
     fs.mkdirSync(dest, { recursive: true });
     for (const entry of fs.readdirSync(src)) {
-      if (IS_NATIVE && (entry === 'landing.css' || entry === 'landing.js' || entry === 'admin.css' || entry === 'admin.js' || entry === 'poster-bg.png' || entry === 'campuswall-poster.png')) continue;
+      if (IS_NATIVE && NATIVE_SKIP_FILES.has(entry)) continue;
       copyRecursive(path.join(src, entry), path.join(dest, entry));
     }
   } else {

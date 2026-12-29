@@ -18,6 +18,24 @@ const SHARE_MUTED = '#6c6c70'; // 白底 5.1:1
 const SHARE_BLUE = '#0071e3'; // 白底 4.7:1
 let shareCardJob = 0;
 let shareCardResult = null; // { blob, url, filename, link }
+let qrLibPromise = null;
+
+// 按需懒加载 57.6 KB 二维码生成库：首屏零阻塞，仅在生成分享图或邀请海报时加载一次
+function ensureQrCodeLib() {
+  if (typeof window.qrcode === 'function') return Promise.resolve();
+  if (qrLibPromise) return qrLibPromise;
+  qrLibPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = `js/vendor/qrcode-generator.js?v=${encodeURIComponent(typeof APP_VERSION !== 'undefined' ? APP_VERSION : '2.19.0')}`;
+    s.onload = () => (typeof window.qrcode === 'function' ? resolve() : reject(new Error('二维码组件加载异常')));
+    s.onerror = () => {
+      qrLibPromise = null;
+      reject(new Error('二维码组件加载失败，请检查网络后重试'));
+    };
+    document.head.appendChild(s);
+  });
+  return qrLibPromise;
+}
 
 function shareFont(weight, size) {
   return `${weight} ${size}px ${SHARE_FONT}`;
@@ -109,6 +127,7 @@ function canMakeShareCard(post) {
 }
 
 async function drawShareCard(post, link, { withImage = true } = {}) {
+  await ensureQrCodeLib();
   const official = isOfficialPost(post, null);
   const typeLabel = official ? '官方发布' : postTypeLabel(post);
   const author = post.author || (post.isAnonymous ? '匿名同学' : '校园同学');
@@ -418,6 +437,7 @@ function drawShareQr(ctx, link, x, y, w, h, margin = 0) {
 
 // 邀请函的二维码只包含随机码。上下留出四格以上白边，按整数像素绘制，方便聊天转发后识别。
 async function drawInvitePoster(link, name) {
+  await ensureQrCodeLib();
   const canvas = document.createElement('canvas');
   canvas.width = SHARE_W;
   canvas.height = 1440;
@@ -470,7 +490,7 @@ async function drawInvitePoster(link, name) {
   }
   text('纸飞机', logo ? 174 : 104, 138, 36, 800);
   ctx.textAlign = 'right';
-  text('子华  ×  三彩', 970, 138, 31, 700);
+  text('子华 · 三彩 · 一初 · 四初', 970, 138, 25, 700);
   ctx.textAlign = 'left';
   ctx.font = shareFont(700, 46);
   const nickname = wrapShareText(ctx, String(name).replace(/\s+/g, ' ').trim(), 843, 1).lines[0];

@@ -1095,7 +1095,7 @@
       btn.textContent = '验证中...';
       try {
         if (state.authMode === 'activate') {
-          await Cloud.signUp({ email, password, nickname: '纸飞机管理员', college: '子华 × 三彩 官方运营', anonAlias: '纸飞机管家 #001' });
+          await Cloud.signUp({ email, password, nickname: '纸飞机管理员', college: '纸飞机四校官方运营', anonAlias: '纸飞机管家 #001' });
         } else {
           await Cloud.signIn(email, password);
         }
@@ -1104,6 +1104,7 @@
           Cloud.signOut();
           throw new Error('该邮箱不在管理员白名单内，已拒绝访问');
         }
+        try { localStorage.setItem('campus_admin_last_email_v1', email); } catch {}
         toast('超级管理员身份验证通过', 'green');
         await enterDashboard();
       } catch (err) {
@@ -1848,6 +1849,13 @@
 
   async function init() {
     window.LiquidGlass && window.LiquidGlass.init({ host: document.body, tier: 'lite' });
+    // 仅从本机缓存回填上次成功登录的管理员邮箱，源码中不硬编码暴露隐私邮箱
+    try {
+      const savedEmail = localStorage.getItem('campus_admin_last_email_v1');
+      if (savedEmail && $('#adminEmail') && !$('#adminEmail').value) {
+        $('#adminEmail').value = savedEmail;
+      }
+    } catch {}
     bindEvents();
     try {
       const ok = await verifyAdminAccess();

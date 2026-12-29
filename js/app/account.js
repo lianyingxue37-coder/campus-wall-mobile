@@ -221,8 +221,8 @@ function renderAuthSheet() {
       <button type="button" class="cta-chip blue lg-tactile" id="authSubmitBtn" style="width:100%;justify-content:center;min-height:46px;font-size:15px">
         ${isReg ? (isPhone ? '手机号注册并登录' : '邮箱注册并登录') : '立即登录'}
       </button>
-      <p style="text-align:center;font-size:12px;color:var(--hig-text-4);margin-top:10px;">
-        支持手机号或邮箱双通道注册登录，跨设备自动同步你的发帖与资料
+      <p style="text-align:center;font-size:12px;color:var(--hig-text-3);margin-top:10px;">
+        支持手机号或邮箱快捷登录，跨设备自动同步资料
       </p>
       ${
         ui.authWelcome
