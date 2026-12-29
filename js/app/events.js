@@ -355,9 +355,46 @@ function bindEvents() {
     btn.textContent = ui.commentAnon ? '匿名' : '实名';
   });
   $('#detailShareBtn').addEventListener('click', () => {
+    closeDetailMoreMenu();
     if (ui.detailPostId) handleAction('share', ui.detailPostId);
   });
+  $('#detailMoreBtn')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    toggleDetailMoreMenu();
+  });
+  $('#detailMoreMenu')?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-detail-more]');
+    if (!item || !ui.detailPostId) return;
+    e.stopPropagation();
+    const act = item.dataset.detailMore;
+    const post = appState.posts.find((x) => x.id === ui.detailPostId);
+    closeDetailMoreMenu();
+    if (!post) return;
+    if (act === 'copy-text') {
+      const txt = String(post.content || '').trim();
+      if (txt && navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(() => notifyToast('帖子全文已复制', 'green')).catch(() => notifyToast('复制失败，请手动长按选字', 'orange'));
+      } else {
+        notifyToast('请手动长按正文选字复制', 'blue');
+      }
+    } else if (act === 'copy-link') {
+      const url = typeof publicPostUrl === 'function' ? publicPostUrl(post.id) : location.href;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(url).then(() => notifyToast('帖子直达链接已复制', 'green')).catch(() => notifyToast('链接复制失败', 'orange'));
+      }
+    } else if (act === 'edit') {
+      handleAction('edit-post', post.id);
+    } else if (act === 'block' && post.authorId) {
+      const fakeBtn = document.createElement('button');
+      fakeBtn.dataset.toggleBlock = post.authorId;
+      if (typeof updateBlock === 'function') updateBlock(fakeBtn);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('#detailMoreBtn, #detailMoreMenu')) closeDetailMoreMenu();
+  });
   $('#detailOwnerOrReportBtn').addEventListener('click', () => {
+    closeDetailMoreMenu();
     if (!ui.detailPostId) return;
     const p = appState.posts.find((x) => x.id === ui.detailPostId);
     if (!p) return;

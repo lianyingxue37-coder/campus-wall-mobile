@@ -13,10 +13,10 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.1" />
-  <link rel="stylesheet" href="styles/app.css?v=2.19.1" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.1" />
-  <link rel="stylesheet" href="styles/invites.css?v=2.19.1" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.2" />
+  <link rel="stylesheet" href="styles/app.css?v=2.19.2" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.2" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.19.2" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -361,9 +361,11 @@
         <div class="sheet-title-bar">
           <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
           <span class="sheet-title">帖子详情</span>
-          <div style="display:flex;align-items:center;gap:4px;">
+          <div style="display:flex;align-items:center;gap:4px;position:relative;">
             <button type="button" class="sheet-text-btn detail-secondary-act" id="detailOwnerOrReportBtn">举报</button>
             <button type="button" class="sheet-text-btn detail-primary-act" id="detailShareBtn">分享</button>
+            <button type="button" class="detail-more-btn lg-tactile" id="detailMoreBtn" aria-label="更多帖子操作" aria-expanded="false" aria-haspopup="menu">···</button>
+            <div class="detail-more-menu lg-surface lg-surface-strong" id="detailMoreMenu" role="menu" hidden></div>
           </div>
         </div>
       </div>
@@ -688,45 +690,45 @@
     </div>
   </div>
 
-  <script defer src="glass/liquid-glass.js?v=2.19.1"></script>
-  <script defer src="js/config.js?v=2.19.1"></script>
-  <script defer src="js/feedback.js?v=2.19.1"></script>
-  <script defer src="js/moderation.js?v=2.19.1"></script>
-  <script defer src="js/supabase-client.js?v=2.19.1"></script>
-  <script defer src="js/invite-link.js?v=2.19.1"></script>
-  <script defer src="js/data.js?v=2.19.1"></script>
-  <script defer src="js/confirmation.js?v=2.19.1"></script>
+  <script defer src="glass/liquid-glass.js?v=2.19.2"></script>
+  <script defer src="js/config.js?v=2.19.2"></script>
+  <script defer src="js/feedback.js?v=2.19.2"></script>
+  <script defer src="js/moderation.js?v=2.19.2"></script>
+  <script defer src="js/supabase-client.js?v=2.19.2"></script>
+  <script defer src="js/invite-link.js?v=2.19.2"></script>
+  <script defer src="js/data.js?v=2.19.2"></script>
+  <script defer src="js/confirmation.js?v=2.19.2"></script>
   <!-- 主应用：defer 并行下载、严格按序执行（说明见 js/app/core.js 顶部），qrcode-generator.js 改为按需懒加载，main.js 必须最后 -->
-  <script defer src="js/app/core.js?v=2.19.1"></script>
-  <script defer src="js/app/shell.js?v=2.19.1"></script>
-  <script defer src="js/app/motion.js?v=2.19.1"></script>
-  <script defer src="js/app/motion-pack.js?v=2.19.1"></script>
-  <script defer src="js/app/navigation.js?v=2.19.1"></script>
-  <script defer src="js/app/live-list.js?v=2.19.1"></script>
-  <script defer src="js/app/notifications.js?v=2.19.1"></script>
-  <script defer src="js/app/feed.js?v=2.19.1"></script>
-  <script defer src="js/app/tabs.js?v=2.19.1"></script>
-  <script defer src="js/app/compose.js?v=2.19.1"></script>
-  <script defer src="js/app/posts.js?v=2.19.1"></script>
-  <script defer src="js/app/social.js?v=2.19.1"></script>
-  <script defer src="js/app/share-card.js?v=2.19.1"></script>
-  <script defer src="js/app/invites.js?v=2.19.1"></script>
-  <script defer src="js/app/account.js?v=2.19.1"></script>
-  <script defer src="js/app/settings.js?v=2.19.1"></script>
-  <script defer src="js/app/ai-chat.js?v=2.19.1"></script>
-  <script defer src="js/app/trial-wallet.js?v=2.19.1"></script>
-  <script defer src="js/app/redeem.js?v=2.19.1"></script>
-  <script defer src="js/app/mute.js?v=2.19.1"></script>
-  <script defer src="js/app/checkin.js?v=2.19.1"></script>
-  <script defer src="js/app/compose-photos.js?v=2.19.1"></script>
-  <script defer src="js/app/chat-images.js?v=2.19.1"></script>
-  <script defer src="js/app/mentions.js?v=2.19.1"></script>
-  <script defer src="js/app/ai-subscription.js?v=2.19.1"></script>
-  <script defer src="js/app/alerts.js?v=2.19.1"></script>
-  <script defer src="js/app/sync.js?v=2.19.1"></script>
-  <script defer src="js/app/discovery.js?v=2.19.1"></script>
-  <script defer src="js/app/game.js?v=2.19.1"></script>
-  <script defer src="js/app/events.js?v=2.19.1"></script>
-  <script defer src="js/app/main.js?v=2.19.1"></script>
+  <script defer src="js/app/core.js?v=2.19.2"></script>
+  <script defer src="js/app/shell.js?v=2.19.2"></script>
+  <script defer src="js/app/motion.js?v=2.19.2"></script>
+  <script defer src="js/app/motion-pack.js?v=2.19.2"></script>
+  <script defer src="js/app/navigation.js?v=2.19.2"></script>
+  <script defer src="js/app/live-list.js?v=2.19.2"></script>
+  <script defer src="js/app/notifications.js?v=2.19.2"></script>
+  <script defer src="js/app/feed.js?v=2.19.2"></script>
+  <script defer src="js/app/tabs.js?v=2.19.2"></script>
+  <script defer src="js/app/compose.js?v=2.19.2"></script>
+  <script defer src="js/app/posts.js?v=2.19.2"></script>
+  <script defer src="js/app/social.js?v=2.19.2"></script>
+  <script defer src="js/app/share-card.js?v=2.19.2"></script>
+  <script defer src="js/app/invites.js?v=2.19.2"></script>
+  <script defer src="js/app/account.js?v=2.19.2"></script>
+  <script defer src="js/app/settings.js?v=2.19.2"></script>
+  <script defer src="js/app/ai-chat.js?v=2.19.2"></script>
+  <script defer src="js/app/trial-wallet.js?v=2.19.2"></script>
+  <script defer src="js/app/redeem.js?v=2.19.2"></script>
+  <script defer src="js/app/mute.js?v=2.19.2"></script>
+  <script defer src="js/app/checkin.js?v=2.19.2"></script>
+  <script defer src="js/app/compose-photos.js?v=2.19.2"></script>
+  <script defer src="js/app/chat-images.js?v=2.19.2"></script>
+  <script defer src="js/app/mentions.js?v=2.19.2"></script>
+  <script defer src="js/app/ai-subscription.js?v=2.19.2"></script>
+  <script defer src="js/app/alerts.js?v=2.19.2"></script>
+  <script defer src="js/app/sync.js?v=2.19.2"></script>
+  <script defer src="js/app/discovery.js?v=2.19.2"></script>
+  <script defer src="js/app/game.js?v=2.19.2"></script>
+  <script defer src="js/app/events.js?v=2.19.2"></script>
+  <script defer src="js/app/main.js?v=2.19.2"></script>
 </body>
 </html>

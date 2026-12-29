@@ -282,8 +282,10 @@ function bindCardDoubleTapLike() {
         Math.hypot(e.clientX - lastCardTouchTap.x, e.clientY - lastCardTouchTap.y) <= 32
       ) {
         lastCardTouchTap = null;
-        // 如果第一下刚触发详情页展开动画，顺滑收起回列表，让双击纯粹完成点赞
-        if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) {
+        // 仅在列表里双击刚误开详情的瞬间才立即无闪烁撤销；若本来就在详情页内双击，绝不关掉详情页！
+        const inDetail = Boolean(card.closest('#detailSheetBody'));
+        if (!inDetail && ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) {
+          if (typeof stopDetailMorph === 'function') stopDetailMorph();
           closeAllSheets(true);
         }
         triggerDoubleTapLike(postId, e.clientX, e.clientY, card);

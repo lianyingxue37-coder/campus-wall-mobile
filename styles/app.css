@@ -8625,7 +8625,7 @@ body.theme-dark .ai-session-bar [data-ai-rename]::before {
   transition: transform 0.28s var(--motion-spring-bouncy);
 }
 .lg-droplet-fab:active svg {
-  transform: rotate(18deg) scale(0.92);
+  transform: rotate(45deg) scale(0.88);
 }
 .lg-droplet-fab.is-scrolling-down {
   transform: scale(0.82) translateY(3px);
@@ -8809,4 +8809,194 @@ body.reduce-fx .lg-droplet-fab svg {
   font-weight: 700;
   color: var(--hig-link);
   flex-shrink: 0;
+}
+
+/* ==========================================================================
+   v2.19.2 6 项未完全落地缺口彻底补齐（首页/大肥鱼真瘦身、详情 ··· 菜单、折叠与极光呼吸）
+   ========================================================================== */
+
+/* 1. 首页顶栏与 4 层筛选真正大幅收紧，首屏实打实多释放 ~42px 视野 */
+.x-top-bar {
+  padding: 2px 14px 2px;
+  min-height: 40px;
+}
+.x-feed-tabs {
+  min-height: 34px;
+}
+.x-feed-tab {
+  padding: 6px 0;
+}
+.school-filter-row {
+  padding-top: 2px;
+  padding-bottom: 2px;
+  gap: 5px;
+}
+.school-filter-chip {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+}
+.category-scroll {
+  padding-top: 1px;
+  padding-bottom: 2px;
+}
+.category-tabs .lg-tab {
+  padding: 5px 11px;
+  font-size: 12.5px;
+}
+.x-filter-ribbon .feed-toolbar {
+  padding-top: 0;
+  padding-bottom: 2px;
+  min-height: 26px;
+}
+.sort-pill {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+
+/* 2. 蓝色大肥鱼头部真正大幅压缩（额度条极薄化 + 紧凑模式栏与会话条，视野实增 ~46px） */
+#aiChatSheet .ai-glass-header .sheet-title-bar {
+  min-height: 40px;
+  padding-top: 2px;
+  padding-bottom: 2px;
+}
+#aiChatSheet .ai-status-strip {
+  padding: 4px 12px 5px;
+  gap: 4px;
+}
+#aiChatSheet .ai-quota-meta {
+  gap: 2px;
+}
+#aiChatSheet .ai-quota-bar-track {
+  height: 2.5px;
+  max-width: 100%;
+}
+#aiChatSheet .ai-mode-seg.three-col {
+  padding: 2px;
+  border-radius: 12px;
+}
+#aiChatSheet .ai-mode-seg.three-col .ai-mode-pill {
+  min-height: 28px;
+  padding: 3px 5px;
+  font-size: 12px;
+}
+#aiChatSheet .ai-mode-seg.three-col.has-slider .ai-mode-slider {
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc((100% - 4px) / 3);
+  border-radius: 10px;
+}
+#aiChatSheet .ai-think-level-bar {
+  padding: 3px 8px;
+  border-radius: 10px;
+}
+#aiChatSheet .ai-think-pill {
+  padding: 2px 9px;
+  font-size: 11px;
+}
+#aiChatSheet .ai-session-bar {
+  padding: 4px 12px;
+  gap: 5px;
+}
+#aiChatSheet .ai-session-pill {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+/* 3. 帖子详情页右上角圆形 ··· 液态更多菜单 */
+#detailSheet > .sheet-header {
+  position: relative;
+  z-index: 35;
+  overflow: visible;
+}
+.detail-more-btn {
+  appearance: none;
+  border: none;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--hig-card-subtle);
+  color: var(--hig-text-2);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.detail-more-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 154px;
+  padding: 6px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.96);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  z-index: 40;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.18), 0 0 0 0.5px var(--hig-border);
+  transform-origin: top right;
+  animation: detailMenuPop 0.24s var(--motion-spring-snappy) both;
+}
+body.theme-dark .detail-more-menu {
+  background: rgba(28, 28, 34, 0.96);
+}
+.detail-more-menu[hidden] {
+  display: none !important;
+}
+@keyframes detailMenuPop {
+  from { opacity: 0; transform: scale(0.9) translateY(-6px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.detail-more-item {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--hig-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  padding: 9px 11px;
+  border-radius: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.detail-more-item:active {
+  background: var(--hig-card-subtle);
+}
+
+/* 4. 折叠面板柔和展开动效 + 深度思考极光输入呼吸环 */
+details.ai-rp-options[open] > *:not(summary) {
+  animation: detailsFadeOpen 0.28s var(--motion-spring-smooth) both;
+}
+@keyframes detailsFadeOpen {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.ai-composer-shell.ai-aurora {
+  border-color: rgba(56, 189, 248, 0.65);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18), 0 8px 26px rgba(79, 70, 229, 0.22);
+  animation: aiAuroraBreath 2s ease-in-out infinite;
+}
+@keyframes aiAuroraBreath {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16), 0 8px 24px rgba(14, 165, 233, 0.18); }
+  50% { box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.26), 0 10px 30px rgba(99, 102, 241, 0.3); }
+}
+body.reduce-fx .detail-more-menu,
+body.reduce-fx details.ai-rp-options[open] > *:not(summary),
+body.reduce-fx .ai-composer-shell.ai-aurora {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .detail-more-menu,
+  details.ai-rp-options[open] > *:not(summary),
+  .ai-composer-shell.ai-aurora {
+    animation: none;
+  }
 }

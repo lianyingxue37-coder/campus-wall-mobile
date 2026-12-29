@@ -32,6 +32,7 @@ function openDetailSheet(postId, highlightCommentId = '', sourceCard = null) {
     paintReplyChip();
   }
   ui.detailReporting = false;
+  closeDetailMoreMenu();
   const me = getActiveUser();
   const ownerOrReportBtn = $('#detailOwnerOrReportBtn');
   if (ownerOrReportBtn) {
@@ -595,6 +596,43 @@ async function handleAction(action, postId, targetEl) {
   if (action === 'detail') {
     openDetailSheet(postId, '', targetEl?.closest?.('.post-card[data-post-id]') || null);
   }
+}
+
+function closeDetailMoreMenu() {
+  const menu = $('#detailMoreMenu');
+  const btn = $('#detailMoreBtn');
+  if (menu) menu.hidden = true;
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleDetailMoreMenu() {
+  const menu = $('#detailMoreMenu');
+  const btn = $('#detailMoreBtn');
+  if (!menu || !btn || !ui.detailPostId) return;
+  if (!menu.hidden) {
+    closeDetailMoreMenu();
+    return;
+  }
+  const post = appState.posts.find((x) => x.id === ui.detailPostId);
+  if (!post) return;
+  const me = getActiveUser();
+  const isOwner = Boolean(me && post.authorId === me.id);
+  const canBlock = Boolean(!isOwner && !post.isAnonymous && post.authorId);
+  const blocked = canBlock && isUserBlocked(post.authorId);
+  const rows = [
+    `<button type="button" class="detail-more-item" role="menuitem" data-detail-more="copy-text">📋 复制帖子全文</button>`,
+    `<button type="button" class="detail-more-item" role="menuitem" data-detail-more="copy-link">🔗 复制直达链接</button>`,
+  ];
+  if (isOwner && !IN_SHOWCASE) {
+    rows.push(`<button type="button" class="detail-more-item" role="menuitem" data-detail-more="edit">✏️ 编辑我的动态</button>`);
+  }
+  if (canBlock) {
+    rows.push(`<button type="button" class="detail-more-item" role="menuitem" data-detail-more="block">${blocked ? '✓ 取消屏蔽作者' : '🚫 屏蔽该作者'}</button>`);
+  }
+  menu.innerHTML = rows.join('');
+  menu.hidden = false;
+  btn.setAttribute('aria-expanded', 'true');
+  fx('tap');
 }
 
 // 应用内点击（由 events.js 的 PHONE_CLICK_HANDLERS 按顺序调用）：评论点赞 / 删除 / 回复，以及帖子上的 data-action 操作。返回 true 表示已处理。
