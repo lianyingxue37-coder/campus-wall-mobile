@@ -10,7 +10,7 @@
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
   <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.1" />
-  <link rel="stylesheet" href="styles/landing.css?v=2.19.1" />
+  <link rel="stylesheet" href="styles/landing.css?v=2.19.1-nf" />
   <link rel="stylesheet" href="styles/invites.css?v=2.19.1" />
 </head>
 <body class="landing">
@@ -93,18 +93,10 @@
 
       <div class="hero-stage reveal">
         <div class="stage-glow" aria-hidden="true"></div>
-        <!-- iPhone 演示机型（灵动岛仅为硬件外观，不属于应用功能） -->
+        <!-- 无手机外框纯净悬浮圆角演示卡（遵循 DESIGN.md 无机身套壳规范） -->
         <div class="device" id="demoDevice">
           <div class="device-frame">
             <div class="device-screen">
-              <div class="device-statusbar" aria-hidden="true">
-                <span class="tabular-nums" id="deviceClock">9:41</span>
-                <span class="device-status-icons">
-                  <svg width="16" height="11" viewBox="0 0 16 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx="1"/><rect x="4.3" y="5" width="3" height="6" rx="1"/><rect x="8.6" y="2.5" width="3" height="8.5" rx="1"/><rect x="13" y="0" width="3" height="11" rx="1"/></svg>
-                  <svg width="24" height="12" viewBox="0 0 24 12" fill="none"><rect x="0.7" y="1" width="19.6" height="10" rx="2.6" stroke="currentColor" stroke-width="1.2" opacity="0.5"/><rect x="2.4" y="2.6" width="14.5" height="6.8" rx="1.4" fill="currentColor"/></svg>
-                </span>
-              </div>
-              <div class="device-island" aria-hidden="true"></div>
               <div class="demo-viewport" id="demoViewport" aria-hidden="true">
                 <div class="demo-loading-veil" id="demoLoadingVeil">
                   <img src="icons/icon-192.png" alt="" width="48" height="48" />
@@ -113,16 +105,15 @@
                 <iframe
                   class="device-app"
                   id="demoFrame"
-                  data-src="app.html?showcase=1&v=2.19.1"
+                  data-src="app.html?showcase=1&v=2.19.1-nf"
                   title="纸飞机校园墙原应用等比例演示"
                   tabindex="-1"
                   aria-hidden="true"
                 ></iframe>
               </div>
-              <div class="device-home" aria-hidden="true"></div>
             </div>
           </div>
-          <!-- 演示触点光标 -->
+          <!-- 演示解说胶囊 -->
           <div class="demo-caption lg-surface" id="demoCaption">准备开始演示…</div>
         </div>
       </div>

@@ -367,7 +367,8 @@
   // 演示机状态栏时钟
   function tick() {
     const d = new Date();
-    $('#deviceClock').textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
+    const clockEl = $('#deviceClock');
+    if (clockEl) clockEl.textContent = `${d.getHours()}:${String(d.getMinutes()).padStart(2, '0')}`;
   }
   tick();
   setInterval(tick, 30000);

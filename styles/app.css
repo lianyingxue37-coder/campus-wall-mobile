@@ -153,7 +153,7 @@ body.is-web-fullscreen .ios-sheet {
   pointer-events: none;
 }
 body.in-showcase .app-toast-wrap {
-  top: 52px;
+  top: 12px;
 }
 
 .app-toast {
@@ -231,7 +231,7 @@ body.in-showcase .app-toast-wrap {
     visibility 0s linear 0.24s;
 }
 body.in-showcase .floating-topbar {
-  top: 50px;
+  top: 10px;
 }
 .floating-topbar.visible {
   opacity: 1;
@@ -290,7 +290,7 @@ body.in-showcase .floating-topbar {
   transition: opacity 0.2s ease, transform 0.26s var(--lg-spring);
 }
 body.in-showcase .ptr-indicator {
-  top: 52px;
+  top: 12px;
 }
 .ptr-indicator.active {
   opacity: 1;
@@ -324,7 +324,7 @@ body.in-showcase .ptr-indicator {
   transition: none !important;
 }
 body.in-showcase .scroll-viewport {
-  padding-top: 52px;
+  padding-top: 8px;
 }
 .scroll-viewport::-webkit-scrollbar {
   display: none;
