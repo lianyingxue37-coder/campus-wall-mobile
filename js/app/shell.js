@@ -197,11 +197,33 @@ function toggleGlassTier() {
   );
 }
 
+const TAB_ORDER = ['feed', 'hub', 'games', 'messages', 'profile'];
+let lastViewportScrollY = 0;
+let fabYieldTimer = 0;
+
+function resetFabYield() {
+  clearTimeout(fabYieldTimer);
+  const fab = $('#openComposeFab');
+  if (fab) fab.classList.remove('is-scrolling-down');
+}
+
 function onViewportScroll() {
   const y = scrollViewport.scrollTop;
   // 首页采用 X 风格自带吸顶顶栏，滚动时不重复弹出悬浮顶栏
   floatingTopbar.classList.toggle('visible', ui.activeTab !== 'feed' && y > 32);
   updateBackToTop(y);
+  // 向下浏览长帖时发帖球丝滑微缩让路，回滑或停下后自动弹回
+  const fab = $('#openComposeFab');
+  if (fab && motionAllowed()) {
+    if (y > 110 && y > lastViewportScrollY + 6) {
+      fab.classList.add('is-scrolling-down');
+      clearTimeout(fabYieldTimer);
+      fabYieldTimer = setTimeout(() => fab.classList.remove('is-scrolling-down'), 680);
+    } else if (y < lastViewportScrollY - 4 || y <= 40) {
+      resetFabYield();
+    }
+  }
+  lastViewportScrollY = y;
   LG.notifyScroll(y);
 }
 
@@ -223,10 +245,21 @@ function scrollViewportToTop() {
 // ─── 底部 Tab 切换 ─────────────────────────────────────────
 // fromHistory：由浏览器返回切回首页时为 true，历史记录已经退过了
 function switchTab(tabName, { fromHistory = false } = {}) {
+  const prevIdx = TAB_ORDER.indexOf(ui.activeTab);
+  const nextIdx = TAB_ORDER.indexOf(tabName);
+  const slideDir =
+    prevIdx >= 0 && nextIdx >= 0 && prevIdx !== nextIdx
+      ? nextIdx > prevIdx
+        ? 'tab-from-right'
+        : 'tab-from-left'
+      : '';
   noteTabHistory(tabName, fromHistory);
   ui.activeTab = tabName;
   document.querySelectorAll('.tab-view').forEach((v) => {
-    v.classList.toggle('active', v.id === `view-${tabName}`);
+    const isTarget = v.id === `view-${tabName}`;
+    v.classList.remove('tab-from-right', 'tab-from-left');
+    v.classList.toggle('active', isTarget);
+    if (isTarget && slideDir) v.classList.add(slideDir);
   });
   document.querySelectorAll('#bottomTabBar .dock-tab').forEach((btn) => {
     const active = btn.dataset.tab === tabName;
@@ -241,6 +274,8 @@ function switchTab(tabName, { fromHistory = false } = {}) {
   // 在没显示的页面里画的长帖量不出高度，切过去再量一次
   queueClampCheck();
   scrollViewport.scrollTop = 0;
+  lastViewportScrollY = 0;
+  resetFabYield();
   floatingTopbar.classList.remove('visible');
   updateBackToTop(0);
   LG.notifyScroll(0);

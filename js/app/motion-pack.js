@@ -531,7 +531,7 @@ function paidBadgeHtml(celebrate) {
       </div>
       <div class="ai-paid-text">
         <strong>${esc(name)}已开通</strong>
-        <span>每天 100 万 tok、最多 3 个会话、深度思考和专属蓝标现在都能用了</span>
+        <span>专属额度、多会话、深度思考、自定义角色扮演、评论区 @蓝色大肥鱼 与专属蓝标现已全部解锁</span>
       </div>
     </div>`;
 }
@@ -802,6 +802,45 @@ function collapseDetailToCard(sheet) {
     { ...to, opacity: 0 },
   ], MORPH_CLOSE_MS);
   return true;
+}
+
+// ─── 列表卡片双击居中大红心爆裂（纯 GPU 合成，省电模式下自动跳过） ───
+function spawnDoubleTapHeart(x, y) {
+  if (!motionAllowed()) return;
+  const host = document.body;
+  const burst = document.createElement('span');
+  burst.className = 'dbltap-heart-burst';
+  burst.style.left = `${x}px`;
+  burst.style.top = `${y}px`;
+  burst.setAttribute('aria-hidden', 'true');
+  burst.innerHTML =
+    '<span class="dbltap-heart-ring"></span>' +
+    '<svg class="dbltap-heart-svg" width="58" height="58" viewBox="0 0 24 24" fill="#ff2d55"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg>';
+  host.appendChild(burst);
+  const svg = burst.querySelector('.dbltap-heart-svg');
+  const ring = burst.querySelector('.dbltap-heart-ring');
+  const tilt = (Math.random() > 0.5 ? 1 : -1) * (6 + Math.round(Math.random() * 8));
+  const anim = playMotion(
+    svg,
+    [
+      { transform: `scale(0.28) rotate(${tilt}deg)`, opacity: 0 },
+      { transform: `scale(1.16) rotate(${tilt * 0.5}deg)`, opacity: 1, offset: 0.32 },
+      { transform: `scale(0.96) rotate(${tilt * 0.2}deg)`, opacity: 1, offset: 0.56 },
+      { transform: `scale(1.24) translateY(-18px) rotate(0deg)`, opacity: 0 },
+    ],
+    { duration: 680, easing: springEasing('bouncy'), fill: 'forwards' }
+  );
+  playMotion(
+    ring,
+    [
+      { transform: 'translate(-50%, -50%) scale(0.35)', opacity: 0.8 },
+      { transform: 'translate(-50%, -50%) scale(1.45)', opacity: 0 },
+    ],
+    { duration: 540, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
+  );
+  anim.onfinish = () => burst.remove();
+  anim.oncancel = () => burst.remove();
+  setTimeout(() => burst.remove(), 900);
 }
 
 // 启动时调用一次（motion.js 的 bindMotion 里）

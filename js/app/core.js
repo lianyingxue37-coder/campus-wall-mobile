@@ -70,9 +70,9 @@ function isUserBlocked(uid) {
   return (appState.blockedUsers || []).some((b) => (typeof b === 'string' ? b === uid : b && b.id === uid));
 }
 
-const APP_VERSION = '2.18.0';
+const APP_VERSION = '2.19.0';
 // 累计正式发布序号（每满 5 个版本在应用内弹出重要更新汇总公告，发布前提前向站长告示正文）
-const APP_RELEASE_SEQ = 59;
+const APP_RELEASE_SEQ = 60;
 const MILESTONE_STEP = 5;
 
 // ─── 四校联校统一目录（子华 × 三彩 × 一初 × 四初）───────────────

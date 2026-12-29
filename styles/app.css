@@ -624,12 +624,8 @@ body.reduce-fx .hot-rank::after {
   box-shadow: 0 2px 12px rgba(0, 0, 0, 0.032);
   content-visibility: auto;
   contain-intrinsic-size: auto 220px;
-  animation: cardRise 0.34s var(--lg-spring) both;
-  transition: transform 0.24s var(--lg-spring), background-color 0.2s ease;
+  transition: transform 0.24s var(--motion-spring-smooth), background-color 0.2s ease;
 }
-.post-card:nth-child(2) { animation-delay: 0.03s; }
-.post-card:nth-child(3) { animation-delay: 0.06s; }
-.post-card:nth-child(4) { animation-delay: 0.09s; }
 
 .post-head {
   display: flex;
@@ -3162,14 +3158,14 @@ body.kb-open .bottom-dock-wrap {
   transform: translate3d(104%, 0, 0);
   will-change: transform;
   transition:
-    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s var(--motion-spring-smooth),
     box-shadow 0.34s ease,
-    visibility 0s linear 0.36s;
+    visibility 0s linear 0.42s;
 }
 .ios-sheet.l2-page.open {
   transform: translate3d(0, 0, 0);
   transition:
-    transform 0.36s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.42s var(--motion-spring-smooth),
     box-shadow 0.34s ease,
     visibility 0s linear 0s;
 }
@@ -8376,4 +8372,337 @@ body.theme-dark .setting-seg-row .font-scale-pill.active {
   font-size: 12px;
   font-weight: 600;
   color: var(--hig-link);
+}
+
+/* ==========================================================================
+   v2.19 UI 进阶精修、蓝色大肥鱼浅深双主题原生自适应与物理动效升级
+   ========================================================================== */
+
+/* 1. 手机端顶栏清爽化（隐藏冗余全屏键） + 首页筛选带瘦身与横向边缘渐隐羽化 */
+@media (max-width: 540px) {
+  .x-top-bar .fullscreen-btn,
+  .floating-topbar .fullscreen-btn {
+    display: none;
+  }
+}
+.school-filter-row,
+.category-scroll {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 90%, transparent 100%);
+}
+.x-filter-ribbon {
+  padding-top: 4px;
+  padding-bottom: 3px;
+  gap: 4px;
+}
+.x-filter-ribbon .feed-toolbar {
+  padding-top: 0;
+  padding-bottom: 1px;
+  min-height: 28px;
+}
+
+/* 2. 修复闲置集市超大价格与「已出 / 想要」按钮重叠问题 */
+.lost-row > div:first-child,
+.market-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.market-row .cta-chip,
+.lost-row .cta-chip {
+  flex-shrink: 0;
+}
+.price-group {
+  flex-wrap: wrap;
+  row-gap: 2px;
+  column-gap: 6px;
+}
+.price-now {
+  font-size: clamp(16px, 5vw, 21px);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.price-orig {
+  overflow-wrap: anywhere;
+}
+
+/* 3. 帖子详情页顶栏权重收口（主蓝胶囊「分享」 + 轻量辅助「举报 / 删除」） */
+#detailSheet .detail-primary-act {
+  background: var(--hig-blue-soft);
+  color: var(--hig-link);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  min-height: 32px;
+  display: inline-flex;
+  align-items: center;
+}
+#detailSheet .detail-secondary-act {
+  color: var(--hig-text-3) !important;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 5px 8px;
+}
+
+/* 4. 蓝色大肥鱼对话页 & 订阅页：彻底跟随浅色 / 深色主题原生自适应（不再只偏暗色） */
+body:not(.theme-dark) .ai-aurora-sheet {
+  background:
+    radial-gradient(125% 44% at 50% -8%, rgba(56, 189, 248, 0.14) 0%, rgba(37, 99, 235, 0.04) 48%, transparent 78%),
+    radial-gradient(90% 34% at 92% 96%, rgba(14, 165, 233, 0.08) 0%, transparent 72%),
+    #f3f6fb !important;
+  color: var(--hig-text-1);
+}
+body:not(.theme-dark) .ai-glass-header {
+  background: rgba(255, 255, 255, 0.9) !important;
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.08) !important;
+  color: var(--hig-text-1);
+}
+body:not(.theme-dark) .ai-status-strip {
+  background: rgba(255, 255, 255, 0.86);
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.07);
+}
+body:not(.theme-dark) .ai-session-bar {
+  background: rgba(255, 255, 255, 0.82);
+  border-bottom: 0.5px solid rgba(15, 23, 42, 0.07);
+}
+body:not(.theme-dark) .ai-welcome-box {
+  background: rgba(255, 255, 255, 0.94);
+  border: 0.5px solid rgba(14, 165, 233, 0.22);
+  box-shadow: 0 12px 30px rgba(15, 23, 42, 0.06), 0 1px 0 rgba(255, 255, 255, 0.9) inset;
+  color: var(--hig-text-1);
+}
+body:not(.theme-dark) .ai-starter-btn {
+  background: #f8fafd;
+  border: 0.5px solid rgba(15, 23, 42, 0.08);
+  color: var(--hig-text-1);
+}
+body:not(.theme-dark) .ai-welcome-box .help-line {
+  background: #f6f9fe;
+  border-color: rgba(14, 165, 233, 0.2);
+  color: var(--hig-text-2);
+}
+body:not(.theme-dark) .ai-welcome-box .help-line-call {
+  background: #e6f0fc;
+  color: #0052a8;
+}
+body:not(.theme-dark) .ai-msg-row.assistant .ai-msg-bubble {
+  background: #ffffff;
+  border: 0.5px solid rgba(15, 23, 42, 0.08);
+  color: var(--hig-text-1);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+}
+body:not(.theme-dark) .ai-composer-shell {
+  background: rgba(255, 255, 255, 0.96);
+  border: 0.5px solid rgba(14, 165, 233, 0.28);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);
+}
+body:not(.theme-dark) .ai-scene-chip {
+  background: rgba(255, 255, 255, 0.92);
+  border-color: rgba(15, 23, 42, 0.1);
+  color: var(--hig-text-2);
+}
+body:not(.theme-dark) .ai-scene-chip.active {
+  background: #0066cc;
+  border-color: #0066cc;
+  color: #ffffff;
+}
+body:not(.theme-dark) .ai-plan-card {
+  background: rgba(255, 255, 255, 0.94);
+  border-color: rgba(15, 23, 42, 0.09);
+}
+body:not(.theme-dark) .ai-tier-badge.tier-ultra {
+  background: linear-gradient(135deg, #e0e7ff, #dbeafe);
+  color: #312e81;
+  box-shadow: none;
+}
+
+/* 5. 蓝色大肥鱼头部紧凑化 + 3 模式平滑液态滑块 + 圆形改名按钮 + 场景栏边缘渐隐 */
+#aiChatSheet .ai-status-strip {
+  padding: 6px 12px 6px;
+  gap: 5px;
+}
+#aiChatSheet .ai-strip-top {
+  gap: 6px;
+}
+#aiChatSheet .ai-session-bar {
+  padding: 5px 12px;
+}
+.ai-session-bar [data-ai-rename] {
+  background: transparent;
+  position: relative;
+  left: 0;
+  margin: -5px 0 -5px -6px;
+}
+.ai-session-bar [data-ai-rename]::before {
+  content: '';
+  position: absolute;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: rgba(15, 23, 42, 0.06);
+  border: 0.5px solid rgba(15, 23, 42, 0.08);
+  transition: transform 0.2s var(--motion-spring-snappy), background-color 0.2s ease;
+}
+body.theme-dark .ai-session-bar [data-ai-rename]::before {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.14);
+}
+.ai-session-bar [data-ai-rename] svg {
+  position: relative;
+  z-index: 1;
+  width: 15px;
+  height: 15px;
+}
+.ai-session-bar [data-ai-rename]:active::before {
+  transform: scale(0.88);
+}
+
+/* 三段模式液态平滑滑块 */
+.ai-mode-seg.three-col.has-slider {
+  position: relative;
+  isolation: isolate;
+}
+.ai-mode-seg.three-col.has-slider .ai-mode-slider {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  width: calc((100% - 6px) / 3);
+  border-radius: 11px;
+  z-index: 0;
+  pointer-events: none;
+  background: linear-gradient(135deg, #0ea5e9 0%, #2563eb 100%);
+  box-shadow: 0 3px 10px rgba(14, 165, 233, 0.32);
+  transform: translate3d(calc(var(--mode-idx, 0) * 100%), 0, 0);
+  transition: transform 0.38s var(--motion-spring-snappy), background 0.28s ease, box-shadow 0.28s ease;
+}
+.ai-mode-seg.three-col.has-slider .ai-mode-slider.mode-deep {
+  background: linear-gradient(135deg, #4f46e5, #0284c7);
+  box-shadow: 0 3px 12px rgba(79, 70, 229, 0.34);
+}
+.ai-mode-seg.three-col.has-slider .ai-mode-slider.mode-roleplay {
+  background: linear-gradient(135deg, #ec4899, #8b5cf6);
+  box-shadow: 0 3px 12px rgba(236, 72, 153, 0.34);
+}
+.ai-mode-seg.three-col.has-slider .ai-mode-pill {
+  position: relative;
+  z-index: 1;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+.ai-mode-seg.three-col.has-slider .ai-mode-pill.active {
+  color: #ffffff;
+}
+#aiChatSheet .ai-think-level-bar {
+  padding: 4px 9px;
+}
+#aiScenarioRow {
+  -webkit-mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(90deg, #000 0%, #000 88%, transparent 100%);
+  padding-right: 18px;
+}
+
+/* 6. 物理动效升级：方向感知 5 Tab 横滑、SwiftUI 物理弹簧统一、发帖球滚动微缩与按压旋转、双击大红心 */
+.tab-view.active.tab-from-right {
+  animation: tabSlideFromRight 0.28s var(--motion-spring-smooth) both;
+}
+.tab-view.active.tab-from-left {
+  animation: tabSlideFromLeft 0.28s var(--motion-spring-smooth) both;
+}
+@keyframes tabSlideFromRight {
+  from { opacity: 0; transform: translate3d(16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes tabSlideFromLeft {
+  from { opacity: 0; transform: translate3d(-16px, 0, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+.lg-droplet-fab {
+  transition: transform 0.34s var(--motion-spring-snappy), opacity 0.26s ease, box-shadow 0.26s ease;
+}
+.lg-droplet-fab svg {
+  transition: transform 0.28s var(--motion-spring-bouncy);
+}
+.lg-droplet-fab:active svg {
+  transform: rotate(18deg) scale(0.92);
+}
+.lg-droplet-fab.is-scrolling-down {
+  transform: scale(0.82) translateY(3px);
+  opacity: 0.74;
+}
+
+.app-toast {
+  transition:
+    transform 0.38s var(--motion-spring-snappy),
+    opacity 0.24s ease,
+    visibility 0s linear 0.38s;
+}
+.app-toast.show {
+  transition:
+    transform 0.38s var(--motion-spring-snappy),
+    opacity 0.24s ease,
+    visibility 0s linear 0s;
+}
+.update-modal-card {
+  animation: modalSpringIn 0.38s var(--motion-spring-snappy) both;
+}
+
+/* 卡片双击点赞居中大红心 */
+.dbltap-heart-burst {
+  position: fixed;
+  z-index: 140;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  will-change: transform, opacity;
+}
+.dbltap-heart-svg {
+  display: block;
+  filter: drop-shadow(0 8px 18px rgba(255, 45, 85, 0.4));
+}
+.dbltap-heart-ring {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 45, 85, 0.55);
+}
+
+/* 省电模式与系统减弱动态效果：全部平滑降级零负担 */
+body.reduce-fx .tab-view.active.tab-from-right,
+body.reduce-fx .tab-view.active.tab-from-left,
+body.reduce-fx .update-modal-card {
+  animation: none;
+}
+body.reduce-fx .ai-mode-seg.three-col.has-slider .ai-mode-slider,
+body.reduce-fx .lg-droplet-fab,
+body.reduce-fx .lg-droplet-fab svg {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-view.active.tab-from-right,
+  .tab-view.active.tab-from-left,
+  .update-modal-card {
+    animation: none;
+  }
+  .ai-mode-seg.three-col.has-slider .ai-mode-slider,
+  .lg-droplet-fab,
+  .lg-droplet-fab svg {
+    transition: none;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  body:not(.theme-dark) .ai-aurora-sheet {
+    background: var(--hig-canvas) !important;
+  }
+  body:not(.theme-dark) .ai-glass-header,
+  body:not(.theme-dark) .ai-status-strip,
+  body:not(.theme-dark) .ai-session-bar,
+  body:not(.theme-dark) .ai-welcome-box,
+  body:not(.theme-dark) .ai-composer-shell,
+  body:not(.theme-dark) .ai-plan-card {
+    background: var(--hig-card) !important;
+  }
 }

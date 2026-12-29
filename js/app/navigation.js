@@ -241,7 +241,70 @@ function handleCardTap(e) {
   return true;
 }
 
+// ─── 卡片双击点赞大红心（零延迟不拖慢单击进详情，也不与长按预览冲突） ───
+const DOUBLE_TAP_MS = 270;
+const DOUBLE_TAP_SKIP = 'button, a, input, textarea, select, label, summary, [role="button"], [data-zoom-img], [data-open-user], [data-cat], .poll-opt';
+let lastCardTouchTap = null;
+
+function triggerDoubleTapLike(postId, x, y, sourceCard = null) {
+  if (!postId) return;
+  const post = appState.posts.find((p) => p.id === postId);
+  if (!post) return;
+  if (typeof spawnDoubleTapHeart === 'function') spawnDoubleTapHeart(x, y);
+  fx('like');
+  if (!post.liked) {
+    handleAction('like', postId, sourceCard);
+  }
+}
+
+function bindCardDoubleTapLike() {
+  // 手机触屏双击：270ms 内连点同一张卡片正文/空白处触发大红心点赞
+  phoneScreen.addEventListener(
+    'pointerup',
+    (e) => {
+      if (e.pointerType !== 'touch' || e.isPrimary === false) return;
+      if (typeof postPeek !== 'undefined' && postPeek) return;
+      if (e.target.closest(DOUBLE_TAP_SKIP)) {
+        lastCardTouchTap = null;
+        return;
+      }
+      const card = e.target.closest('.post-card[data-post-id]');
+      if (!card || card.closest('.post-peek-layer')) {
+        lastCardTouchTap = null;
+        return;
+      }
+      const postId = card.dataset.postId;
+      const now = Date.now();
+      if (
+        lastCardTouchTap &&
+        lastCardTouchTap.postId === postId &&
+        now - lastCardTouchTap.time <= DOUBLE_TAP_MS &&
+        Math.hypot(e.clientX - lastCardTouchTap.x, e.clientY - lastCardTouchTap.y) <= 32
+      ) {
+        lastCardTouchTap = null;
+        // 如果第一下刚触发详情页展开动画，顺滑收起回列表，让双击纯粹完成点赞
+        if (ui.activeSheet === 'detailSheet' && ui.detailPostId === postId) {
+          closeAllSheets(true);
+        }
+        triggerDoubleTapLike(postId, e.clientX, e.clientY, card);
+        return;
+      }
+      lastCardTouchTap = { postId, time: now, x: e.clientX, y: e.clientY };
+    },
+    { passive: true }
+  );
+
+  // 桌面端/详情页内双击同样触发大红心点赞
+  phoneScreen.addEventListener('dblclick', (e) => {
+    if (e.target.closest(DOUBLE_TAP_SKIP)) return;
+    const card = e.target.closest('.post-card[data-post-id]');
+    if (!card || card.closest('.post-peek-layer')) return;
+    triggerDoubleTapLike(card.dataset.postId, e.clientX, e.clientY, card);
+  });
+}
+
 // 启动时调用一次
 function bindNavigation() {
   bindSystemBack();
+  bindCardDoubleTapLike();
 }

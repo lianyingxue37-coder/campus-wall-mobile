@@ -928,15 +928,31 @@ function renderAiStatusStrip() {
   const isSub = Boolean((st && st.is_sub) || (me && (me.isOfficial || me.hasActiveSub)));
   const rpUnlocked = roleplayAllowed();
   const modeActive = inRoleplay ? 'roleplay' : ui.ai.deepThink ? 'deep' : 'chat';
+  const modeIdx = modeActive === 'roleplay' ? 2 : modeActive === 'deep' ? 1 : 0;
+  const prevModeIdx = typeof ui.ai._prevModeIdx === 'number' ? ui.ai._prevModeIdx : modeIdx;
+  ui.ai._prevModeIdx = modeIdx;
   const tierKey = !me ? 'free' : st?.is_official || me.isOfficial ? 'official' : (st?.tier || (isSub ? 'plus' : 'free')).toLowerCase();
   const tierLabel = !me ? '未登录' : st?.is_official || me.isOfficial ? '官方' : tierKey === 'ultra' ? 'ULTRA' : tierKey === 'max' ? 'MAX' : tierKey === 'pro' ? 'PRO' : tierKey === 'plus' ? 'PLUS' : 'FREE';
 
+  // 三段对话模式自带平滑液态滑块：从上一个索引滑移至当前模式并渐变切色
+  const startIdx = motionAllowed() ? prevModeIdx : modeIdx;
   const modeBarHtml = `
-    <div class="ai-mode-seg three-col" role="group" aria-label="对话模式">
+    <div class="ai-mode-seg three-col has-slider" role="group" aria-label="对话模式" data-mode="${modeActive}">
+      <span class="ai-mode-slider mode-${modeActive}" style="--mode-idx:${startIdx}" aria-hidden="true"></span>
       <button type="button" class="ai-mode-pill ${modeActive === 'chat' ? 'active' : ''}" data-ai-mode="chat">💬 随聊</button>
       <button type="button" class="ai-mode-pill ${modeActive === 'deep' ? 'active is-deep' : ''}" data-ai-mode="deep" title="订阅解锁深度思考（支持中/高双档）">${isSub ? '🧠 深度思考' : '🧠 深度🔒'}</button>
       <button type="button" class="ai-mode-pill ${modeActive === 'roleplay' ? 'active is-rp' : ''}" data-ai-mode="roleplay" title="订阅解锁角色扮演剧场">${rpUnlocked ? '🎭 角色扮演' : '🎭 扮演🔒'}</button>
     </div>`;
+
+  const syncModeSlider = () => {
+    if (startIdx === modeIdx) return;
+    const slider = strip.querySelector('.ai-mode-slider');
+    if (!slider) return;
+    void slider.offsetWidth;
+    requestAnimationFrame(() => {
+      slider.style.setProperty('--mode-idx', String(modeIdx));
+    });
+  };
 
   const thinkLevelBarHtml = modeActive === 'deep' && isSub
     ? `
@@ -959,6 +975,7 @@ function renderAiStatusStrip() {
       </div>
       ${modeBarHtml}
     `;
+    syncModeSlider();
     return;
   }
 
@@ -992,6 +1009,7 @@ function renderAiStatusStrip() {
       ${modeBarHtml}
       ${thinkLevelBarHtml}
     `;
+  syncModeSlider();
 }
 
 function renderAiChatBody() {
