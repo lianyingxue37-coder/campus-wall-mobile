@@ -13,10 +13,10 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.2" />
-  <link rel="stylesheet" href="styles/app.css?v=2.19.2" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.2" />
-  <link rel="stylesheet" href="styles/invites.css?v=2.19.2" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.3" />
+  <link rel="stylesheet" href="styles/app.css?v=2.19.3" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.3" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.19.3" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -49,15 +49,7 @@
       <header class="floating-topbar lg-surface" id="floatingTopbar" data-lg-lens data-lg-specular>
         <div class="topbar-title-group">
           <span class="topbar-title" id="topbarTitle">纸飞机</span>
-          <span class="topbar-campus school-mini-chip">
-            <span class="school-emblem-stack sm">
-              <img src="icons/school-zihua.png" alt="子华" width="15" height="15" />
-              <img src="icons/school-sancai.png" alt="三彩" width="15" height="15" />
-              <img src="icons/school-yichu.png" alt="一初" width="15" height="15" />
-              <img src="icons/school-sichu.png" alt="四初" width="15" height="15" />
-            </span>
-            <span>四校联校</span>
-          </span>
+          <span class="topbar-campus">四校联校</span>
         </div>
         <div class="topbar-actions">
           <button type="button" class="icon-orb-btn lg-tactile fullscreen-btn" data-toggle-fullscreen aria-label="全屏模式" title="全屏模式">
@@ -109,21 +101,30 @@
               </div>
             </div>
 
-            <div class="x-feed-tabs" id="xFeedTabs" role="tablist">
-              <button type="button" class="x-feed-tab active" data-feed-scope="all" role="tab">
-                <span>推荐</span>
-              </button>
-              <button type="button" class="x-feed-tab" data-feed-scope="friends" role="tab">
-                <span>好友</span>
-                <span class="x-tab-dot hidden" id="xFriendsTabDot"></span>
-              </button>
+            <div class="x-sticky-seg-row">
+              <div class="x-feed-tabs x-feed-seg" id="xFeedTabs" role="tablist">
+                <button type="button" class="x-feed-tab active" data-feed-scope="all" role="tab">
+                  <span>推荐</span>
+                </button>
+                <button type="button" class="x-feed-tab" data-feed-scope="friends" role="tab">
+                  <span>好友</span>
+                  <span class="x-tab-dot hidden" id="xFriendsTabDot"></span>
+                </button>
+              </div>
+              <div class="x-sticky-sort-slot">
+                <div class="sort-pills" id="sortPills">
+                  <button type="button" class="sort-pill active lg-tactile" data-sort="latest">最新</button>
+                  <button type="button" class="sort-pill lg-tactile" data-sort="hot">热门</button>
+                  <button type="button" class="sort-pill lg-tactile" data-sort="anon">匿名</button>
+                </div>
+              </div>
             </div>
           </div>
 
           <!-- 紧凑校园实时公告条 -->
           <div class="pulse-strip" id="pulseStrip"></div>
 
-          <!-- 精简四校 + 分类筛选带 -->
+          <!-- 精简四校 + 分类筛选带（已合并独立排序行，首屏实省 ~52px） -->
           <div class="x-filter-ribbon">
             <div class="school-filter-row" id="schoolFilterRow" role="group" aria-label="按学校筛选">
               <button type="button" class="school-filter-chip active lg-tactile" data-school-filter="all">
@@ -145,7 +146,7 @@
                 <img src="icons/school-sichu.png" alt="" width="15" height="15" />
                 <span>第四初中</span>
               </button>
-              <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="margin-left:auto;color:var(--hig-link)">
+              <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="color:var(--hig-link)">
                 <span>+ 找同学</span>
               </button>
             </div>
@@ -153,16 +154,9 @@
             <div class="category-scroll">
               <div class="lg-tabs category-tabs" id="categoryTabs" role="tablist" aria-label="校园墙分类"></div>
             </div>
-
-            <div class="feed-toolbar">
-              <span class="feed-count tabular-nums" id="feedCount" role="status">加载中...</span>
-              <div class="sort-pills" id="sortPills">
-                <button type="button" class="sort-pill active lg-tactile" data-sort="latest">最新</button>
-                <button type="button" class="sort-pill lg-tactile" data-sort="hot">热门</button>
-                <button type="button" class="sort-pill lg-tactile" data-sort="anon">匿名</button>
-              </div>
-            </div>
           </div>
+
+          <div class="feed-meta-line"><span class="feed-count tabular-nums" id="feedCount" role="status">加载中...</span></div>
 
           <!-- X 风格高对比时间线动态流 -->
           <div class="feed-stale-notice" id="feedStaleNotice" role="status" hidden></div>
@@ -361,8 +355,7 @@
         <div class="sheet-title-bar">
           <button type="button" class="sheet-text-btn cancel" data-close-sheet>‹ 返回</button>
           <span class="sheet-title">帖子详情</span>
-          <div style="display:flex;align-items:center;gap:4px;position:relative;">
-            <button type="button" class="sheet-text-btn detail-secondary-act" id="detailOwnerOrReportBtn">举报</button>
+          <div style="display:flex;align-items:center;gap:6px;position:relative;">
             <button type="button" class="sheet-text-btn detail-primary-act" id="detailShareBtn">分享</button>
             <button type="button" class="detail-more-btn lg-tactile" id="detailMoreBtn" aria-label="更多帖子操作" aria-expanded="false" aria-haspopup="menu">···</button>
             <div class="detail-more-menu lg-surface lg-surface-strong" id="detailMoreMenu" role="menu" hidden></div>
@@ -573,7 +566,11 @@
         </div>
       </div>
       <div class="ai-status-strip" id="aiStatusStrip"></div>
-      <div class="ai-session-bar" id="aiSessionBar"></div>
+      <div class="ai-meta-dock" id="aiMetaDock">
+        <div class="ai-session-bar" id="aiSessionBar"></div>
+        <div class="ai-quota-dock" id="aiQuotaDock"></div>
+        <div class="ai-dock-progress-track" aria-hidden="true"><div class="ai-dock-progress-fill" id="aiQuotaProgressFill" style="width:100%"></div></div>
+      </div>
       <div class="sheet-body ai-chat-canvas" id="aiChatBody"></div>
       <div id="aiResponseStatus" role="status" aria-live="polite" hidden></div>
       <form class="sheet-composer ai-floating-composer" id="aiChatForm">
@@ -690,45 +687,45 @@
     </div>
   </div>
 
-  <script defer src="glass/liquid-glass.js?v=2.19.2"></script>
-  <script defer src="js/config.js?v=2.19.2"></script>
-  <script defer src="js/feedback.js?v=2.19.2"></script>
-  <script defer src="js/moderation.js?v=2.19.2"></script>
-  <script defer src="js/supabase-client.js?v=2.19.2"></script>
-  <script defer src="js/invite-link.js?v=2.19.2"></script>
-  <script defer src="js/data.js?v=2.19.2"></script>
-  <script defer src="js/confirmation.js?v=2.19.2"></script>
+  <script defer src="glass/liquid-glass.js?v=2.19.3"></script>
+  <script defer src="js/config.js?v=2.19.3"></script>
+  <script defer src="js/feedback.js?v=2.19.3"></script>
+  <script defer src="js/moderation.js?v=2.19.3"></script>
+  <script defer src="js/supabase-client.js?v=2.19.3"></script>
+  <script defer src="js/invite-link.js?v=2.19.3"></script>
+  <script defer src="js/data.js?v=2.19.3"></script>
+  <script defer src="js/confirmation.js?v=2.19.3"></script>
   <!-- 主应用：defer 并行下载、严格按序执行（说明见 js/app/core.js 顶部），qrcode-generator.js 改为按需懒加载，main.js 必须最后 -->
-  <script defer src="js/app/core.js?v=2.19.2"></script>
-  <script defer src="js/app/shell.js?v=2.19.2"></script>
-  <script defer src="js/app/motion.js?v=2.19.2"></script>
-  <script defer src="js/app/motion-pack.js?v=2.19.2"></script>
-  <script defer src="js/app/navigation.js?v=2.19.2"></script>
-  <script defer src="js/app/live-list.js?v=2.19.2"></script>
-  <script defer src="js/app/notifications.js?v=2.19.2"></script>
-  <script defer src="js/app/feed.js?v=2.19.2"></script>
-  <script defer src="js/app/tabs.js?v=2.19.2"></script>
-  <script defer src="js/app/compose.js?v=2.19.2"></script>
-  <script defer src="js/app/posts.js?v=2.19.2"></script>
-  <script defer src="js/app/social.js?v=2.19.2"></script>
-  <script defer src="js/app/share-card.js?v=2.19.2"></script>
-  <script defer src="js/app/invites.js?v=2.19.2"></script>
-  <script defer src="js/app/account.js?v=2.19.2"></script>
-  <script defer src="js/app/settings.js?v=2.19.2"></script>
-  <script defer src="js/app/ai-chat.js?v=2.19.2"></script>
-  <script defer src="js/app/trial-wallet.js?v=2.19.2"></script>
-  <script defer src="js/app/redeem.js?v=2.19.2"></script>
-  <script defer src="js/app/mute.js?v=2.19.2"></script>
-  <script defer src="js/app/checkin.js?v=2.19.2"></script>
-  <script defer src="js/app/compose-photos.js?v=2.19.2"></script>
-  <script defer src="js/app/chat-images.js?v=2.19.2"></script>
-  <script defer src="js/app/mentions.js?v=2.19.2"></script>
-  <script defer src="js/app/ai-subscription.js?v=2.19.2"></script>
-  <script defer src="js/app/alerts.js?v=2.19.2"></script>
-  <script defer src="js/app/sync.js?v=2.19.2"></script>
-  <script defer src="js/app/discovery.js?v=2.19.2"></script>
-  <script defer src="js/app/game.js?v=2.19.2"></script>
-  <script defer src="js/app/events.js?v=2.19.2"></script>
-  <script defer src="js/app/main.js?v=2.19.2"></script>
+  <script defer src="js/app/core.js?v=2.19.3"></script>
+  <script defer src="js/app/shell.js?v=2.19.3"></script>
+  <script defer src="js/app/motion.js?v=2.19.3"></script>
+  <script defer src="js/app/motion-pack.js?v=2.19.3"></script>
+  <script defer src="js/app/navigation.js?v=2.19.3"></script>
+  <script defer src="js/app/live-list.js?v=2.19.3"></script>
+  <script defer src="js/app/notifications.js?v=2.19.3"></script>
+  <script defer src="js/app/feed.js?v=2.19.3"></script>
+  <script defer src="js/app/tabs.js?v=2.19.3"></script>
+  <script defer src="js/app/compose.js?v=2.19.3"></script>
+  <script defer src="js/app/posts.js?v=2.19.3"></script>
+  <script defer src="js/app/social.js?v=2.19.3"></script>
+  <script defer src="js/app/share-card.js?v=2.19.3"></script>
+  <script defer src="js/app/invites.js?v=2.19.3"></script>
+  <script defer src="js/app/account.js?v=2.19.3"></script>
+  <script defer src="js/app/settings.js?v=2.19.3"></script>
+  <script defer src="js/app/ai-chat.js?v=2.19.3"></script>
+  <script defer src="js/app/trial-wallet.js?v=2.19.3"></script>
+  <script defer src="js/app/redeem.js?v=2.19.3"></script>
+  <script defer src="js/app/mute.js?v=2.19.3"></script>
+  <script defer src="js/app/checkin.js?v=2.19.3"></script>
+  <script defer src="js/app/compose-photos.js?v=2.19.3"></script>
+  <script defer src="js/app/chat-images.js?v=2.19.3"></script>
+  <script defer src="js/app/mentions.js?v=2.19.3"></script>
+  <script defer src="js/app/ai-subscription.js?v=2.19.3"></script>
+  <script defer src="js/app/alerts.js?v=2.19.3"></script>
+  <script defer src="js/app/sync.js?v=2.19.3"></script>
+  <script defer src="js/app/discovery.js?v=2.19.3"></script>
+  <script defer src="js/app/game.js?v=2.19.3"></script>
+  <script defer src="js/app/events.js?v=2.19.3"></script>
+  <script defer src="js/app/main.js?v=2.19.3"></script>
 </body>
 </html>

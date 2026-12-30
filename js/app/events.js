@@ -388,23 +388,15 @@ function bindEvents() {
       const fakeBtn = document.createElement('button');
       fakeBtn.dataset.toggleBlock = post.authorId;
       if (typeof updateBlock === 'function') updateBlock(fakeBtn);
+    } else if (act === 'delete') {
+      handleAction('delete', post.id);
+    } else if (act === 'report') {
+      ui.detailReporting = !ui.detailReporting;
+      renderDetailSheet(post);
     }
   });
   document.addEventListener('click', (e) => {
     if (!e.target.closest('#detailMoreBtn, #detailMoreMenu')) closeDetailMoreMenu();
-  });
-  $('#detailOwnerOrReportBtn').addEventListener('click', () => {
-    closeDetailMoreMenu();
-    if (!ui.detailPostId) return;
-    const p = appState.posts.find((x) => x.id === ui.detailPostId);
-    if (!p) return;
-    const me = getActiveUser();
-    if (me && p.authorId === me.id) {
-      handleAction('delete', p.id);
-    } else {
-      ui.detailReporting = !ui.detailReporting;
-      renderDetailSheet(p);
-    }
   });
 
   $('#editProfileSheetBody')?.addEventListener('change', async (e) => {

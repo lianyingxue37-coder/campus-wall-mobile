@@ -828,6 +828,7 @@ async function Delete() {
   const detail = '.post-body[data-id="' + ownId + '"]';
   await click(detail);
   await visible('#detailSheet.open');
+  await click('#detailMoreBtn');
   await click('#detailOwnerOrReportBtn');
   await visible('dialog.campus-confirm');
   assert.equal(await get('dialog.campus-confirm button:focus').getAttribute('value'), 'cancel');
@@ -838,6 +839,7 @@ async function Delete() {
   await idle('dialog.campus-confirm');
   assert.equal(state.deleted.length, 0);
   pass('删除前展示转义摘要和图片数，默认保留，Escape 无写入');
+  await click('#detailMoreBtn');
   await click('#detailOwnerOrReportBtn');
   await visible('dialog.campus-confirm');
   if (nativePlatform) await page.evaluate(() => window.mockSystemBack());
@@ -871,13 +873,16 @@ async function Delete() {
   assert.deepEqual(state.deleted, ['campus_comments']);
   pass('评论取消和确认');
   state.failDelete = true;
+  await click('#detailMoreBtn');
   await click('#detailOwnerOrReportBtn');
   await click('.campus-confirm [value=accept]');
   await has('#toastText', '删除失败');
   await visible('#detailSheet.open');
   state.failDelete = false;
+  await click('#detailMoreBtn');
   await click('#detailOwnerOrReportBtn');
   await click('.campus-confirm [value=accept]');
+  await click('#detailMoreBtn');
   await get('#detailOwnerOrReportBtn').evaluate(b => b.click());
   assert.equal(await page.locator('.campus-confirm').count(), 0);
   await idle(detail);
@@ -2893,6 +2898,7 @@ async function Legacy() {
   await click('.post-body[data-id="' + ownId + '"]');
   await visible('#detailSheet.open');
   page.once('dialog', dialog => dialog.dismiss());
+  await click('#detailMoreBtn');
   await click('#detailOwnerOrReportBtn');
   assert.equal(state.deleted.length, 0);
   assert.ok(await get('#detailSheet').isVisible());

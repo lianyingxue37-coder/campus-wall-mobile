@@ -939,11 +939,16 @@ function renderAiStatusStrip() {
 
   // 三段对话模式自带平滑液态滑块：从上一个索引滑移至当前模式并渐变切色
   const startIdx = motionAllowed() ? prevModeIdx : modeIdx;
+  const deepLabel = !isSub
+    ? '🧠 深度🔒'
+    : modeActive === 'deep'
+      ? `🧠 深度·${ui.ai.deepThinkLevel === 'high' ? '高' : '中'}▾`
+      : '🧠 深度思考';
   const modeBarHtml = `
     <div class="ai-mode-seg three-col has-slider" role="group" aria-label="对话模式" data-mode="${modeActive}">
       <span class="ai-mode-slider mode-${modeActive}" style="--mode-idx:${startIdx}" aria-hidden="true"></span>
       <button type="button" class="ai-mode-pill ${modeActive === 'chat' ? 'active' : ''}" data-ai-mode="chat">💬 随聊</button>
-      <button type="button" class="ai-mode-pill ${modeActive === 'deep' ? 'active is-deep' : ''}" data-ai-mode="deep" title="订阅解锁深度思考（支持中/高双档）">${isSub ? '🧠 深度思考' : '🧠 深度🔒'}</button>
+      <button type="button" class="ai-mode-pill ${modeActive === 'deep' ? 'active is-deep' : ''}" data-ai-mode="deep" title="订阅解锁深度思考，再次点击内联切换中/高档">${deepLabel}</button>
       <button type="button" class="ai-mode-pill ${modeActive === 'roleplay' ? 'active is-rp' : ''}" data-ai-mode="roleplay" title="订阅解锁角色扮演剧场">${rpUnlocked ? '🎭 角色扮演' : '🎭 扮演🔒'}</button>
     </div>`;
 
@@ -957,28 +962,21 @@ function renderAiStatusStrip() {
     });
   };
 
-  const thinkLevelBarHtml = modeActive === 'deep' && isSub
-    ? `
-      <div class="ai-think-level-bar" role="group" aria-label="深度思考强度">
-        <span class="ai-think-level-label">推理档位</span>
-        <div class="ai-think-level-pills">
-          <button type="button" class="ai-think-pill ${ui.ai.deepThinkLevel !== 'high' ? 'active' : ''}" data-ai-think-level="medium">⚡ 中档 · 均衡</button>
-          <button type="button" class="ai-think-pill ${ui.ai.deepThinkLevel === 'high' ? 'active' : ''}" data-ai-think-level="high">🔥 高档 · 深度</button>
-        </div>
-      </div>`
-    : '';
+  strip.innerHTML = modeBarHtml;
+  syncModeSlider();
 
+  const quotaDock = $('#aiQuotaDock');
+  const progressFill = $('#aiQuotaProgressFill');
+  const metaDock = $('#aiMetaDock');
+  metaDock?.querySelector('.ai-trial-bar')?.remove();
   if (!me && !IN_SHOWCASE) {
-    strip.innerHTML = `
-      <div class="ai-strip-top">
-        <div class="ai-quota-meta">
-          <span class="ai-quota-label"><span class="ai-tier-badge tier-free">${tierLabel}</span> <span>每周免费 10万 tok · 邀请/签到再领体验</span></span>
-        </div>
-        <button type="button" class="ai-login-chip lg-tactile" id="openLoginBtn">登录解锁</button>
-      </div>
-      ${modeBarHtml}
-    `;
-    syncModeSlider();
+    if (quotaDock) {
+      quotaDock.innerHTML = `<button type="button" class="ai-login-chip lg-tactile" id="openLoginBtn">登录解锁</button>`;
+    }
+    if (progressFill) {
+      progressFill.style.width = '100%';
+      progressFill.classList.remove('low');
+    }
     return;
   }
 
@@ -989,30 +987,37 @@ function renderAiStatusStrip() {
   const trial = !isSub && st?.period === 'trial';
   const plan = isSub
     ? st?.is_official
-      ? '官方特权 · 今日剩'
+      ? '官方 · 剩'
       : st?.period === 'plan'
-        ? `${st.tier_name || tierLabel} · 本周期剩`
-        : '订阅体验 · 今日剩'
+        ? `${st.tier_name || tierLabel} · 剩`
+        : '订阅 · 剩'
     : trial
       ? '体验卡剩'
       : '免费额度 · 本周剩';
-  const quota = trial ? trialBalance(rem) : st ? `${formatTok(rem)} / ${formatTok(lim)}` : '每周免费 10万 tok';
+  const shortQuota = trial ? trialBalance(rem) : st ? formatTok(rem) : '10万';
+  const fullTip = trial && st?.trial_expires_at
+    ? `体验卡剩 ${trialBalance(rem)} · ${trialDate(st.trial_expires_at)} 到期`
+    : st
+      ? `${isSub ? (st.tier_name || tierLabel) : '免费版'} · 剩 ${formatTok(rem)} / ${formatTok(lim)}`
+      : '每周免费 10万 tok';
 
-  strip.innerHTML = `
-      <div class="ai-strip-top">
-        <div class="ai-quota-meta">
-          <span class="ai-quota-label tabular-nums">
-            <span style="display:inline-flex;align-items:center;gap:5px"><span class="ai-tier-badge tier-${esc(tierKey)}">${esc(tierLabel)}</span><span>${st ? plan : 'DeepSeek 大模型'}</span></span>
-            <span>${esc(quota)}</span>
-          </span>
-          ${trial && st.trial_expires_at ? `<span class="trial-until">${trialDate(st.trial_expires_at)} 到期（北京时间）</span>` : ''}
-          <div class="ai-quota-bar-track"><div class="ai-quota-bar-fill ${isLow ? 'low' : ''}" style="width:${pct}%"></div></div>
-        </div>
-      </div>
-      ${modeBarHtml}
-      ${thinkLevelBarHtml}
-    `;
-  syncModeSlider();
+  if (quotaDock) {
+    quotaDock.innerHTML = `
+      <span class="ai-quota-label ai-quota-compact tabular-nums ${isLow ? 'is-low' : ''}" title="${esc(fullTip)}">
+        <span class="ai-tier-badge tier-${esc(tierKey)}">${esc(tierLabel)}</span>
+        <span class="ai-quota-short">${esc(plan)} ${esc(shortQuota)}</span>
+      </span>`;
+  }
+  if (trial && st.trial_expires_at && metaDock) {
+    const bar = document.createElement('div');
+    bar.className = 'ai-trial-bar trial-until';
+    bar.textContent = `${trialDate(st.trial_expires_at)} 到期（北京时间）`;
+    metaDock.appendChild(bar);
+  }
+  if (progressFill) {
+    progressFill.style.width = `${pct}%`;
+    progressFill.classList.toggle('low', isLow);
+  }
 }
 
 function renderAiChatBody() {
@@ -1440,6 +1445,14 @@ function handleAiChatClick(e) {
       ui.ai.activeSessionId = normal.id;
       syncActiveSessionMessages();
     }
+    // 已处于深度思考时再次点击，直接内联切换 中档 / 高档（不再额外撑出一整行工具条）
+    if (wantDeep && ui.ai.deepThink && !ui.ai.rpEditor && !currentAiSession()?.roleplay) {
+      ui.ai.deepThinkLevel = ui.ai.deepThinkLevel === 'high' ? 'medium' : 'high';
+      fx('switch');
+      renderAiStatusStrip();
+      notifyToast(ui.ai.deepThinkLevel === 'high' ? '已切至「深度思考 · 高档」（官方上限档位）' : '已切至「深度思考 · 中档」（均衡高效）', 'blue');
+      return true;
+    }
     ui.ai.rpEditor = null;
     setRoleplayEditing(false);
     ui.ai.deepThink = wantDeep;
@@ -1448,7 +1461,7 @@ function handleAiChatClick(e) {
     renderAiSessionBar();
     renderAiScenarioRow();
     renderAiChatBody();
-    notifyToast(wantDeep ? `已切换「深度思考 · ${ui.ai.deepThinkLevel === 'high' ? '高档' : '中档'}」` : '已切换「随聊」模式（代码/计算自动智能提档）', 'blue');
+    notifyToast(wantDeep ? `已切换「深度思考 · ${ui.ai.deepThinkLevel === 'high' ? '高档' : '中档'}」（再点可切档位）` : '已切换「随聊」模式（代码/计算自动智能提档）', 'blue');
     return true;
   }
   return false;

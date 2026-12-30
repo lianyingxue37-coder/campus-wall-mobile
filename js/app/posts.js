@@ -629,6 +629,7 @@ function toggleDetailMoreMenu() {
   if (canBlock) {
     rows.push(`<button type="button" class="detail-more-item" role="menuitem" data-detail-more="block">${blocked ? '✓ 取消屏蔽作者' : '🚫 屏蔽该作者'}</button>`);
   }
+  rows.push(`<button type="button" class="detail-more-item danger" id="detailOwnerOrReportBtn" role="menuitem" data-detail-more="${isOwner ? 'delete' : 'report'}">${isOwner ? '🗑 删除这条动态' : '🚩 举报该内容'}</button>`);
   menu.innerHTML = rows.join('');
   menu.hidden = false;
   btn.setAttribute('aria-expanded', 'true');
