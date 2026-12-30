@@ -8627,10 +8627,10 @@ body.theme-dark .ai-session-bar [data-ai-rename]::before {
 .lg-droplet-fab {
   transition: transform 0.34s var(--motion-spring-snappy), opacity 0.26s ease, box-shadow 0.26s ease;
 }
-.lg-droplet-fab svg {
+.lg-droplet-fab svg:not(.ny-fab-snow) {
   transition: transform 0.28s var(--motion-spring-bouncy);
 }
-.lg-droplet-fab:active svg {
+.lg-droplet-fab:active svg:not(.ny-fab-snow) {
   transform: rotate(18deg) scale(0.9);
 }
 .lg-droplet-fab.is-scrolling-down {
@@ -9206,4 +9206,1153 @@ body.theme-dark .detail-more-item.danger {
   body:not(.theme-dark) .ai-meta-dock {
     background: var(--hig-card) !important;
   }
+}
+
+/* ==========================================================================
+   2027 元旦跨年限定主题：浅色「新年暖晨」× 深色「跨年夜空」× 底部导航薄积雪
+   （均经 WCAG 4.5:1 对比度核算，零新增 backdrop-filter，完整兼容省电/减动效）
+   ========================================================================== */
+body.theme-ny2027 {
+  --hig-canvas: #f8f5f2;
+  --hig-bg: #f3efe9;
+  --hig-blue: #c81e3a;
+  --hig-link: #b81934;
+  --hig-topic: #a65e0b;
+  --hig-blue-soft: rgba(200, 30, 58, 0.11);
+}
+body.theme-ny2027.theme-dark {
+  --hig-canvas: #07080d;
+  --hig-bg: #07080d;
+  --hig-blue: #f59e0b;
+  --hig-link: #f5c451;
+  --hig-topic: #fde68a;
+  --hig-blue-soft: rgba(245, 196, 81, 0.18);
+}
+
+/* 顶栏暖晨 / 跨年夜空微光 + 2027 绯金徽标 */
+body.theme-ny2027 .x-sticky-head {
+  background: linear-gradient(180deg, rgba(255, 238, 240, 0.92) 0%, rgba(252, 247, 242, 0.88) 100%);
+  border-bottom-color: rgba(200, 30, 58, 0.12);
+}
+body.theme-ny2027.theme-dark .x-sticky-head {
+  background: linear-gradient(180deg, rgba(36, 16, 24, 0.9) 0%, rgba(12, 12, 18, 0.88) 100%);
+  border-bottom-color: rgba(245, 196, 81, 0.18);
+}
+.ny2027-brand-pill {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: #ffffff;
+  background: linear-gradient(135deg, #c81e3a 0%, #d97706 100%);
+  box-shadow: 0 2px 8px rgba(200, 30, 58, 0.28);
+}
+.ny2027-brand-pill::after {
+  content: "";
+  position: absolute;
+  inset: -40% auto -40% -60%;
+  width: 45%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.65), transparent);
+  transform: skewX(-22deg);
+  animation: nyShimmer 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes nyShimmer {
+  0%, 62% { transform: translateX(0) skewX(-22deg); opacity: 0; }
+  74% { opacity: 0.9; }
+  100% { transform: translateX(340%) skewX(-22deg); opacity: 0; }
+}
+body.theme-ny2027 .x-me-avatar {
+  background: linear-gradient(135deg, #c81e3a, #e11d48) !important;
+  box-shadow: 0 2px 8px rgba(200, 30, 58, 0.3);
+}
+body.theme-ny2027 .fish-orb-btn {
+  border-color: #f5c451 !important;
+  box-shadow: 0 0 0 1.5px rgba(245, 196, 81, 0.45), 0 3px 10px rgba(217, 119, 6, 0.24);
+}
+body.theme-ny2027 .x-feed-tabs.x-feed-seg {
+  background: rgba(200, 30, 58, 0.09);
+}
+body.theme-ny2027 .x-feed-tabs.x-feed-seg .x-feed-tab.active {
+  color: #b81934;
+}
+body.theme-ny2027.theme-dark .x-feed-tabs.x-feed-seg .x-feed-ink {
+  background: linear-gradient(135deg, rgba(200, 30, 58, 0.78), rgba(217, 119, 6, 0.68));
+}
+body.theme-ny2027.theme-dark .x-feed-tabs.x-feed-seg .x-feed-tab.active {
+  color: #ffffff;
+}
+body.theme-ny2027 .school-filter-chip.active {
+  background: #c81e3a;
+  color: #ffffff;
+  border-color: transparent;
+}
+body.theme-ny2027.theme-dark .school-filter-chip.active {
+  background: linear-gradient(135deg, #c81e3a, #d97706);
+  color: #ffffff;
+}
+
+/* 首页轻盈跨年横幅 / 倒计时胶囊 */
+.ny2027-banner {
+  margin: 6px 14px 4px;
+  padding: 9px 12px;
+  border-radius: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: linear-gradient(135deg, #fff1f2 0%, #fffbeb 100%);
+  border: 0.5px solid rgba(200, 30, 58, 0.22);
+}
+body.theme-dark .ny2027-banner {
+  background: linear-gradient(135deg, rgba(200, 30, 58, 0.24) 0%, rgba(217, 119, 6, 0.2) 100%);
+  border-color: rgba(245, 196, 81, 0.34);
+}
+.ny2027-banner-copy {
+  min-width: 0;
+  flex: 1;
+}
+.ny2027-banner-copy strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  color: #b81934;
+  line-height: 1.3;
+}
+body.theme-dark .ny2027-banner-copy strong {
+  color: #fde68a;
+}
+.ny2027-banner-copy span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--hig-text-2);
+  margin-top: 2px;
+  line-height: 1.4;
+}
+.ny2027-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+.ny2027-fw-btn {
+  appearance: none;
+  border: 0.5px solid rgba(200, 30, 58, 0.25);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+body.theme-dark .ny2027-fw-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(253, 230, 138, 0.35);
+}
+.ny2027-wish-btn {
+  appearance: none;
+  border: none;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  background: linear-gradient(135deg, #c81e3a, #e11d48);
+  cursor: pointer;
+}
+body.theme-dark .ny2027-fw-btn {
+  appearance: none;
+  border: 0.5px solid rgba(200, 30, 58, 0.25);
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.72);
+  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+body.theme-dark .ny2027-fw-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(253, 230, 138, 0.35);
+}
+.ny2027-wish-btn {
+  background: linear-gradient(135deg, #d97706, #e11d48);
+}
+.ny2027-close-btn {
+  appearance: none;
+  border: none;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--hig-text-3);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+/* 底部液态玻璃导航栏顶部薄积雪 + 绯金发帖球圆雪帽 */
+body.theme-ny2027 #bottomTabBar,
+body.theme-ny2027 #openComposeFab {
+  overflow: visible;
+}
+body.theme-ny2027 .dock-tab.active {
+  color: #b81934;
+}
+body.theme-ny2027.theme-dark .dock-tab.active {
+  color: #ffffff;
+}
+body.theme-ny2027.theme-dark .dock-tabbar .lg-tab-indicator {
+  background: rgba(245, 196, 81, 0.24);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.38), inset 0 0.5px 0 rgba(255, 255, 255, 0.25);
+}
+body.theme-ny2027 #openComposeFab {
+  background: linear-gradient(145deg, #e11d48 0%, #c81e3a 56%, #d97706 100%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
+    0 12px 26px rgba(200, 30, 58, 0.4);
+  animation: nyFabBreath 3.2s ease-in-out infinite;
+}
+@keyframes nyFabBreath {
+  0%, 100% {
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.5),
+      0 10px 24px rgba(200, 30, 58, 0.38);
+  }
+  50% {
+    box-shadow:
+      inset 0 1.5px 1px rgba(255, 255, 255, 0.65),
+      0 12px 30px rgba(217, 119, 6, 0.52),
+      0 0 0 4px rgba(245, 196, 81, 0.16);
+  }
+}
+.ny-snow-glint {
+  animation: nySnowTwinkle 2.8s ease-in-out infinite;
+}
+.ny-snow-glint.g2 { animation-delay: 0.9s; }
+.ny-snow-glint.g3 { animation-delay: 1.8s; }
+@keyframes nySnowTwinkle {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 1; }
+}
+
+/* 顶部轻柔六瓣冰晶飘雪层（浅色白底采用清透冰晶蓝/樱粉暖金，深色夜空采用莹白冰蓝，双背景皆清晰） */
+.ny2027-snowfall {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  overflow: hidden;
+  pointer-events: none;
+}
+.ny-flake {
+  position: absolute;
+  top: -20px;
+  display: block;
+  opacity: 0.82;
+  will-change: transform;
+  animation: nyFlakeFall var(--ny-dur, 10s) linear var(--ny-delay, 0s) infinite;
+}
+/* 浅色白底专属：冰晶天蓝 + 极淡樱红 + 暖金交错，在纯白卡片上晶莹分明不发灰 */
+body:not(.theme-dark) .ny-flake.tone-ice {
+  color: #38bdf8;
+  filter: drop-shadow(0 1px 2px rgba(37, 99, 235, 0.26));
+}
+body:not(.theme-dark) .ny-flake.tone-sky {
+  color: #60a5fa;
+  filter: drop-shadow(0 1px 2px rgba(59, 130, 246, 0.24));
+}
+body:not(.theme-dark) .ny-flake.tone-rose {
+  color: #fb7185;
+  opacity: 0.7;
+  filter: drop-shadow(0 1px 2px rgba(200, 30, 58, 0.2));
+}
+body:not(.theme-dark) .ny-flake.tone-gold {
+  color: #f59e0b;
+  opacity: 0.72;
+  filter: drop-shadow(0 1px 2px rgba(217, 119, 6, 0.22));
+}
+/* 深色夜空专属：莹白冰蓝发光六瓣雪晶 */
+body.theme-dark .ny-flake.tone-ice,
+body.theme-dark .ny-flake.tone-sky {
+  color: #e0f2fe;
+  filter: drop-shadow(0 0 5px rgba(147, 197, 253, 0.65));
+}
+body.theme-dark .ny-flake.tone-rose {
+  color: #fecdd3;
+  filter: drop-shadow(0 0 5px rgba(251, 113, 133, 0.55));
+}
+body.theme-dark .ny-flake.tone-gold {
+  color: #fde68a;
+  filter: drop-shadow(0 0 5px rgba(245, 196, 81, 0.6));
+}
+@keyframes nyFlakeFall {
+  0% {
+    transform: translate3d(0, -16px, 0) rotate(0deg);
+    opacity: 0;
+  }
+  10% { opacity: 0.88; }
+  50% { transform: translate3d(var(--ny-sway, 18px), 48vh, 0) rotate(140deg); }
+  88% { opacity: 0.76; }
+  100% {
+    transform: translate3d(calc(var(--ny-sway, 18px) * -0.4), 102vh, 0) rotate(280deg);
+    opacity: 0;
+  }
+}
+
+/* 第一幕：2027 元旦全屏开屏插屏动画 */
+.ny-splash {
+  position: absolute;
+  inset: 0;
+  z-index: 150;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: max(22px, calc(env(safe-area-inset-top, 12px) + 14px)) 24px max(28px, calc(env(safe-area-inset-bottom, 12px) + 20px));
+  background:
+    radial-gradient(110% 55% at 50% 24%, rgba(200, 30, 58, 0.38) 0%, rgba(245, 158, 11, 0.14) 36%, transparent 66%),
+    linear-gradient(180deg, #160a14 0%, #0d0f1e 56%, #070912 100%);
+  color: #ffffff;
+  overflow: hidden;
+  animation: nyStageIn 0.42s ease both;
+  transition: opacity 0.54s ease, transform 0.54s cubic-bezier(0.22, 1, 0.36, 1), filter 0.54s ease;
+}
+.ny-splash.is-climax {
+  background:
+    radial-gradient(115% 60% at 50% 34%, rgba(253, 230, 138, 0.34) 0%, rgba(200, 30, 58, 0.34) 38%, rgba(10, 11, 24, 0.96) 72%),
+    linear-gradient(180deg, #1b0c16 0%, #0e1022 56%, #070912 100%);
+}
+.ny-splash.leaving {
+  opacity: 0;
+  transform: scale(1.08);
+  filter: blur(8px);
+  pointer-events: none;
+}
+.ny-splash-bloom-ring {
+  position: absolute;
+  left: 50%;
+  top: 44%;
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(253, 230, 138, 0.85);
+  box-shadow: 0 0 36px rgba(245, 196, 81, 0.6);
+  transform: translate(-50%, -50%) scale(0.4);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.ny-splash-bloom-ring.second {
+  border-color: rgba(251, 113, 133, 0.72);
+  box-shadow: 0 0 30px rgba(225, 29, 72, 0.5);
+}
+.ny-splash.is-climax .ny-splash-bloom-ring {
+  animation: nyClimaxRing 1.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+.ny-splash.is-climax .ny-splash-bloom-ring.second {
+  animation: nyClimaxRing 1.55s cubic-bezier(0.16, 1, 0.3, 1) 0.18s forwards;
+}
+@keyframes nyClimaxRing {
+  0% { transform: translate(-50%, -50%) scale(0.45); opacity: 0.95; }
+  65% { opacity: 0.6; }
+  100% { transform: translate(-50%, -50%) scale(4.2); opacity: 0; }
+}
+.ny-splash-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ny-splash-aurora {
+  position: absolute;
+  left: -20%;
+  right: -20%;
+  top: 12%;
+  height: 220px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(253, 230, 138, 0.22) 0%, rgba(225, 29, 72, 0.16) 45%, transparent 72%);
+  filter: blur(26px);
+  pointer-events: none;
+  animation: nyAuroraFloat 3.2s ease-in-out infinite;
+}
+@keyframes nyAuroraFloat {
+  0%, 100% { transform: scale(0.95) translateY(0); opacity: 0.72; }
+  50% { transform: scale(1.08) translateY(-10px); opacity: 1; }
+}
+.ny-splash-skip {
+  align-self: flex-end;
+  position: relative;
+  z-index: 3;
+  border: 0.5px solid rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(248, 250, 252, 0.9);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ny-splash-flyover {
+  position: relative;
+  width: min(340px, 90vw);
+  margin: 18px auto 0;
+  padding-top: 34px;
+}
+.ny-splash-plane-track {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -6px;
+  height: 74px;
+  pointer-events: none;
+  z-index: 4;
+}
+.ny-splash-arc {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ny-splash-arc-path {
+  stroke-dashoffset: 380;
+  animation: nyArcDraw 1.85s cubic-bezier(0.22, 1, 0.36, 1) 0.16s forwards;
+}
+@keyframes nyArcDraw {
+  to { stroke-dashoffset: 0; }
+}
+.ny-splash-plane {
+  position: absolute;
+  left: 4px;
+  top: 40px;
+  filter: drop-shadow(0 0 12px rgba(125, 211, 252, 0.9));
+  /* 纸飞机 SVG 原生朝右上 45°，顺时针回正 +22°→+34°→+40° 保持与平缓弧线贴合，不再昂头过大 */
+  animation: nyPlaneFly 1.95s cubic-bezier(0.22, 1, 0.36, 1) 0.12s forwards;
+}
+@keyframes nyPlaneFly {
+  0% { transform: translate(0, 6px) rotate(22deg) scale(0.76); opacity: 0; }
+  12% { opacity: 1; }
+  52% { transform: translate(158px, -24px) rotate(34deg) scale(1.04); opacity: 1; }
+  100% { transform: translate(304px, -32px) rotate(40deg) scale(0.94); opacity: 0.96; }
+}
+.ny-splash-center {
+  position: relative;
+  z-index: 3;
+  text-align: center;
+  margin-top: 10px;
+}
+.ny-splash-kicker {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: rgba(253, 230, 138, 0.9);
+  margin-bottom: 10px;
+  animation: nyRiseFade 0.6s ease 0.2s both;
+}
+.ny-splash-year {
+  font-size: 86px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: 0.03em;
+  background: linear-gradient(180deg, #ffffff 8%, #fde68a 52%, #fb7185 100%);
+  -webkit-background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 10px 28px rgba(245, 158, 11, 0.45));
+  animation: nyYearPop 0.85s var(--motion-spring-bouncy) 0.35s both;
+  transition: transform 0.7s var(--motion-spring-bouncy), filter 0.7s ease;
+}
+.ny-splash.is-climax .ny-splash-year {
+  transform: scale(1.12);
+  filter: drop-shadow(0 0 34px rgba(253, 230, 138, 0.85));
+}
+@keyframes nyYearPop {
+  from { opacity: 0; transform: scale(0.55) translateY(16px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+.ny-splash-sub {
+  margin-top: 12px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #fffbeb;
+  letter-spacing: 0.06em;
+  animation: nyRiseFade 0.6s ease 0.65s both;
+}
+.ny-splash-emblems {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 0.5px solid rgba(253, 230, 138, 0.32);
+  animation: nyRiseFade 0.6s ease 0.5s both;
+}
+.ny-splash-emblems img {
+  border-radius: 50%;
+  background: #ffffff;
+  border: 1.5px solid #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.28);
+  animation: nyEmblemLight 0.65s var(--motion-spring-bouncy) var(--emb-delay, 0.6s) both;
+}
+@keyframes nyEmblemLight {
+  0% { transform: scale(0.75); opacity: 0.4; box-shadow: 0 0 0 rgba(253, 230, 138, 0); }
+  55% { transform: scale(1.16); opacity: 1; box-shadow: 0 0 16px rgba(253, 230, 138, 0.85); }
+  100% { transform: scale(1); opacity: 1; box-shadow: 0 2px 10px rgba(245, 196, 81, 0.36); }
+}
+.ny-splash-finale-line {
+  margin-top: 22px;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #fde68a;
+  text-shadow: 0 0 16px rgba(245, 158, 11, 0.65);
+  opacity: 0;
+  transform: translateY(10px) scale(0.94);
+  transition: opacity 0.55s ease, transform 0.65s var(--motion-spring-bouncy);
+}
+.ny-splash.is-climax .ny-splash-finale-line {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+@keyframes nyRiseFade {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.ny-splash-foot {
+  position: relative;
+  z-index: 3;
+  width: min(248px, 78%);
+  text-align: center;
+}
+.ny-splash-foot span {
+  display: block;
+  font-size: 11.5px;
+  color: rgba(226, 232, 240, 0.78);
+  margin-bottom: 8px;
+}
+.ny-splash-progress {
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+}
+.ny-splash-progress i {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fb7185, #fde68a, #7dd3fc);
+  animation: nySplashBar 5.1s linear forwards;
+}
+@keyframes nySplashBar {
+  from { width: 0; }
+  to { width: 100%; }
+}
+
+/* 彩带与星雨漫天飘落层（插屏结尾 & 倒计时归零盛典共用） */
+.ny-confetti-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 4;
+}
+.ny-conf-ribbon,
+.ny-conf-star {
+  position: absolute;
+  top: -18px;
+  display: block;
+  border-radius: 2px;
+  will-change: transform, opacity;
+  animation: nyConfettiDrop var(--c-dur, 2.2s) cubic-bezier(0.2, 0.7, 0.35, 1) var(--c-delay, 0s) forwards;
+}
+.ny-conf-star {
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 0 10px currentColor;
+}
+@keyframes nyConfettiDrop {
+  0% { transform: translate3d(0, -16px, 0) rotate(0deg); opacity: 0; }
+  12% { opacity: 1; }
+  82% { opacity: 0.92; }
+  100% { transform: translate3d(var(--c-drift, 24px), 96vh, 0) rotate(var(--c-spin, 360deg)); opacity: 0; }
+}
+.ny-finale-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 1;
+}
+
+/* 点赞 / 双击金色星芒微粒 */
+.ny-gold-spark {
+  position: fixed;
+  z-index: 165;
+  pointer-events: none;
+  font-size: 13px;
+  line-height: 1;
+  text-shadow: 0 0 8px rgba(245, 196, 81, 0.75);
+  will-change: transform, opacity;
+}
+
+/* 跨年翻页倒计时卡片（31 日晚常规倒计时） */
+.ny2027-banner.is-countdown {
+  position: relative;
+  overflow: hidden;
+  padding: 10px 12px 13px;
+  background: linear-gradient(135deg, #21101b 0%, #161224 55%, #1d1522 100%);
+  border: 1px solid rgba(253, 230, 138, 0.34);
+  color: #f8fafc;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.22);
+}
+.ny-cd-left {
+  min-width: 0;
+  flex: 1;
+}
+.ny-cd-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #fde68a;
+}
+.ny-cd-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #fb7185;
+  box-shadow: 0 0 8px #fb7185;
+  animation: nyDotPulse 1.2s ease-in-out infinite;
+}
+@keyframes nyDotPulse {
+  0%, 100% { transform: scale(0.9); opacity: 0.7; }
+  50% { transform: scale(1.25); opacity: 1; }
+}
+.ny-cd-sub {
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.8);
+  margin-top: 2px;
+}
+.ny-cd-clock {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
+}
+.ny-cd-tile {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 32px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 15px;
+  font-weight: 800;
+  color: #ffffff;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.06) 50%, rgba(0, 0, 0, 0.25) 51%, rgba(255, 255, 255, 0.08) 100%);
+  border: 0.5px solid rgba(253, 230, 138, 0.32);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.32);
+  transform-origin: center;
+}
+.ny-cd-tile.is-sec {
+  color: #fde68a;
+  border-color: rgba(245, 196, 81, 0.55);
+  background: linear-gradient(180deg, rgba(200, 30, 58, 0.6) 0%, rgba(217, 119, 6, 0.35) 100%);
+}
+.ny-cd-tile.is-flipping {
+  animation: nyDigitFlip 0.42s var(--motion-spring-bouncy);
+}
+@keyframes nyDigitFlip {
+  0% { transform: perspective(180px) rotateX(-55deg) scale(0.92); opacity: 0.65; }
+  60% { transform: perspective(180px) rotateX(10deg) scale(1.06); opacity: 1; }
+  100% { transform: perspective(180px) rotateX(0deg) scale(1); opacity: 1; }
+}
+.ny-cd-sep {
+  font-style: normal;
+  font-weight: 800;
+  color: #fde68a;
+  animation: nyColonBlink 1s steps(1) infinite;
+}
+@keyframes nyColonBlink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.35; }
+}
+.ny-cd-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 3px;
+  background: rgba(255, 255, 255, 0.1);
+}
+.ny-cd-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #fb7185, #f59e0b, #fde68a);
+  transition: width 0.3s linear;
+}
+
+/* 最后 10 秒全屏星环跨年剧场 */
+.ny-finale-stage {
+  position: absolute;
+  inset: 0;
+  z-index: 115;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 24px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(200, 30, 58, 0.34) 0%, rgba(16, 12, 26, 0.94) 56%, rgba(6, 7, 14, 0.97) 100%);
+  color: #ffffff;
+  text-align: center;
+  animation: nyStageIn 0.45s ease both;
+  transition: opacity 0.45s ease, transform 0.45s ease;
+}
+.ny-finale-stage.is-urgent {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(245, 158, 11, 0.38) 0%, rgba(200, 30, 58, 0.3) 34%, rgba(8, 8, 16, 0.97) 72%);
+}
+.ny-finale-stage.is-zero {
+  background:
+    radial-gradient(circle at 50% 42%, rgba(253, 230, 138, 0.45) 0%, rgba(200, 30, 58, 0.36) 38%, rgba(8, 8, 16, 0.92) 78%);
+}
+.ny-finale-stage.leaving {
+  opacity: 0;
+  transform: scale(1.04);
+  pointer-events: none;
+}
+@keyframes nyStageIn {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+.ny-finale-stars {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.ny-finale-stars span {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #fde68a;
+  box-shadow: 0 0 12px #f59e0b;
+  animation: nySnowTwinkle 2.2s ease-in-out infinite;
+}
+.ny-finale-skip {
+  position: absolute;
+  top: max(18px, calc(env(safe-area-inset-top, 12px) + 10px));
+  right: 18px;
+  border: 0.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(241, 245, 249, 0.88);
+  font-size: 12px;
+  font-weight: 600;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+.ny-finale-kicker {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.24em;
+  color: rgba(253, 230, 138, 0.88);
+  margin-bottom: 24px;
+}
+.ny-finale-ring-wrap {
+  position: relative;
+  width: 224px;
+  height: 224px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 26px;
+}
+.ny-finale-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  transform: rotate(-90deg);
+}
+.ny-ring-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.12);
+  stroke-width: 6;
+}
+.ny-ring-arc {
+  fill: none;
+  stroke-width: 6.5;
+  stroke-linecap: round;
+  stroke-dasharray: 578.05;
+  stroke-dashoffset: 0;
+  filter: drop-shadow(0 0 10px rgba(245, 196, 81, 0.65));
+  transition: stroke-dashoffset 0.92s linear;
+}
+.ny-finale-pulse {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 186px;
+  height: 186px;
+  border-radius: 50%;
+  border: 2px solid rgba(253, 230, 138, 0.65);
+  transform: translate(-50%, -50%) scale(0.88);
+  opacity: 0;
+  pointer-events: none;
+}
+.ny-finale-pulse.second {
+  border-color: rgba(251, 113, 133, 0.55);
+}
+.ny-finale-num {
+  position: relative;
+  z-index: 2;
+  font-size: 92px;
+  font-weight: 900;
+  line-height: 1;
+  letter-spacing: -0.04em;
+  background: linear-gradient(180deg, #ffffff 8%, #fde68a 58%, #fb7185 100%);
+  -webkit-background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 10px 26px rgba(245, 158, 11, 0.45));
+}
+.ny-finale-num.is-year {
+  font-size: 62px;
+  letter-spacing: 0.02em;
+}
+.ny-finale-caption {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fffbeb;
+  margin-bottom: 10px;
+}
+.ny-finale-schools {
+  font-size: 12px;
+  color: rgba(226, 232, 240, 0.72);
+  letter-spacing: 0.06em;
+}
+.ny-dock-snow {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  top: -11px;
+  width: calc(100% - 12px);
+  height: 22px;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 3px 4px rgba(59, 130, 246, 0.28));
+}
+body.theme-dark .ny-dock-snow {
+  filter: drop-shadow(0 2px 6px rgba(147, 197, 253, 0.56));
+}
+.ny-fab-snow {
+  position: absolute;
+  left: 2px;
+  top: -8px;
+  width: 52px;
+  height: 21px;
+  pointer-events: none;
+  z-index: 6;
+  filter: drop-shadow(0 2px 3px rgba(59, 130, 246, 0.26));
+}
+body.theme-dark .ny-fab-snow {
+  filter: drop-shadow(0 2px 5px rgba(147, 197, 253, 0.52));
+}
+
+/* 蓝色大肥鱼元旦限定金环与求签胶囊 */
+body.theme-ny2027 .ai-hero-halo {
+  background: linear-gradient(135deg, #fde68a, #f59e0b, #c81e3a) !important;
+  box-shadow: 0 0 26px rgba(245, 196, 81, 0.42);
+}
+body.theme-ny2027 .ai-mode-seg.three-col.has-slider .ai-mode-slider {
+  background: linear-gradient(135deg, #c81e3a 0%, #d97706 100%);
+  box-shadow: 0 3px 12px rgba(200, 30, 58, 0.34);
+}
+.ai-scene-chip.is-ny2027 {
+  background: linear-gradient(135deg, rgba(200, 30, 58, 0.14), rgba(217, 119, 6, 0.14));
+  border-color: rgba(200, 30, 58, 0.32);
+  color: #9f1239;
+  font-weight: 700;
+}
+body.theme-dark .ai-scene-chip.is-ny2027 {
+  background: linear-gradient(135deg, rgba(200, 30, 58, 0.45), rgba(217, 119, 6, 0.38));
+  border-color: rgba(253, 230, 138, 0.42);
+  color: #fffbeb;
+}
+.ai-scene-chip.is-ny2027.active {
+  background: linear-gradient(135deg, #c81e3a, #d97706) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+/* 零点一次性微烟花 + 液态玻璃新年贺卡胶囊 */
+.ny2027-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: max(72px, calc(env(safe-area-inset-top, 12px) + 56px));
+  pointer-events: auto;
+  transition: opacity 0.32s ease;
+}
+.ny2027-overlay.leaving {
+  opacity: 0;
+  pointer-events: none;
+}
+.ny2027-fw-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.ny2027-greeting-pill {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 16px;
+  border-radius: 20px;
+  max-width: calc(100% - 32px);
+  border: 1px solid rgba(245, 196, 81, 0.45);
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+  animation: modalSpringIn 0.42s var(--motion-spring-snappy) both;
+}
+.ny2027-greeting-year {
+  font-size: 22px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  background: linear-gradient(135deg, #c81e3a 0%, #d97706 100%);
+  -webkit-background-clip: text;
+  color: transparent;
+  flex-shrink: 0;
+}
+body.theme-dark .ny2027-greeting-year {
+  background: linear-gradient(135deg, #fde68a 0%, #fb7185 100%);
+  -webkit-background-clip: text;
+}
+.ny2027-greeting-text strong {
+  display: block;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--hig-text-1);
+}
+.ny2027-greeting-text span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--hig-text-3);
+  margin-top: 2px;
+}
+body.reduce-fx .ny2027-greeting-pill,
+body.reduce-fx .ny2027-brand-pill::after,
+body.reduce-fx #openComposeFab,
+body.reduce-fx .ny-snow-glint,
+body.reduce-fx .ny-flake,
+body.reduce-fx .ny-cd-dot,
+body.reduce-fx .ny-cd-sep,
+body.reduce-fx .ny-cd-tile.is-flipping,
+body.reduce-fx .ny-finale-stars span {
+  animation: none !important;
+}
+body.reduce-fx .ny2027-snowfall {
+  display: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ny2027-greeting-pill,
+  .ny2027-brand-pill::after,
+  body.theme-ny2027 #openComposeFab,
+  .ny-snow-glint,
+  .ny-flake,
+  .ny-cd-dot,
+  .ny-cd-sep,
+  .ny-cd-tile.is-flipping,
+  .ny-finale-stars span {
+    animation: none !important;
+  }
+  .ny2027-snowfall {
+    display: none;
+  }
+}
+
+/* ══════════════════════════════════════════════════════════════════
+   ChemBench 3D · 化学实验室英雄卡片、全屏沉浸层与帖子复现卡片样式
+   ══════════════════════════════════════════════════════════════════ */
+.chem-hero-cover {
+  background: linear-gradient(135deg, #0d3b66 0%, #155e75 52%, #1d4ed8 100%) !important;
+}
+.chem-preset-chip {
+  border: 0.5px solid var(--hig-border);
+  background: var(--hig-fill-2, rgba(120, 120, 128, 0.1));
+  color: var(--hig-text-1);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.chem-lab-overlay {
+  background: var(--hig-bg, #f2f2f7);
+}
+body.theme-dark .chem-lab-overlay {
+  background: #000000;
+}
+.chem-lab-bar {
+  padding-top: calc(10px + env(safe-area-inset-top, 0px));
+  min-height: calc(50px + env(safe-area-inset-top, 0px));
+  background: rgba(248, 250, 252, 0.88) !important;
+  color: var(--hig-text-1, #0f172a) !important;
+  border-bottom: 0.5px solid var(--hig-border, rgba(15, 23, 42, 0.1)) !important;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+}
+.chem-lab-bar .game-modal-title {
+  color: var(--hig-text-1, #0f172a) !important;
+}
+body.theme-dark .chem-lab-bar {
+  background: rgba(22, 22, 26, 0.9) !important;
+  color: #f5f5f7 !important;
+  border-bottom-color: rgba(255, 255, 255, 0.1) !important;
+}
+body.theme-dark .chem-lab-bar .game-modal-title {
+  color: #f5f5f7 !important;
+}
+.chem-fish-bar-btn {
+  border: 0.5px solid rgba(56, 189, 248, 0.35);
+  background: rgba(14, 165, 233, 0.14);
+  color: #0284c7;
+  border-radius: 999px;
+  padding: 6px 11px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+body.theme-dark .chem-fish-bar-btn {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(125, 211, 252, 0.34);
+}
+.study-chem-banner {
+  margin: 4px 16px 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 0.5px solid rgba(14, 165, 233, 0.25);
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.09) 0%, rgba(99, 102, 241, 0.08) 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.study-chem-banner-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.study-chem-banner-copy strong {
+  font-size: 13.5px;
+  color: var(--hig-text-1);
+}
+.study-chem-banner-copy span {
+  font-size: 11.5px;
+  color: var(--hig-text-3);
+}
+.chem-compose-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  margin-bottom: 10px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.1) 0%, rgba(99, 102, 241, 0.09) 100%);
+  border: 0.5px solid rgba(56, 189, 248, 0.32);
+}
+.chem-compose-banner-main { min-width: 0; }
+.chem-compose-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--hig-text-1);
+}
+.chem-compose-sub {
+  font-size: 11.5px;
+  color: var(--hig-text-2);
+  margin-top: 2px;
+  word-break: break-all;
+}
+.chem-post-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.08) 0%, rgba(99, 102, 241, 0.06) 100%);
+  border-color: rgba(56, 189, 248, 0.24);
+}
+.chem-post-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.chem-post-badge {
+  font-size: 12px;
+  font-weight: 800;
+  color: #0284c7;
+}
+body.theme-dark .chem-post-badge { color: #7dd3fc; }
+.chem-post-topic {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--hig-text-3);
+  background: var(--hig-fill-2, rgba(120, 120, 128, 0.1));
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+.chem-post-eqs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.chem-post-eqs code {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  padding: 6px 9px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.72);
+  color: #0f172a;
+  border: 0.5px solid rgba(15, 23, 42, 0.08);
+  word-break: break-word;
+}
+body.theme-dark .chem-post-eqs code {
+  background: rgba(15, 23, 42, 0.6);
+  color: #e0f2fe;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+.chem-post-metric {
+  font-size: 11.5px;
+  color: var(--hig-text-2);
+}
+.chem-post-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
 }

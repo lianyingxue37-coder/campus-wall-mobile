@@ -7,7 +7,7 @@ const IS_NATIVE = process.argv.includes('--native');
 const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 
 const WEB_FILES = ['index.html', 'app.html', 'admin.html', 'manifest.webmanifest', 'admin-manifest.webmanifest', 'sw.js'];
-const DIRS = ['glass', 'styles', 'js', 'icons', 'profiles'];
+const DIRS = ['glass', 'styles', 'js', 'icons', 'profiles', 'lab'];
 
 const NATIVE_SKIP_FILES = new Set([
   'landing.css',
@@ -108,7 +108,7 @@ if (IS_NATIVE) {
 }
 
 for (const d of DIRS) {
-  if (IS_NATIVE && d === 'profiles') continue;
+  if (IS_NATIVE && (d === 'profiles' || d === 'lab')) continue;
   copyRecursive(path.join(ROOT, d), path.join(OUT, d));
 }
 

@@ -167,6 +167,7 @@ function applyPreferences() {
   document.querySelectorAll('[data-toggle-theme]').forEach((btn) => {
     btn.innerHTML = theme === 'dark' ? sunIcon : moonIcon;
   });
+  if (typeof syncChemLabTheme === 'function') syncChemLabTheme();
   requestAnimationFrame(() => LG.syncTabs());
 }
 

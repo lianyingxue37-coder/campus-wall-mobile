@@ -838,6 +838,7 @@ function spawnDoubleTapHeart(x, y) {
     ],
     { duration: 540, easing: 'cubic-bezier(0.16, 1, 0.3, 1)', fill: 'forwards' }
   );
+  if (typeof spawnNy2027GoldSparks === 'function') spawnNy2027GoldSparks(x, y, 6);
   anim.onfinish = () => burst.remove();
   anim.oncancel = () => burst.remove();
   setTimeout(() => burst.remove(), 900);

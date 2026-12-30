@@ -64,12 +64,16 @@ function init() {
   renderFeed();
   updateUnreadBadge();
   bindEvents();
+  if (typeof bindChemLabBridge === 'function') bindChemLabBridge();
   bindMotion();
   bindNavigation();
   bindLiveList();
+  if (typeof initNy2027Theme === 'function') initNy2027Theme();
   handleReturnFromGame();
-  // 首屏动态先画出来，再从底部弹出注册页
-  setTimeout(promptSignUpOnLaunch, 350);
+  // 首屏动态先画出来，再从底部弹出注册页（元旦预览参数下先完整展示烟花与主题，不挡屏）
+  if (!(typeof NY2027_PREVIEW_ACTIVE !== 'undefined' && (NY2027_PREVIEW_ACTIVE || NY2027_PREVIEW_COUNTDOWN))) {
+    setTimeout(promptSignUpOnLaunch, 350);
+  }
   // 每更新 5 个版本时在应用内弹出重要更新汇总公告（不打断注册页或新版本弹窗）
   setTimeout(() => {
     if (typeof maybeShowMilestoneNotice === 'function') maybeShowMilestoneNotice();

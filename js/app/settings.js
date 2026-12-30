@@ -61,6 +61,17 @@ function renderSettingsSheet() {
 
       <div class="settings-group-title">外观与个性化主题</div>
       <div class="settings-group" style="margin-bottom:14px">
+        ${
+          typeof shouldShowNy2027Setting === 'function' && shouldShowNy2027Setting()
+            ? `<div class="setting-row">
+                <div>
+                  <div class="setting-label">✨ 2027 元旦跨年限定主题</div>
+                  <div class="setting-sub">绯金双主题、底部导航薄雪与大肥鱼新年求签</div>
+                </div>
+                <button type="button" class="ios-switch ${prefs.ny2027Enabled !== false ? 'on' : ''}" id="prefNy2027Switch" aria-label="切换2027元旦主题"></button>
+              </div>`
+            : ''
+        }
         <div class="setting-row">
           <div>
             <div class="setting-label">深空暗黑外观</div>
@@ -682,6 +693,12 @@ function handlePreferenceClick(e) {
     return true;
   }
 
+  if (e.target.closest('#prefNy2027Switch')) {
+    fx('switch');
+    if (typeof toggleNy2027ThemePreference === 'function') toggleNy2027ThemePreference();
+    if (ui.activeSheet === 'settingsSheet') renderSettingsSheet();
+    return true;
+  }
   if (e.target.closest('#prefThemeSwitch')) {
     fx('switch');
     toggleTheme(e.target.closest('#prefThemeSwitch'));

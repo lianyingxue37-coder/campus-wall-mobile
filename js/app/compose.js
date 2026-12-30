@@ -232,15 +232,37 @@ const COMPOSE_PLACEHOLDERS = {
 
 // ─── SHEET 1：多功能动态表单发帖中心 ───────────────────────
 // anonymous：从首页「匿名」筛选点加号进来，沿用匿名的意图（有草稿也一样，匿名只会更保密）
-function openComposeSheet(presetType, { anonymous = false } = {}) {
+function openComposeSheet(presetType, { anonymous = false, chemLabPayload = null } = {}) {
   if (publishingPost) return notifyToast('上一条动态正在发布，请稍候', 'blue');
-  if (!requireAuth('发布校园动态', () => openComposeSheet(presetType, { anonymous }))) return;
+  if (!requireAuth('发布校园动态', () => openComposeSheet(presetType, { anonymous, chemLabPayload }))) return;
   const me = getActiveUser();
   // 从集市「+ 出闲置」等入口进来时打开那个类型自己的草稿，其他类型的草稿原样留着
   const store = readDraftStore();
   ui.compose.ownerId = me?.id || '';
   ui.compose.pinned = false;
   ui.compose.type = presetType || store.current || 'confess';
+  if (chemLabPayload && chemLabPayload.meta) {
+    ui.compose.chemLabMeta = chemLabPayload.meta;
+    ui.compose.draftText = chemLabPayload.text || '';
+    ui.compose.draftTags = Array.isArray(chemLabPayload.tags) ? chemLabPayload.tags.join(' ') : '';
+    ui.compose.mediaId = '';
+    ui.compose.photos = [];
+    ui.compose.restored = false;
+    ui.compose.photoLost = false;
+    if (anonymous) ui.compose.isAnonymous = true;
+    renderComposeForm(false);
+    openSheet('composeSheet');
+    refreshMute();
+    if (chemLabPayload.photoFile && typeof addComposePhotos === 'function') {
+      addComposePhotos([chemLabPayload.photoFile]).then(() => {
+        if (typeof repaintComposePhotos === 'function') repaintComposePhotos();
+        $('.media-picker')?.setAttribute('hidden', '');
+      }).catch(() => {});
+    }
+    notifyToast('已带入 3D 实验画面与配方，编辑后即可发到校园墙 🧪', 'green');
+    return;
+  }
+  ui.compose.chemLabMeta = null;
   applyComposeDraft(loadComposeDraft(ui.compose.type), { anonymous });
   renderComposeForm(false);
   openSheet('composeSheet');
@@ -446,6 +468,18 @@ function renderComposeForm(preserveFields = true) {
                  <div style="font-size:13px;font-weight:800;color:var(--hig-text-1)">官方直发特权已激活 · 免校区分区</div>
                  <div style="font-size:11.8px;color:var(--hig-text-3);margin-top:2px">你发布的内容将自动标为「官方内容」，无单校校徽限制并在子华 × 三彩 × 一初 × 四初全域展示。</div>
                </div>
+             </div>`
+        : ''
+    }
+
+      ${
+      ui.compose.chemLabMeta
+        ? `<div class="chem-compose-banner">
+               <div class="chem-compose-banner-main">
+                 <div class="chem-compose-title">🧪 已附带 3D 化学实验室配方</div>
+                 <div class="chem-compose-sub">${esc((ui.compose.chemLabMeta.equations && ui.compose.chemLabMeta.equations[0]) || ui.compose.chemLabMeta.metricsText || '发出后同学点卡片即可一键 3D 复现')}</div>
+               </div>
+               <button type="button" class="draft-clear-btn" data-clear-chem-meta="1">移除配方</button>
              </div>`
         : ''
     }
@@ -818,6 +852,9 @@ async function submitNewPost() {
     notifyToast('账号已切换，请重新打开发帖页', 'orange');
     return;
   }
+  if (ui.compose.chemLabMeta) {
+    meta.chemLab = ui.compose.chemLabMeta;
+  }
   const isFriendsOnly = ui.compose.visibility === 'friends';
   if (isFriendsOnly) meta.visibility = 'friends';
   const isAnon = isFriendsOnly ? false : ui.compose.isAnonymous;
@@ -927,6 +964,7 @@ async function submitNewPost() {
     }
   }
   ui.compose.pinned = false;
+  ui.compose.chemLabMeta = null;
 
   if (!appState.posts.some((post) => post.id === newPost.id)) appState.posts.unshift(newPost);
   clearComposeDraft(t);
@@ -1012,6 +1050,13 @@ function handleComposeMediaClick(e) {
     }
     renderComposeForm(false);
     saveComposeDraft();
+    return true;
+  }
+
+  if (e.target.closest('[data-clear-chem-meta]')) {
+    ui.compose.chemLabMeta = null;
+    e.target.closest('.chem-compose-banner')?.remove();
+    notifyToast('已移除附带的 3D 实验配方', 'blue');
     return true;
   }
 

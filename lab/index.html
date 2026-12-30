@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>ChemBench · 校园 3D 化学实验室</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <!-- 顶部仪器工具栏 -->
+  <header class="topbar">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M9 3h6M10 3v6.2L4.8 18.4A2 2 0 0 0 6.5 21h11a2 2 0 0 0 1.7-2.6L14 9.2V3" />
+        <path d="M7.5 15h9" />
+      </svg>
+      <div class="brand-title">
+        <strong>ChemBench</strong>
+        <span class="ver-tag">实验室仿真台</span>
+      </div>
+    </div>
+
+    <div class="topbar-divider"></div>
+
+    <!-- 经典实验预置 -->
+    <div class="toolbar-group">
+      <label for="presetSelect" class="field-label">实验方案</label>
+      <select id="presetSelect" class="ctrl-select" title="选择预设实验方案">
+        <option value="">自由实验（空白台面）</option>
+        <option value="titration">01 · 酸碱中和滴定 (HCl / NaOH / 酚酞)</option>
+        <option value="sodium_water">02 · 金属钠与水剧烈反应 (Na + H₂O)</option>
+        <option value="golden_rain">03 · 碘化铅黄金雨沉淀 (Pb(NO₃)₂ + KI)</option>
+        <option value="iron_complex">04 · 铁离子显色与普鲁士蓝 (FeCl₃)</option>
+        <option value="oxygen_cat">05 · 双氧水催化分解制氧与复燃检验</option>
+        <option value="copper_ammonia">06 · 氢氧化铜沉淀与深蓝铜氨络合</option>
+        <option value="copper_nitric">07 · 铜与浓硝酸反应 (红棕色 NO₂)</option>
+        <option value="kmno4_redox">08 · 高锰酸钾酸性氧化还原褪色</option>
+        <option value="thermal_decomp">09 · 加热分解 (胆矾 / 碳酸氢钠 / 氢氧化铜)</option>
+        <option value="flame_test">10 · 金属离子焰色反应套件</option>
+        <option value="glucose_cu">11 · 葡萄糖与新制氢氧化铜砖红沉淀</option>
+        <option value="silver_displacement">12 · 金属置换 (Fe+CuSO₄ / Cu+AgNO₃)</option>
+        <option value="chemical_volcano">13 · 重铬酸铵“化学火山”高温喷发</option>
+        <option value="black_snake">14 · 浓硫酸蔗糖“黑面包”脱水炭化</option>
+        <option value="electrolysis_demo">15 · 直流电源电解水与硫酸铜 (0-24V)</option>
+        <option value="luminol_glow">16 · 鲁米诺冷蓝荧光与纳米金合成</option>
+        <option value="co2_marble">17 · 大理石与稀盐酸制二氧化碳 (CaCO₃ + HCl)</option>
+      </select>
+      <button id="btnLoadPreset" class="btn btn-primary">载入</button>
+    </div>
+
+    <div class="topbar-divider"></div>
+
+    <!-- 仿真时钟控制 -->
+    <div class="toolbar-group">
+      <button id="btnToggleSim" class="btn btn-default" title="暂停/继续仿真 (Space)">
+        <span id="simIcon">❚❚</span>
+        <span id="simLabel">运行中</span>
+      </button>
+      <select id="speedSelect" class="ctrl-select ctrl-select-sm" title="时间倍率">
+        <option value="0.5">0.5×</option>
+        <option value="1" selected>1.0×</option>
+        <option value="2">2.0×</option>
+        <option value="5">5.0×</option>
+      </select>
+      <button id="btnSoundToggle" class="btn btn-default" title="开关音效">音效: 开</button>
+    </div>
+
+    <div class="topbar-spacer"></div>
+
+    <!-- 参考资料、校园墙与重置 -->
+    <div class="toolbar-group">
+      <button id="btnCampusWall" class="btn btn-default">校园墙广场</button>
+      <button id="btnShareWall" class="btn btn-primary">发校园墙</button>
+      <button id="btnMobilePreview" class="btn btn-default" title="切换手机端竖屏操作布局预览">手机视图</button>
+      <button id="btnPeriodicTable" class="btn btn-default hide-sm">元素周期表</button>
+      <button id="btnReactionsModal" class="btn btn-default hide-sm">方程式库</button>
+      <button id="btnHelpModal" class="btn btn-default hide-sm">说明</button>
+      <button id="btnClearBench" class="btn btn-danger-outline">清空</button>
+    </div>
+  </header>
+
+  <!-- 三栏实验台主体 -->
+  <main class="workspace">
+    <!-- 左栏：试剂库 & 器材架（手机端自动变为底部上滑抽屉） -->
+    <aside class="sidebar sidebar-left" id="leftDrawer">
+      <div class="mobile-sheet-head">
+        <span class="sheet-drag-bar"></span>
+        <button class="btn btn-xs btn-default mobile-sheet-close" data-close-sheet="1">收起</button>
+      </div>
+      <div class="seg-tabs" role="tablist">
+        <button class="seg-tab active" data-tab="reagents" role="tab">
+          试剂库 <span class="tab-count" id="reagentCount">0</span>
+        </button>
+        <button class="seg-tab" data-tab="equipment" role="tab">
+          仪器器材 <span class="tab-count" id="equipCount">0</span>
+        </button>
+      </div>
+
+      <!-- 试剂列表 -->
+      <div id="tab-reagents" class="tab-pane active">
+        <div class="filter-block">
+          <input type="text" id="reagentSearch" class="text-input" placeholder="检索名称或化学式，如 HCl、硫酸铜..." autocomplete="off" />
+          <div class="cat-bar" id="reagentCategories">
+            <button class="cat-btn active" data-cat="all">全部</button>
+            <button class="cat-btn" data-cat="solvent">溶剂</button>
+            <button class="cat-btn" data-cat="acid">酸</button>
+            <button class="cat-btn" data-cat="base">碱</button>
+            <button class="cat-btn" data-cat="salt">盐</button>
+            <button class="cat-btn" data-cat="metal">单质</button>
+            <button class="cat-btn" data-cat="oxide">氧化物</button>
+            <button class="cat-btn" data-cat="organic">有机</button>
+            <button class="cat-btn" data-cat="indicator">指示剂</button>
+          </div>
+        </div>
+
+        <!-- 加样规格 -->
+        <div class="dose-panel">
+          <div class="dose-line">
+            <label for="doseAmount">加样量</label>
+            <div class="dose-inputs">
+              <input type="number" id="doseAmount" value="25" min="0.1" max="500" step="1" />
+              <select id="doseUnit">
+                <option value="mL" selected>mL (液体/溶液)</option>
+                <option value="g">g (固体质量)</option>
+                <option value="mol">mol (物质的量)</option>
+              </select>
+            </div>
+          </div>
+          <div class="dose-line">
+            <label>浓度</label>
+            <div class="conc-group">
+              <button class="conc-btn" data-conc="0.1">0.1M</button>
+              <button class="conc-btn active" data-conc="1.0">1M</button>
+              <button class="conc-btn" data-conc="2.0">2M</button>
+              <button class="conc-btn" data-conc="6.0">6M</button>
+              <button class="conc-btn" data-conc="12.0">12M</button>
+            </div>
+          </div>
+          <div class="micro-note">单击加入选中容器，或直接拖放至台面任意容器内</div>
+        </div>
+
+        <div class="scroll-list" id="reagentList"></div>
+      </div>
+
+      <!-- 器材架 -->
+      <div id="tab-equipment" class="tab-pane">
+        <div class="filter-block">
+          <div class="cat-bar" id="equipCategories">
+            <button class="cat-btn active" data-cat="all">全部</button>
+            <button class="cat-btn" data-cat="vessel">容器</button>
+            <button class="cat-btn" data-cat="transfer">滴定/移液</button>
+            <button class="cat-btn" data-cat="apparatus">合成/装置</button>
+            <button class="cat-btn" data-cat="thermal">热工/物理</button>
+            <button class="cat-btn" data-cat="measure">分析仪器</button>
+            <button class="cat-btn" data-cat="tool">辅助工具</button>
+          </div>
+        </div>
+        <div class="micro-note" style="padding: 0 10px;">单击或拖放至台面，所有器材不限数量</div>
+        <div class="equip-grid" id="equipmentList"></div>
+      </div>
+    </aside>
+
+    <!-- 中栏：耐腐蚀环氧树脂实验台画布 -->
+    <section class="bench-area">
+      <div class="bench-subbar">
+        <div class="cam-bar" title="右键或空白处拖动旋转 3D 视角，滚轮缩放">
+          <span class="cam-label">3D 视角</span>
+          <button class="btn btn-xs btn-default" data-cam="default">标准</button>
+          <button class="btn btn-xs btn-default" data-cam="closeup">特写</button>
+          <button class="btn btn-xs btn-default" data-cam="top">俯视</button>
+          <button class="btn btn-xs btn-default" data-cam="side">侧视</button>
+          <button class="btn btn-xs btn-default" id="btnQualityTier" title="切换 3D 画质档位（流畅档更省电、适配中低端手机）">画质: 极致</button>
+          <span class="cam-tip">左键拖动器材 · 右键/空白处旋转视角 · 滚轮缩放</span>
+        </div>
+        <div class="vessel-actions" id="selectedActions" style="display:none;">
+          <span class="active-tag" id="selectedNameBadge">烧杯 #1</span>
+          <button class="btn btn-xs btn-primary" id="btnTapPour" title="点选目标容器倾倒（手机单手友好）">倾倒给...</button>
+          <button class="btn btn-xs btn-default" id="btnTapPlace" title="点选放置到本生灯/热台/天平/马弗炉">放上设备...</button>
+          <button class="btn btn-xs btn-default" id="btnPourMode" title="切换倾倒比例">比例 <span id="pourPctLabel">50%</span></button>
+          <button class="btn btn-xs btn-default" id="btnStirVessel" title="搅拌加速反应 (R)">搅拌</button>
+          <button class="btn btn-xs btn-default" id="btnFilterVessel" title="分离固态沉淀与澄清滤液">过滤</button>
+          <button class="btn btn-xs btn-default hide-sm" id="btnCloneVessel" title="复制容器及内容物">复制</button>
+          <button class="btn btn-xs btn-default" id="btnEmptyVessel" title="倒空并清洗容器">清洗</button>
+          <button class="btn btn-xs btn-danger-outline" id="btnDeleteVessel" title="移除选中器材 (Delete)">移除</button>
+        </div>
+      </div>
+
+      <div class="canvas-stage" id="canvasWrapper">
+        <canvas id="labCanvas"></canvas>
+        <!-- 手机端顶部精简物化实时 HUD -->
+        <div id="mobileHudBar" class="mobile-hud" style="display:none;">
+          <span id="mobHudName">250 mL 烧杯 #1</span>
+          <span id="mobHudMetrics">25.0°C · pH 7.00</span>
+        </div>
+        <!-- 点选倾倒 / 点选放置引导条 -->
+        <div id="pendingActionBar" class="pending-action-bar" style="display:none;">
+          <span id="pendingActionText">请点击目标容器进行倾倒</span>
+          <button id="btnCancelPending" class="btn btn-xs btn-default">取消</button>
+        </div>
+        <div id="labels3DLayer" class="labels-3d-layer"></div>
+        <div id="reactionToastContainer" class="toast-stack"></div>
+        <div id="floatingControls" class="floating-layer"></div>
+      </div>
+
+      <footer class="status-strip">
+        <div class="status-items">
+          <span>环境温度 <b>25.0 °C</b> (298.15 K)</span>
+          <span class="sep">|</span>
+          <span>大气压 <b>101.325 kPa</b></span>
+          <span class="sep">|</span>
+          <span>台面器材 <b id="statVesselCount">0</b></span>
+          <span class="sep">|</span>
+          <span>已触发反应 <b id="statReactionCount">0</b></span>
+        </div>
+        <div class="status-keys">
+          <span><kbd>Space</kbd> 暂停</span>
+          <span><kbd>R</kbd> 搅拌</span>
+          <span><kbd>Del</kbd> 移除</span>
+        </div>
+      </footer>
+    </section>
+
+    <!-- 右栏：实时物化数据与方程式记录（手机端自动变为底部上滑抽屉） -->
+    <aside class="sidebar sidebar-right" id="rightDrawer">
+      <div class="mobile-sheet-head">
+        <span class="sheet-drag-bar"></span>
+        <button class="btn btn-xs btn-default mobile-sheet-close" data-close-sheet="1">收起</button>
+      </div>
+      <div class="pane-head">
+        <h2>物化数据与组分</h2>
+        <button id="btnExportCSV" class="btn btn-xs btn-default" title="导出当前容器的时序数据">导出 CSV</button>
+      </div>
+
+      <div id="inspectorEmpty" class="empty-state">
+        <div class="empty-title">未选中容器</div>
+        <p>在实验台点击任意玻璃容器或测量设备，实时查看温度、pH、质量、电导率、各组分化学式与摩尔浓度。</p>
+      </div>
+
+      <div id="inspectorContent" class="inspector-body" style="display:none;">
+        <!-- 容器摘要 -->
+        <div class="vessel-summary">
+          <div class="vs-left">
+            <div class="vs-row">
+              <strong id="inspName">250 mL 烧杯</strong>
+              <span class="mono-pill" id="inspCapacity">0.0 / 250 mL</span>
+            </div>
+            <div class="vs-state" id="inspStateSummary">室温平衡</div>
+          </div>
+          <div class="swatch-box" id="inspColorSwatch" title="溶液外观"></div>
+        </div>
+
+        <!-- 4 格实时读数 -->
+        <div class="metric-grid">
+          <div class="metric-box">
+            <div class="m-label">温度 T</div>
+            <div class="m-val" id="kpiTemp">25.0 °C</div>
+            <div class="m-sub" id="kpiKelvin">298.2 K</div>
+          </div>
+          <div class="metric-box">
+            <div class="m-label">酸碱度 pH</div>
+            <div class="m-val" id="kpiPH">7.00</div>
+            <div class="m-sub" id="kpiPHDesc">中性</div>
+          </div>
+          <div class="metric-box">
+            <div class="m-label">内容物质量</div>
+            <div class="m-val" id="kpiMass">0.00 g</div>
+            <div class="m-sub" id="kpiVol">0.0 mL</div>
+          </div>
+          <div class="metric-box">
+            <div class="m-label">电导率 κ</div>
+            <div class="m-val" id="kpiCond">0.0 mS/cm</div>
+            <div class="m-sub" id="kpiIonic">I = 0.00 M</div>
+          </div>
+        </div>
+
+        <!-- 物理热力学拓展读数条（密度 / 沸点 / 蒸气压 / 热通量） -->
+        <div class="phys-strip" id="physStrip">
+          <span>ρ <b id="physRho">1.00</b> g/mL</span>
+          <span>T<sub>b</sub> <b id="physTb">100.0</b>°C</span>
+          <span>P<sub>vap</sub> <b id="physPvap">3.2</b> kPa</span>
+          <span>q <b id="physHeat">0</b> W</span>
+        </div>
+
+        <!-- pH 标尺 -->
+        <div class="ph-strip-wrap">
+          <div class="ph-strip">
+            <div class="ph-needle" id="phPointer" style="left:50%"></div>
+          </div>
+          <div class="ph-scale-nums">
+            <span>0</span><span>2</span><span>4</span><span>7</span><span>10</span><span>12</span><span>14</span>
+          </div>
+        </div>
+
+        <!-- 时序记录仪画布 -->
+        <div class="recorder-box">
+          <div class="sub-head">
+            <span>实时曲线 (T / pH)</span>
+            <div class="legend-inline">
+              <span><i class="lg-line lg-t"></i>T (°C)</span>
+              <span><i class="lg-line lg-p"></i>pH</span>
+              <button id="btnResetChart" class="link-btn">清零</button>
+            </div>
+          </div>
+          <canvas id="telemetryChart" width="320" height="106"></canvas>
+        </div>
+
+        <!-- 物质化学式与计量表 -->
+        <div class="comp-block">
+          <div class="sub-head">
+            <span>当前组分与化学式</span>
+            <span class="mono-pill" id="compCount">0 种</span>
+          </div>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>化学式 / 名称</th>
+                  <th>态</th>
+                  <th class="r">物质的量</th>
+                  <th class="r">质量 / 浓度</th>
+                </tr>
+              </thead>
+              <tbody id="compTableBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 气体统计 -->
+        <div class="gas-block" id="gasSection" style="display:none;">
+          <div class="sub-head"><span>逸出气体累计</span></div>
+          <div id="gasBadges" class="gas-tags"></div>
+        </div>
+      </div>
+
+      <!-- 下半部分：反应方程式记录 -->
+      <div class="log-pane">
+        <div class="sub-head">
+          <span>化学反应记录</span>
+          <button id="btnClearLog" class="link-btn">清空记录</button>
+        </div>
+        <div id="reactionLogList" class="log-scroll">
+          <div class="log-placeholder">混合反应物或加热触发化学反应后，此处将记录配平化学方程式、离子方程式、反应焓 ΔH 及宏观现象。</div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- 手机端底部原生导航栏（仅小屏或开启「手机视图」显示） -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" aria-label="移动端主导航">
+    <button class="mob-nav-btn" data-mnav="reagents">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M9 3h6M10 3v6l-5 9a2 2 0 0 0 1.7 3h10.6A2 2 0 0 0 19 18l-5-9V3"/></svg>
+      <span>试剂库</span>
+    </button>
+    <button class="mob-nav-btn" data-mnav="equipment">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>
+      <span>72器材</span>
+    </button>
+    <button class="mob-nav-btn" data-mnav="data">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l6-6 4 4 8-8"/><path d="M3 20h18"/></svg>
+      <span>数据/式</span>
+    </button>
+    <button class="mob-nav-btn" data-mnav="wall">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="4" width="18" height="14" rx="2"/><path d="M8 21h8M7 9h10M7 13h6"/></svg>
+      <span>校园墙</span>
+    </button>
+    <button class="mob-nav-btn mob-nav-accent" data-mnav="share">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>
+      <span>发实验</span>
+    </button>
+  </nav>
+
+  <!-- 本地校园墙实验广场抽屉（后续可无缝对接正式校园墙接口） -->
+  <aside id="campusWallDrawer" class="cw-drawer">
+    <div class="cw-drawer-head">
+      <div>
+        <h3>校园墙 · 实验室广场</h3>
+        <span class="cw-local-tag">本地融合预览版 · 支持配方一键复现</span>
+      </div>
+      <div class="cw-head-btns">
+        <button id="btnDrawerCompose" class="btn btn-xs btn-primary">发动态</button>
+        <button id="btnCloseWallDrawer" class="btn btn-xs btn-default">关闭</button>
+      </div>
+    </div>
+
+    <div class="seg-tabs">
+      <button class="seg-tab active" data-cwtab="feed">实验动态</button>
+      <button class="seg-tab" data-cwtab="challenges">校园打卡 <span class="tab-count" id="cwChallengeBadge">0/6</span></button>
+    </div>
+
+    <div id="cwFeedPane" class="cw-pane" style="display:flex;">
+      <div class="cat-bar cw-topics" id="cwTopicBar">
+        <button class="cat-btn active" data-topic="all">全部</button>
+        <button class="cat-btn" data-topic="#九年级必考实验">#九年级必考</button>
+        <button class="cat-btn" data-topic="#高颜值沉淀">#高颜值沉淀</button>
+        <button class="cat-btn" data-topic="#期中复习实验">#期中复习</button>
+        <button class="cat-btn" data-topic="#热力学奇观">#热力学</button>
+        <button class="cat-btn" data-topic="#化学实验打卡">#实验打卡</button>
+      </div>
+      <div id="cwFeedList" class="cw-feed-list"></div>
+    </div>
+
+    <div id="cwChallengePane" class="cw-pane" style="display:none;">
+      <div class="cw-ch-intro">完成以下实验室任务后自动点亮打卡徽章，可一键附带 3D 截图与方程式晒到校园墙。</div>
+      <div id="cwChallengeList" class="cw-feed-list"></div>
+    </div>
+  </aside>
+
+  <!-- 弹窗：发布实验动态到校园墙 -->
+  <div id="campusPostModal" class="dialog-backdrop" style="display:none;">
+    <div class="dialog dialog-md">
+      <div class="dialog-head">
+        <h3>发布实验动态到校园墙 (本地)</h3>
+        <button class="dialog-close" data-close="campusPostModal">&times;</button>
+      </div>
+      <div class="dialog-body cw-compose-body">
+        <img id="postPreviewImg" class="cw-compose-shot" alt="当前 3D 实验台截图预览" />
+        <div id="postPreviewMetrics" class="cw-metrics-line"></div>
+        <div id="postPreviewEqs" class="cw-eq-box"></div>
+
+        <textarea id="postTextInput" class="cw-textarea" rows="3" placeholder="写下你的实验发现、现象吐槽或理化生求助..."></textarea>
+
+        <div class="cw-form-row">
+          <label for="postTopicSelect">话题</label>
+          <select id="postTopicSelect" class="ctrl-select">
+            <option value="#九年级必考实验">#九年级必考实验</option>
+            <option value="#化学实验打卡">#化学实验打卡</option>
+            <option value="#高颜值沉淀">#高颜值沉淀</option>
+            <option value="#期中复习实验">#期中复习实验</option>
+            <option value="#热力学奇观">#热力学奇观</option>
+          </select>
+          <input type="text" id="postNickInput" class="text-input" style="max-width:150px;" placeholder="昵称 (非匿名时显示)" value="九年级化学同学" />
+        </div>
+
+        <div class="cw-form-checks">
+          <label><input type="checkbox" id="postAnonCheck" checked /> 校园墙匿名发布</label>
+          <label><input type="checkbox" id="postAttachRecipe" checked /> 附带 3D 实验台配方（允许墙友一键复现）</label>
+        </div>
+
+        <div class="cw-compose-foot">
+          <span class="micro-note">仅保存至本地浏览器，暂不上传外部服务器</span>
+          <button id="btnSubmitWallPost" class="btn btn-primary">发布到本地校园墙</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：元素周期表 -->
+  <div id="periodicModal" class="dialog-backdrop" style="display:none;">
+    <div class="dialog dialog-xl">
+      <div class="dialog-head">
+        <h3>元素周期表 (1–118)</h3>
+        <button class="dialog-close" data-close="periodicModal">&times;</button>
+      </div>
+      <div class="dialog-body">
+        <div id="ptDetailBar" class="pt-info-bar">
+          悬停或点击元素查看相对原子质量、核外电子排布、主要化合价与族分类。
+        </div>
+        <div id="periodicGrid" class="pt-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：化学反应方程式库 -->
+  <div id="reactionsModal" class="dialog-backdrop" style="display:none;">
+    <div class="dialog dialog-lg">
+      <div class="dialog-head">
+        <h3>化学反应方程式库 (<span id="totalRxnCount">0</span>)</h3>
+        <button class="dialog-close" data-close="reactionsModal">&times;</button>
+      </div>
+      <div class="dialog-body">
+        <div style="margin-bottom:10px;">
+          <input type="text" id="rxnSearch" class="text-input" placeholder="按物质名称、化学式、反应类型（沉淀/氧化还原/产气/热分解/络合）筛选..." />
+        </div>
+        <div id="rxnEncyclopediaList" class="rxn-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：操作说明 -->
+  <div id="helpModal" class="dialog-backdrop" style="display:none;">
+    <div class="dialog dialog-md">
+      <div class="dialog-head">
+        <h3>实验台操作说明</h3>
+        <button class="dialog-close" data-close="helpModal">&times;</button>
+      </div>
+      <div class="dialog-body help-content">
+        <div class="help-sec">
+          <h4>一、取用器材与试剂</h4>
+          <p>左侧可在「试剂库」与「仪器器材」间切换，全部 65+ 种酸碱盐单质指示剂及 18 种实验器材均可不限次使用。设定加样量与溶液浓度后，点击试剂即可加入当前选中容器，或直接将试剂拖入实验台任意容器。</p>
+        </div>
+        <div class="help-sec">
+          <h4>二、倾倒、滴定与移液</h4>
+          <p><strong>自由倾倒：</strong>将一个容器拖到另一容器上方并松开，容器自动倾斜倾倒（顶部工具栏可切换每次倾倒 25% / 50% / 100%）。</p>
+          <p><strong>滴定管：</strong>向 50 mL 滴定管加入滴定液后，将锥形瓶或烧杯移至滴定管下方，通过下方旋塞控制逐滴滴加（0.5 mL/滴）或连续滴定，右侧实时绘制 pH 滴定曲线。</p>
+          <p><strong>胶头滴管：</strong>拖至含液容器上方可吸取溶液，再移至目标容器上方松开即可滴加。</p>
+        </div>
+        <div class="help-sec">
+          <h4>三、加热、制冷、称量与过滤</h4>
+          <p><strong>加热设备：</strong>放置本生灯或磁力搅拌加热台并开启开关，将容器拖至火焰或加热面正上方即可升温、沸腾或引发热分解反应。</p>
+          <p><strong>冰水浴：</strong>将容器拖入冰水浴槽可快速降温至 0 °C。</p>
+          <p><strong>电子天平：</strong>将容器放置于托盘上自动称量总质量（0.01 g 精度），支持去皮（Tare）。</p>
+          <p><strong>过滤：</strong>选中含固态沉淀的容器点击「过滤」，将沉淀留在原容器，并自动生成新烧杯承接澄清滤液。</p>
+        </div>
+        <div class="help-sec">
+          <h4>四、检气与焰色试验</h4>
+          <p><strong>燃着/带火星木条：</strong>拖近产气容器口可检验 O₂（木条复燃）、H₂（爆鸣并见淡蓝火焰）、CO₂（火焰熄灭）。</p>
+          <p><strong>铂丝棒（焰色反应）：</strong>先接触含金属离子溶液或固体蘸取样品，再移入燃烧的本生灯火焰中观察特征焰色。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="vendor/three.min.js"></script>
+  <script src="vendor/CopyShader.js"></script>
+  <script src="vendor/LuminosityHighPassShader.js"></script>
+  <script src="vendor/EffectComposer.js"></script>
+  <script src="vendor/RenderPass.js"></script>
+  <script src="vendor/ShaderPass.js"></script>
+  <script src="vendor/UnrealBloomPass.js"></script>
+  <script src="vendor/Reflector.js"></script>
+  <script src="js/chemicals.js"></script>
+  <script src="js/reactions.js"></script>
+  <script src="js/equipment.js"></script>
+  <script src="js/physicsEngine.js"></script>
+  <script src="js/chemistryEngine.js"></script>
+  <script src="js/models3d.js"></script>
+  <script src="js/models3dExtra.js"></script>
+  <script src="js/renderer3d.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/campusWall.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

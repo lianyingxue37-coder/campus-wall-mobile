@@ -158,6 +158,20 @@ const ENTITLEMENT_CATALOG = {
     desc: '连续签到 21 天解锁的限定称号：一颗载着纸飞机的星',
     svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="pfPlaneStar" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#7C5CFF"/><stop offset="100%" stop-color="#1D9BF0"/></linearGradient></defs><path fill="url(#pfPlaneStar)" d="M12 1.6l2.95 6.15 6.75.8-5 4.65 1.35 6.7L12 16.55 5.95 19.9l1.35-6.7-5-4.65 6.75-.8z"/><path fill="#FFFFFF" d="M7.4 11.9l8.9-3.6-2.7 7.6-2-2.4-2.1 1.2.5-2.5z"/></svg>`,
   },
+  ny_2027_star: {
+    id: 'ny_2027_star',
+    label: '2027星光',
+    fullTitle: '2027 跨年星光 · 元旦限定',
+    desc: '2027 元旦期间签到或许下新年愿望点亮的永久限定跨年称号',
+    svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="pfNy2027" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#FDE68A"/><stop offset="52%" stop-color="#F59E0B"/><stop offset="100%" stop-color="#C81E3A"/></linearGradient></defs><path fill="url(#pfNy2027)" d="M12 1.8l2.55 5.85 6.25.62-4.7 4.2 1.38 6.18L12 15.55 6.52 18.65l1.38-6.18-4.7-4.2 6.25-.62z"/><circle cx="12" cy="11.2" r="2.2" fill="#FFFBEB"/></svg>`,
+  },
+  chem_scholar: {
+    id: 'chem_scholar',
+    label: '校园化学家',
+    fullTitle: '校园化学家 · 3D 实验室打卡',
+    desc: '在纸飞机 3D 化学实验室完成九年级同步实验打卡解锁的专属探索徽章',
+    svg: `<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="pfChemGlass" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#38BDF8"/><stop offset="55%" stop-color="#2563EB"/><stop offset="100%" stop-color="#8B5CF6"/></linearGradient></defs><path fill="url(#pfChemGlass)" d="M9 2.5h6a1 1 0 1 1 0 2h-.5v4.3l4.65 8.1A3 3 0 0 1 16.55 21.5H7.45a3 3 0 0 1-2.6-4.6L9.5 8.8V4.5H9a1 1 0 1 1 0-2z"/><path fill="#E0F2FE" opacity="0.92" d="M8.5 14.5h7l1.85 3.22a1.2 1.2 0 0 1-1.04 1.78H7.69a1.2 1.2 0 0 1-1.04-1.78L8.5 14.5z"/><circle cx="11" cy="16.8" r="1" fill="#38BDF8"/><circle cx="13.8" cy="17.6" r="0.8" fill="#60A5FA"/></svg>`,
+  },
 };
 
 function isAiSubProfileActive(p) {

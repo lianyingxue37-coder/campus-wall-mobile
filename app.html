@@ -189,15 +189,45 @@
           <div id="hubContent"></div>
         </section>
 
-        <!-- ========== TAB 3：小游戏游乐场（Games） ========== -->
-        <section class="tab-view" id="view-games" data-title="校园小游戏">
+        <!-- ========== TAB 3：小游戏与实验室（Games & Lab） ========== -->
+        <section class="tab-view" id="view-games" data-title="校园游乐与实验">
           <div class="large-header">
             <div>
-              <div class="large-kicker">1 款校园自研可玩</div>
-              <h1 class="large-title">小游戏</h1>
+              <div class="large-kicker">2 款校园自研可玩 · 互动学习与对战</div>
+              <h1 class="large-title">游乐与实验室</h1>
             </div>
           </div>
           <div class="games-wrap" id="gamesWrap">
+            <article class="game-hero-card chem-hero-card">
+              <div class="game-hero-cover chem-hero-cover">
+                <svg class="game-hero-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">
+                  <path d="M46 20h28M52 20v24L26 88a12 12 0 0 0 10.4 18h47.2A12 12 0 0 0 94 88L68 44V20" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M36 74h48" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity="0.72"/>
+                  <circle cx="52" cy="86" r="4" fill="currentColor" opacity="0.85"/>
+                  <circle cx="68" cy="92" r="3" fill="currentColor" opacity="0.75"/>
+                </svg>
+                <div class="game-hero-badges">
+                  <span class="game-pill featured">人教版九年级同步</span>
+                  <span class="game-pill">3D 实时仿真</span>
+                  <span class="game-pill">一键发墙复现</span>
+                </div>
+                <div class="game-hero-title-block">
+                  <h2>3D 化学实验室</h2>
+                  <p>手机也能流畅做的 3D 化学实验台：双氧水制氧、黄金雨、酸碱滴定与 6 项中考必考实验打卡，还能一键发墙让同学复现、呼叫大肥鱼讲原理。</p>
+                </div>
+              </div>
+              <div class="game-hero-foot">
+                <div class="game-meta-tags">
+                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="oxygen_cat" data-chem-title="双氧水制氧 · 3D 实验室">💨 双氧水制氧</button>
+                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="golden_rain" data-chem-title="黄金雨沉淀 · 3D 实验室">✨ 黄金雨</button>
+                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="titration" data-chem-title="酸碱中和滴定 · 3D 实验室">🧪 酸碱滴定</button>
+                </div>
+                <div class="game-hero-actions">
+                  <button type="button" class="cta-chip blue lg-tactile game-action-main" id="launchChemLabBtn" data-open-chem-lab data-chem-title="3D 化学实验室">进入 3D 实验台</button>
+                </div>
+              </div>
+            </article>
+
             <article class="game-hero-card">
               <div class="game-hero-cover">
                 <svg class="game-hero-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">
@@ -623,6 +653,28 @@
       </div>
     </div>
 
+    <!-- 3D 化学实验室全屏同源沉浸层（零首屏拖慢，关闭自动释放 WebGL 显存） -->
+    <div class="game-modal chem-lab-overlay" id="chemLabOverlay" aria-hidden="true" role="dialog" aria-label="3D 化学实验室">
+      <header class="game-modal-bar chem-lab-bar">
+        <button type="button" class="sheet-text-btn lg-tactile" id="closeChemLabBtn">‹ 返回纸飞机</button>
+        <span class="game-modal-title" id="chemLabOverlayTitle">3D 化学实验室</span>
+        <button type="button" class="chem-fish-bar-btn lg-tactile" id="chemLabAskFishBtn" title="问蓝色大肥鱼实验原理">🐟 问大肥鱼</button>
+      </header>
+      <div class="game-frame-wrap">
+        <div class="game-loading-tip" id="chemLabLoadingTip">
+          <span class="ptr-spinner"></span>
+          <span>正在点亮 3D 化学实验台…</span>
+        </div>
+        <iframe
+          id="chemLabFrame"
+          class="game-iframe"
+          title="ChemBench 3D 化学实验室"
+          sandbox="allow-scripts allow-same-origin"
+          allow="fullscreen"
+        ></iframe>
+      </div>
+    </div>
+
     <!-- 图片灯箱（平滑缩放展开） -->
     <dialog class="lightbox" id="lightbox" aria-label="图片预览">
       <button type="button" aria-label="关闭预览" autofocus>×</button>
@@ -725,7 +777,9 @@
   <script defer src="js/app/sync.js?v=2.19.3"></script>
   <script defer src="js/app/discovery.js?v=2.19.3"></script>
   <script defer src="js/app/game.js?v=2.19.3"></script>
+  <script defer src="js/app/chem-lab.js?v=2.19.3"></script>
   <script defer src="js/app/events.js?v=2.19.3"></script>
+  <script defer src="js/app/ny2027.js?v=2.19.3"></script>
   <script defer src="js/app/main.js?v=2.19.3"></script>
 </body>
 </html>

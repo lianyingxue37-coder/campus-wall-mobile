@@ -174,6 +174,11 @@ function goBackOneLevel(fromPopState = false) {
     keepBackHistory(fromPopState);
     return true;
   }
+  if (typeof chemLabIsOpen === 'function' && chemLabIsOpen()) {
+    closeChemLab(fromPopState);
+    fx('back');
+    return true;
+  }
   if (gameWindowIsOpen()) {
     closeGameWindow(fromPopState);
     fx('back');

@@ -759,8 +759,15 @@ function handleRoleplayClick(e) {
   return false;
 }
 
+function getActiveAiScenarios() {
+  if (typeof isNy2027Active === 'function' && isNy2027Active() && typeof NY2027_AI_SCENARIOS !== 'undefined') {
+    return [...NY2027_AI_SCENARIOS, ...AI_SCENARIOS];
+  }
+  return AI_SCENARIOS;
+}
+
 function aiScenario(key) {
-  return AI_SCENARIOS.find((s) => s.key === key) || null;
+  return getActiveAiScenarios().find((s) => s.key === key) || null;
 }
 
 function renderAiScenarioRow() {
@@ -775,9 +782,10 @@ function renderAiScenarioRow() {
     return;
   }
   if (row) {
-    row.innerHTML = AI_SCENARIOS.map((s) => {
+    row.innerHTML = getActiveAiScenarios().map((s) => {
       const on = ui.ai.scenario === s.key;
-      return `<button type="button" class="ai-scene-chip lg-tactile ${on ? 'active' : ''}" data-ai-scene="${s.key}" aria-pressed="${on}">${esc(s.label)}</button>`;
+      const isFestive = String(s.key || '').startsWith('ny2027_');
+      return `<button type="button" class="ai-scene-chip lg-tactile ${on ? 'active' : ''} ${isFestive ? 'is-ny2027' : ''}" data-ai-scene="${s.key}" aria-pressed="${on}">${esc(s.label)}</button>`;
     }).join('');
   }
   const input = $('#aiChatInput');

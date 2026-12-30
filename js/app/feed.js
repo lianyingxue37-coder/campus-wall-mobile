@@ -176,6 +176,10 @@ function renderStructuredModule(post) {
       `;
   }
 
+  if (m.chemLab && typeof renderChemLabModule === 'function') {
+    return renderChemLabModule(m.chemLab, post.id);
+  }
+
   return '';
 }
 
@@ -573,10 +577,20 @@ function renderFeedList() {
         </div>`;
     return;
   }
+  const studyLabBanner =
+    ui.feedCategory === 'study' && ui.feedScope === 'all'
+      ? `<div class="study-chem-banner lg-surface" data-item-key="study-chem-banner">
+           <div class="study-chem-banner-copy">
+             <strong>🧪 3D 化学实验室 · 人教版九年级同步</strong>
+             <span>双氧水制氧 · 黄金雨 · 酸碱滴定 · 发墙一键复现</span>
+           </div>
+           <button type="button" class="cta-chip blue lg-tactile" data-open-chem-lab data-chem-title="3D 化学实验室">去做实验 ›</button>
+         </div>`
+      : '';
   const animateEnter = ui.feedAnimateNext;
   ui.feedAnimateNext = false;
   // 逐条比较替换，没变的帖子原样保留，不再整列重画（见 live-list.js）
-  const added = patchListHtml(feedEl, `${suggestHtml}${list.map((p) => renderPostCard(p, { mention: schoolMentionLabel(p) })).join('')}`);
+  const added = patchListHtml(feedEl, `${suggestHtml}${studyLabBanner}${list.map((p) => renderPostCard(p, { mention: schoolMentionLabel(p) })).join('')}`);
   animateFeedInsertions(added, animateEnter);
 }
 

@@ -342,6 +342,20 @@ async function drawShareCard(post, link, { withImage = true } = {}) {
   const comments = Array.isArray(post.comments) ? post.comments.length : 0;
   ctx.fillText(`${likes} 人赞过 · ${comments} 条评论`, left, y + 26);
 
+  // 2027 元旦跨年限定纪念金边与落款印记
+  if (typeof isNy2027Active === 'function' && isNy2027Active()) {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(217, 119, 6, 0.55)';
+    ctx.lineWidth = 4;
+    shareRoundRect(ctx, cardX + 2, cardY + 2, cardW - 4, cardH - 4, 42);
+    ctx.stroke();
+    ctx.fillStyle = '#c81e3a';
+    ctx.font = shareFont(700, 24);
+    ctx.textAlign = 'right';
+    ctx.fillText('✦ 2027 跨年纪念', cardX + cardW - 56, y + 26);
+    ctx.restore();
+  }
+
   // 底部二维码卡片
   ctx.save();
   ctx.shadowColor = 'rgba(20, 60, 120, 0.08)';

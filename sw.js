@@ -52,7 +52,9 @@ const ASSETS = [
   './js/app/sync.js?v=2.19.3',
   './js/app/discovery.js?v=2.19.3',
   './js/app/game.js?v=2.19.3',
+  './js/app/chem-lab.js?v=2.19.3',
   './js/app/events.js?v=2.19.3',
+  './js/app/ny2027.js?v=2.19.3',
   './js/app/main.js?v=2.19.3',
   './js/landing.js?v=2.19.3',
   './js/admin-invites.js?v=2.19.3',
@@ -110,7 +112,14 @@ async function installAppShell() {
   if (!main || !html.includes(main.slice(2))) throw new Error('入口页面与资源版本不一致');
 
   const cache = await caches.open(CACHE_NAME);
-  await cache.addAll(ASSETS);
+  await Promise.all(
+    ASSETS.map((url) =>
+      fetch(url, { credentials: 'omit', mode: 'same-origin', cache: 'reload' }).then((res) => {
+        if (!res.ok) throw new Error(`预缓存失败: ${url}`);
+        return cache.put(url, res);
+      })
+    )
+  );
   // 静态站可能把 /app.html 重定向到 /app。导航离线回退需要没有重定向标记的响应。
   const headers = new Headers(response.headers);
   headers.delete('content-length');

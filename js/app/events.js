@@ -94,6 +94,7 @@ const PHONE_CLICK_HANDLERS = [
   handleForwardAndFriendClick,  // social.js
   handleShareCardClick,         // share-card.js
   handleDiscoveryClick,         // discovery.js：加载更早的动态、服务器搜索、我的足迹
+  handleChemLabClick,           // chem-lab.js：3D 化学实验室启动、复现与问大肥鱼
   handleCardTap,                // navigation.js：点帖子卡片空白处进详情，必须排在最后
 ];
 
