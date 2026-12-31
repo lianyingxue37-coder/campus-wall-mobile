@@ -223,6 +223,10 @@
     <!-- 右栏：实时物化数据与方程式记录（手机端自动变为底部上滑抽屉） -->
     <aside class="sidebar sidebar-right" id="rightDrawer">
       <div class="mobile-sheet-head">
+        <div class="bench-readouts" role="group" aria-label="查看实验数据">
+          <button type="button" data-lab-view="data">读数</button>
+          <button type="button" data-lab-view="log">反应记录</button>
+        </div>
         <span class="sheet-drag-bar"></span>
         <button class="btn btn-xs btn-default mobile-sheet-close" data-close-sheet="1">收起</button>
       </div>
@@ -355,7 +359,7 @@
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/></svg>
       <span>72器材</span>
     </button>
-    <button class="mob-nav-btn" data-mnav="data">
+    <button class="mob-nav-btn" data-mnav="data" aria-controls="rightDrawer" aria-expanded="false">
       <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 17l6-6 4 4 8-8"/><path d="M3 20h18"/></svg>
       <span>数据/式</span>
     </button>

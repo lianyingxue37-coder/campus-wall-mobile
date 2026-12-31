@@ -40,8 +40,8 @@ function copyRecursive(src, dest) {
 }
 
 /**
- * 构建期将 app.html 中按序加载的 39 个 defer JS 脚本合并为单个 www/js/app.bundle.js，
- * 将首屏 JS HTTP 请求从 39 个压降为 1 个，显著提升校园弱网冷启动速度（保留 qrcode-generator.js 按需懒加载）。
+ * 构建期将 app.html 中按序加载的 defer JS 脚本合并为单个 www/js/app.bundle.js，
+ * 将首屏 JS HTTP 请求合并为 1 个，显著提升校园弱网冷启动速度（保留 qrcode-generator.js 按需懒加载）。
  */
 function bundleAppScripts(htmlOutPath) {
   if (!fs.existsSync(htmlOutPath)) return;
@@ -87,10 +87,19 @@ function bundleAppScripts(htmlOutPath) {
   const swOut = path.join(OUT, 'sw.js');
   if (fs.existsSync(swOut)) {
     const swText = fs.readFileSync(swOut, 'utf8');
-    const entry = `  './${bundleRel}?v=${PKG.version}',`;
-    if (!swText.includes(bundleRel)) {
-      fs.writeFileSync(swOut, swText.replace('const ASSETS = [\n', `const ASSETS = [\n${entry}\n`).replace('const ASSETS = [\r\n', `const ASSETS = [\r\n${entry}\r\n`), 'utf8');
+    // 合并后只替换主入口和已打包的分模块。首页和管理页仍共用的脚本保留。
+    const packed = new Set(sources);
+    const entry = './' + bundleRel + '?v=' + PKG.version;
+    const next = swText.replace("'campus-wall-source-v", "'campus-wall-bundle-v").replace(/^([ \t]*)'\.\/(js\/app\/[\w.-]+\.js)\?v=([^'\r\n]+)',[ \t]*(\r?\n)/gm,
+      (line, indent, rel, version, eol) => {
+        if (!packed.has(rel)) return line;
+        if (version !== PKG.version) throw new Error('SW 脚本版本不一致: ' + rel);
+        return rel === 'js/app/main.js' ? indent + "'" + entry + "'," + eol : '';
+      });
+    if (!next.includes("'campus-wall-bundle-v" + PKG.version + "'") || !next.includes("'" + entry + "'") || !nextHtml.includes('src="' + entry.slice(2) + '"')) {
+      throw new Error('打包后的入口未与离线清单对齐');
     }
+    fs.writeFileSync(swOut, next, 'utf8');
   }
 }
 

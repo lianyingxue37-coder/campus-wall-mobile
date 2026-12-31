@@ -600,16 +600,20 @@ function saveRoleplayFromEditor() {
   $('#aiChatInput')?.focus();
 }
 
-async function endRoleplay(sessionId) {
+async function closeAiSession(sessionId) {
   const sess = (ui.ai.sessions || []).find((s) => s.id === sessionId);
-  if (!sess) return;
-  const ok = await confirmCampusAction({
-    title: `结束和「${sess.roleplay ? sess.roleplay.name : '角色'}」的扮演？`,
-    detail: '会关掉这个会话，里面的聊天记录也会一起删掉，不能恢复。',
-    accept: '结束并删除',
-    cancel: '继续扮演',
-  });
-  if (!ok) return;
+  if (!sess || ui.ai.sending) return;
+  const role = sess.roleplay;
+  if (role || sess.messages?.length) {
+    const uid = getActiveUser()?.id;
+    const ok = await confirmCampusAction({
+      title: role ? '结束和「' + role.name + '」的扮演？' : '删除「' + (sess.title || '当前会话') + '」？',
+      detail: '会关掉这个会话，里面的聊天记录也会一起删掉，不能恢复。',
+      accept: role ? '结束并删除' : '删除会话',
+      cancel: role ? '继续扮演' : '保留会话',
+    });
+    if (!ok || uid !== getActiveUser()?.id || ui.ai.sending || !ui.ai.sessions?.includes(sess)) return;
+  }
   ui.ai.sessions = ui.ai.sessions.filter((s) => s.id !== sessionId);
   if (!ui.ai.sessions.length) ui.ai.sessions.push({ id: `s_${Date.now()}`, title: '会话 1', messages: [] });
   if (ui.ai.activeSessionId === sessionId) ui.ai.activeSessionId = ui.ai.sessions[0].id;
@@ -620,7 +624,7 @@ async function endRoleplay(sessionId) {
   renderAiSessionBar();
   renderAiChatBody();
   fx('switch');
-  notifyToast('已结束角色扮演', 'blue');
+  notifyToast(role ? '已结束角色扮演' : '已关闭会话', 'blue');
 }
 
 function roleplayStripHtml(sess) {
@@ -753,7 +757,7 @@ function handleRoleplayClick(e) {
       notifyToast('请先停止当前回复', 'blue');
       return true;
     }
-    endRoleplay(endBtn.dataset.rpEnd);
+    closeAiSession(endBtn.dataset.rpEnd);
     return true;
   }
   return false;
@@ -882,11 +886,14 @@ function renderAiSessionBar() {
     .map((s, idx) => {
       const active = s.id === ui.ai.activeSessionId && !ui.ai.rpEditor;
       const canClose = sessions.length > 1;
+      const label = esc(s.title || `会话 ${idx + 1}`);
       return `
-          <button type="button" class="ai-session-pill ${active ? 'active' : ''}" data-ai-switch-session="${esc(s.id)}" title="${esc(s.title)}">
-            ${roleAvatar(s.roleplay?.avatar) ? roleIconHtml(s.roleplay) : ''}<span class="ai-session-name">${esc(s.title || `会话 ${idx + 1}`)}</span>
-            ${canClose ? `<span class="ai-session-close" data-ai-del-session="${esc(s.id)}" title="关闭会话">✕</span>` : ''}
-          </button>`;
+          <span class="ai-session-group${active ? ' selected' : ''}" role="group" aria-label="${label}">
+            <button type="button" class="ai-session-pill ${active ? 'active' : ''}" aria-pressed="${active}" data-ai-switch-session="${esc(s.id)}" title="${label}">
+              ${roleAvatar(s.roleplay?.avatar) ? roleIconHtml(s.roleplay) : ''}<span class="ai-session-name">${label}</span>
+            </button>
+            ${canClose ? `<button type="button" class="ai-session-close" data-ai-del-session="${esc(s.id)}" aria-label="关闭会话 ${label}" title="关闭会话">✕</button>` : ''}
+          </span>`;
     })
     .join('');
   const canAdd = sessions.length < maxS;
@@ -898,12 +905,13 @@ function renderAiSessionBar() {
       ${pills}
       <button type="button" class="ai-session-pill ai-session-add" id="aiNewSessionBtn" ${maxS > 1 && !canAdd ? 'disabled style="opacity:0.5"' : ''}>${addLabel}</button>
     `;
-  const selected = bar.querySelector('.ai-session-pill.active');
+  // 移入可视区时，名称和它自己的关闭键保持在一起。
+  const selected = bar.querySelector('.ai-session-group.selected');
   if (selected) {
     const { left, right } = selected.getBoundingClientRect();
     const bounds = bar.getBoundingClientRect();
-    if (right > bounds.right - 8) bar.scrollLeft += right - bounds.right + 8;
-    else if (left < bounds.left + 50) bar.scrollLeft += left - bounds.left - 50;
+    if (right > bounds.right - 4) bar.scrollLeft += right - bounds.right + 4;
+    else if (left < bounds.left + 4) bar.scrollLeft += left - bounds.left - 4;
   }
 }
 
@@ -1530,21 +1538,7 @@ function handleAiSessionClick(e) {
     e.stopPropagation();
     const sid = delSessEl.dataset.aiDelSession;
     if ((ui.ai.sessions || []).length <= 1) return true;
-    // 角色扮演会话关掉前要确认，聊天记录会一起删掉
-    if ((ui.ai.sessions || []).find((s) => s.id === sid)?.roleplay) {
-      endRoleplay(sid);
-      return true;
-    }
-    ui.ai.sessions = ui.ai.sessions.filter((s) => s.id !== sid);
-    if (ui.ai.activeSessionId === sid) {
-      ui.ai.activeSessionId = ui.ai.sessions[0].id;
-    }
-    syncActiveSessionMessages();
-    saveAiHistory();
-    renderAiStatusStrip();
-    renderAiSessionBar();
-    renderAiChatBody();
-    fx('switch');
+    closeAiSession(sid);
     return true;
   }
   const swSessBtn = e.target.closest('[data-ai-switch-session]');

@@ -886,22 +886,43 @@ function toggleNy2027ThemePreference() {
 }
 
 function openNy2027WishCompose() {
+  // 登录后仍从许愿入口继续。已有草稿、可见范围和其他表单字段沿用发帖页的处理。
+  if (!requireAuth('发布校园动态', openNy2027WishCompose)) return;
   openComposeSheet('confess');
-  setTimeout(() => {
-    const tagInput = $('#composeTagInput');
-    if (tagInput) {
-      if (!Array.isArray(ui.compose.tags)) ui.compose.tags = [];
-      if (!ui.compose.tags.includes('2027新年愿望')) {
-        ui.compose.tags = ['2027新年愿望', ...ui.compose.tags].slice(0, 4);
-        if (typeof renderComposeTagChips === 'function') renderComposeTagChips();
-      }
+  if (publishingPost) return;
+  const field = $('#composeSheet.open [data-tag-field="composeTags"]');
+  if (!field) return;
+  const tag = '2027新年愿望';
+  const input = field.querySelector('.tag-field-input');
+  const hidden = field.querySelector('input[type="hidden"]');
+  const attach = () => {
+    if (!field.isConnected || tagFieldTags(field).includes(tag)) return;
+    if (input.value.trim() || tagFieldTags(field).length >= TAG_LIMIT) {
+      notifyToast('先整理一下现有话题，给新年愿望留一个空位', 'orange');
+      input.focus();
+      return;
     }
-    const ta = $('#composeText');
-    if (ta && !ta.value.trim()) {
-      ta.placeholder = '写下你的 2027 新年心愿、期末 FLAG 或给四校同学的跨年祝福…';
-      ta.focus();
-    }
-  }, 120);
+    input.insertAdjacentHTML('beforebegin', tagTokenHtml(tag));
+    syncTagField(field);
+  };
+  if (!ui.compose.restored) {
+    attach();
+  } else if (!tagFieldTags(field).includes(tag)) {
+    const join = document.createElement('button');
+    join.type = 'button';
+    join.className = 'ny-join-draft';
+    join.textContent = '给这份草稿加上 #' + tag;
+    join.addEventListener('click', attach);
+    hidden.addEventListener('input', () => {
+      if (tagFieldTags(field).includes(tag)) join.remove();
+    });
+    field.closest('.field-card').prepend(join);
+  }
+  const ta = $('#composeText');
+  if (ta && !ta.value.trim()) {
+    ta.placeholder = '写下你的 2027 新年心愿、期末 FLAG 或给四校同学的跨年祝福…';
+    ta.focus({ preventScroll: true });
+  }
 }
 
 function startNy2027CountdownLoop() {

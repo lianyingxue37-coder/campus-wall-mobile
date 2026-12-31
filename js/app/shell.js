@@ -283,7 +283,6 @@ function switchTab(tabName, { fromHistory = false } = {}) {
 
   if (tabName === 'feed') renderFeed();
   if (tabName === 'hub') renderHub();
-  if (tabName === 'games') prefetchDuanlianOnce();
   if (tabName === 'messages') renderMessages();
   if (tabName === 'profile') renderProfile();
 
@@ -353,6 +352,7 @@ function openSheet(sheetId) {
   if (!el) return;
   clearSheetError(sheetId);
   ui.activeSheet = sheetId;
+  if (typeof resumeChemLabIfNeeded === 'function') resumeChemLabIfNeeded();
   sheetBackdrop.classList.add('open');
   el.classList.add('open');
   phoneScreen.classList.add('sheet-open');
@@ -402,6 +402,7 @@ function closeAllSheets(clearBackdrop = true, fromPopState = false) {
       pushedL2History = false;
     }
   }
+  if (clearBackdrop && typeof resumeChemLabIfNeeded === 'function') resumeChemLabIfNeeded();
   phoneScreen.scrollTop = 0;
   LG.wake();
 }

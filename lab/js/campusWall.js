@@ -335,7 +335,7 @@
           this.renderer.setQualityTier(tier);
         }
         const preset = params.get('preset');
-        if (preset && ALLOWED_PRESETS.has(preset)) {
+        if (preset && ALLOWED_PRESETS.has(preset) && !(this.embedMode && global.parent !== global)) {
           setTimeout(() => this.replayRecipe({ preset }), 80);
         }
       } catch (_) {}
@@ -571,6 +571,8 @@
       }
 
       this.engine.clearBench();
+      this.ui.currentExperimentName = '复现实验';
+      document.getElementById('presetSelect').value = '';
       this.renderer.setCameraPreset('default');
 
       if (Array.isArray(recipe.custom)) {
@@ -975,7 +977,7 @@
         global.parent.postMessage({
           type: 'chembench:ready',
           version: '2.0.0',
-          capabilities: ['toBlob', 'embedMode', 'theme', 'motionTier', 'dispose', 'challenges']
+          capabilities: ['toBlob', 'embedMode', 'theme', 'motionTier', 'dispose', 'challenges', 'observation']
         }, candidateOrigin);
       } catch (_) {}
     }
@@ -1014,6 +1016,20 @@
         this.setTheme(msg.theme);
       } else if (msg.type === 'chembench:setMotionTier' && (msg.motionTier === 'lite' || msg.motionTier === 'full')) {
         this.renderer.setQualityTier(msg.motionTier);
+      } else if (msg.type === 'chembench:pauseView' && this.embedMode && this.hostOrigin) {
+        ChemLab.instance?.pauseView?.(msg.paused === true);
+      } else if (msg.type === 'chembench:question' && this.embedMode && this.hostOrigin) {
+        const snap = this.captureExperimentSnapshot({ includeDataUrl: false });
+        // 提问不传照片、配方、同学信息或历史消息。
+        this._postToHost({
+          type: 'chembench:observation',
+          requestId: msg.requestId,
+          observation: {
+            title: this.ui.currentExperimentName || '自由实验',
+            equations: snap.equations,
+            metricsText: snap.metricsText,
+          },
+        });
       } else if (msg.type === 'chembench:dispose') {
         if (global.ChemLabCampusBridge && typeof global.ChemLabCampusBridge.dispose === 'function') {
           global.ChemLabCampusBridge.dispose();

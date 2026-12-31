@@ -461,8 +461,28 @@ function renderFeed() {
   if (typeof renderFeedMore === 'function') renderFeedMore();
 }
 
+// 目录提供全称和简称。热榜跳转、发帖后重置等非点击入口也共用选中态。
+function syncSchoolChips() {
+  const row = $('#schoolFilterRow');
+  if (!row || row.dataset.shownSchool === ui.feedSchool) return;
+  row.querySelectorAll('[data-school-filter]').forEach((btn) => {
+    const id = btn.dataset.schoolFilter;
+    const selected = id === ui.feedSchool;
+    if (!row.dataset.shownSchool) {
+      const sc = getSchoolById(id);
+      btn.querySelector('span').textContent = sc?.short || '全部';
+      btn.setAttribute('aria-label', sc?.fullName || '全部四校');
+      btn.title = sc?.name || '全部四校';
+    }
+    btn.classList.toggle('active', selected);
+    btn.setAttribute('aria-pressed', String(selected));
+  });
+  row.dataset.shownSchool = ui.feedSchool;
+}
+
 function renderFeedList() {
   syncHeaderAvatar();
+  syncSchoolChips();
   const reportedSet = new Set(appState.reportedIds || []);
   // hotOnly：只为热榜补进来的旧帖；extra：搜索、足迹、分享直达补进来的（discovery.js）。都不进时间线
   let list = appState.posts.filter((p) => !p.hotOnly && !p.extra && !reportedSet.has(p.id) && !isUserBlocked(p.authorId));
@@ -536,6 +556,13 @@ function renderFeedList() {
   const suggestHtml = ui.feedScope === 'friends' ? renderSuggestedFriendsStrip() : '';
   feedEl.setAttribute('aria-busy', String(!list.length && ui.cloudSyncingFirst && !IN_SHOWCASE));
   if (!list.length) {
+    if (!appState.posts.length && navigator.onLine === false && !IN_SHOWCASE) {
+      feedEl.setAttribute('aria-busy', 'false');
+      $('#feedCount').textContent = scopePrefix + schoolPrefix + '暂未同步';
+      feedEl.innerHTML = '<div class="empty-box" data-offline-empty><strong>这台设备还没有缓存动态</strong>'
+        + '<p>连上网络后再来看看同学们的消息吧。</p></div>';
+      return;
+    }
     if (ui.cloudSyncingFirst && !IN_SHOWCASE) {
       $('#feedCount').textContent = '正在同步最新校园动态…';
       feedEl.innerHTML = Array.from({ length: 3 })

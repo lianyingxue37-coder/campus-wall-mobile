@@ -13,10 +13,10 @@
   <link rel="apple-touch-icon" sizes="180x180" href="icons/icon-180.png" />
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
   <title>纸飞机 · 四校联校校园墙</title>
-  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.3" />
-  <link rel="stylesheet" href="styles/app.css?v=2.19.3" />
-  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.3" />
-  <link rel="stylesheet" href="styles/invites.css?v=2.19.3" />
+  <link rel="stylesheet" href="glass/liquid-glass.css?v=2.19.4" />
+  <link rel="stylesheet" href="styles/app.css?v=2.19.4" />
+  <link rel="stylesheet" href="styles/confirmation.css?v=2.19.4" />
+  <link rel="stylesheet" href="styles/invites.css?v=2.19.4" />
 </head>
 <body class="app-standalone">
   <!-- 纯正移动端应用视口（无伪装灵动岛、无桌面外框，真机与 APK/IPA 全屏满铺） -->
@@ -28,11 +28,6 @@
         <span class="toast-text" id="toastText"></span>
         <button type="button" class="toast-action" id="toastAction" hidden>撤销</button>
       </div>
-    </div>
-
-    <!-- 断网离线状态提示条（原生 hidden 属性防未加载样式误显示） -->
-    <div class="offline-banner hidden" id="offlineBanner" role="alert" hidden>
-      <span>📡 当前处于离线状态，恢复网络后将自动同步</span>
     </div>
 
     <!-- 新版本静默更新提示胶囊（网页/PWA 一键热刷新，APK 一键查看更新） -->
@@ -73,6 +68,9 @@
         <span class="ptr-label" id="ptrLabel">下拉刷新校园动态</span>
       </div>
 
+      <div class="offline-banner hidden" id="offlineBanner" role="status" hidden>
+        离线浏览 · 联网后自动同步
+      </div>
       <!-- 主滚动视图 -->
       <main class="scroll-viewport feed-tab" id="scrollViewport">
         <!-- ========== TAB 1：X 风格双流时间线广场（Feed） ========== -->
@@ -147,7 +145,7 @@
                 <span>第四初中</span>
               </button>
               <button type="button" class="school-filter-chip lg-tactile" id="openFindFriendsQuickBtn" style="color:var(--hig-link)">
-                <span>+ 找同学</span>
+                <span>找同学</span>
               </button>
             </div>
 
@@ -193,74 +191,90 @@
         <section class="tab-view" id="view-games" data-title="校园游乐与实验">
           <div class="large-header">
             <div>
-              <div class="large-kicker">2 款校园自研可玩 · 互动学习与对战</div>
-              <h1 class="large-title">游乐与实验室</h1>
+              <div class="large-kicker">校园自研 · 学习与对战</div>
+              <h1 class="large-title">游戏与实验室</h1>
             </div>
           </div>
           <div class="games-wrap" id="gamesWrap">
             <article class="game-hero-card chem-hero-card">
               <div class="game-hero-cover chem-hero-cover">
-                <svg class="game-hero-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-                  <path d="M46 20h28M52 20v24L26 88a12 12 0 0 0 10.4 18h47.2A12 12 0 0 0 94 88L68 44V20" stroke="currentColor" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
-                  <path d="M36 74h48" stroke="currentColor" stroke-width="5" stroke-linecap="round" opacity="0.72"/>
-                  <circle cx="52" cy="86" r="4" fill="currentColor" opacity="0.85"/>
-                  <circle cx="68" cy="92" r="3" fill="currentColor" opacity="0.75"/>
-                </svg>
-                <div class="game-hero-badges">
-                  <span class="game-pill featured">人教版九年级同步</span>
-                  <span class="game-pill">3D 实时仿真</span>
-                  <span class="game-pill">一键发墙复现</span>
-                </div>
-                <div class="game-hero-title-block">
-                  <h2>3D 化学实验室</h2>
-                  <p>手机也能流畅做的 3D 化学实验台：双氧水制氧、黄金雨、酸碱滴定与 6 项中考必考实验打卡，还能一键发墙让同学复现、呼叫大肥鱼讲原理。</p>
-                </div>
-              </div>
-              <div class="game-hero-foot">
+            <svg class="game-hero-art" viewBox="0 0 156 156" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="labGlassEdge" x1="0" y1="0" x2=".9" y2=".9">
+                  <stop stop-color="#fff"/><stop offset=".48" stop-color="#9be8ff" stop-opacity=".85"/><stop offset="1" stop-color="#51bdff"/>
+                </linearGradient>
+                <linearGradient id="labBlueFill" x1="0" y1="0" x2=".65" y2="1">
+                  <stop stop-color="#95fff3"/><stop offset=".45" stop-color="#0de1ff"/><stop offset="1" stop-color="#2181ff"/>
+                </linearGradient>
+              </defs>
+              <g transform="rotate(-23 78 78)" stroke="#a9eeff" opacity=".35">
+                <ellipse cx="78" cy="78" rx="76" ry="30"/>
+                <ellipse cx="78" cy="78" rx="72" ry="53" stroke-dasharray="2 5"/>
+              </g>
+              <circle cx="14" cy="94" r="3" fill="#abf4ff"/>
+              <circle cx="141" cy="62" r="4.5" fill="#fff"/>
+              <g transform="rotate(11 78 78)">
+                <path d="M65 31h26v32l31 50c5 8-.6 18-10 18H44c-9.4 0-15-10-10-18l31-50z" stroke="url(#labGlassEdge)" fill="#e5fbff" fill-opacity=".16" stroke-width="3" stroke-linejoin="round"/>
+                <rect x="60" y="26" width="36" height="8" rx="4" fill="#d4fcff" stroke="#fff"/>
+                <path d="M58 84Q70 77 84 83T99 85l18 31q4 9-7 9H46q-11 0-7-9z" fill="url(#labBlueFill)"/>
+                <path d="M58 84Q70 77 84 83T99 85M72 41v21l-6 11" stroke="#fff" stroke-width="2.8" stroke-linecap="round" opacity=".82"/>
+                <g fill="#fff"><circle cx="80" cy="58" r="3"/><circle cx="76" cy="69" r="2"/><circle cx="73" cy="96" r="5" opacity=".66"/><circle cx="57" cy="107" r="3" opacity=".6"/><circle cx="83" cy="105" r="2"/></g>
+                <path d="M89 116h20m-20-10h13M89 96h6" stroke="#fff" stroke-width="2" stroke-linecap="round"/>
+              </g>
+              <path d="m118 13 2.5 9.5L130 25l-9.5 2.5L118 37l-2.5-9.5L106 25l9.5-2.5z" fill="#d3ffff"/>
+            </svg>
+            <div class="game-hero-title-block">
+              <span class="game-kicker">互动学习 · 虚拟实验</span>
+              <h2>3D 化学实验室</h2>
+              <p>选一个实验，观察现象。<br>有疑问就问大肥鱼。</p>
+            </div>
+          </div>
+          <div class="game-hero-foot">
                 <div class="game-meta-tags">
-                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="oxygen_cat" data-chem-title="双氧水制氧 · 3D 实验室">💨 双氧水制氧</button>
-                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="golden_rain" data-chem-title="黄金雨沉淀 · 3D 实验室">✨ 黄金雨</button>
-                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="titration" data-chem-title="酸碱中和滴定 · 3D 实验室">🧪 酸碱滴定</button>
+                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="oxygen_cat" data-chem-title="双氧水制氧 · 3D 实验室">双氧水制氧</button>
+                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="golden_rain" data-chem-title="黄金雨沉淀 · 3D 实验室">黄金雨</button>
+                  <button type="button" class="chem-preset-chip lg-tactile" data-open-chem-lab data-chem-preset="titration" data-chem-title="酸碱中和滴定 · 3D 实验室">酸碱滴定</button>
                 </div>
                 <div class="game-hero-actions">
-                  <button type="button" class="cta-chip blue lg-tactile game-action-main" id="launchChemLabBtn" data-open-chem-lab data-chem-title="3D 化学实验室">进入 3D 实验台</button>
+                  <button type="button" class="cta-chip blue lg-tactile game-action-main" id="launchChemLabBtn" data-open-chem-lab data-chem-title="3D 化学实验室">自由实验</button>
                 </div>
               </div>
             </article>
 
             <article class="game-hero-card">
               <div class="game-hero-cover">
-                <svg class="game-hero-art" viewBox="0 0 120 120" fill="none" aria-hidden="true">
-                  <path d="M26 94L92 28M76 26h18v18M24 38l54 54M26 26l14 14" stroke="currentColor" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
-                </svg>
-                <div class="game-hero-badges">
-                  <span class="game-pill featured">开发者自研 · 主推</span>
-                  <span class="game-pill">1V1 格斗</span>
-                  <span class="game-pill">自动横屏</span>
-                </div>
-                <div class="game-hero-title-block">
-                  <h2>断链 · 1V1 格斗</h2>
-                  <p>点击直接跳转全屏横屏开打，国内极速加载，左上角悬浮胶囊可一键连贯返回纸飞机。</p>
-                </div>
-              </div>
-              <div class="game-hero-foot">
-                <div class="game-meta-tags">
-                  <span>✓ 自动横屏沉浸</span>
-                  <span>✓ 一键连贯返回</span>
-                  <span>✓ 国内极速加载</span>
-                </div>
+            <svg class="game-hero-art" viewBox="0 0 156 156" fill="none" aria-hidden="true">
+              <defs>
+                <linearGradient id="arcadeLight" x1="0" x2=".25" y1="0" y2=".8">
+                  <stop stop-color="#fff1cb"/><stop offset=".58" stop-color="#ffbb95"/><stop offset="1" stop-color="#fb614c"/>
+                </linearGradient>
+              </defs>
+              <g transform="rotate(-34 78 78)">
+                <path d="M14 45h42m49 65h33M9 50h19m102 53h20" stroke="#ff9377" stroke-width="2.5" stroke-linecap="round"/>
+                <g stroke="url(#arcadeLight)" stroke-linecap="round" stroke-width="12">
+                  <path d="M63 87a19 19 0 0 1-16 10H25a19 19 0 0 1 0-38h22a19 19 0 0 1 15 8"/>
+                  <path d="M94 67a19 19 0 0 1 15-8h22a19 19 0 0 1 0 38h-22a19 19 0 0 1-16-10"/>
+                </g>
+                <path d="m100 35-33 41 16 1-26 44 39-49H80z" fill="#fff5cc" stroke="#fff5cc" stroke-width="2"/>
+                <path d="M55 28l5 10m42 76 4 11m-69-15-7 7m94-80 6-5" stroke="#ffde88" stroke-width="3" stroke-linecap="round"/>
+              </g>
+            </svg>
+            <div class="game-hero-title-block">
+              <span class="game-kicker">动作对战 · 1V1</span>
+              <h2>断链</h2>
+              <p>横屏开一局。<br>从左上角回到校园墙。</p>
+            </div>
+          </div>
+          <div class="game-hero-foot">
                 <div class="game-hero-actions">
                   <a class="cta-chip muted lg-tactile game-action-sub" href="https://duanliangame.github.io/" target="_blank" rel="noopener">原站 ↗</a>
-                  <button type="button" class="cta-chip blue lg-tactile game-action-main" id="launchDuanlianBtn">立即横屏开玩</button>
+                  <button type="button" class="cta-chip blue lg-tactile game-action-main" id="launchDuanlianBtn">横屏开玩</button>
                 </div>
               </div>
             </article>
 
             <div class="campus-empty-card">
-              <div class="campus-empty-icon" aria-hidden="true">✦</div>
-              <div class="campus-empty-title">更多校园自研小游戏持续接入中</div>
-              <div class="campus-empty-desc">如果你有自己做的网页小游戏，欢迎联系开发者一起上架纸飞机。</div>
-              <button type="button" class="campus-empty-btn lg-tactile" data-tab-jump="profile">前往「我的」联系开发者 ›</button>
+              <button type="button" class="campus-empty-btn lg-tactile" data-tab-jump="profile"><span>你也做了一款游戏？</span><b>联系开发者 ›</b></button>
             </div>
           </div>
         </section>
@@ -663,7 +677,14 @@
       <div class="game-frame-wrap">
         <div class="game-loading-tip" id="chemLabLoadingTip">
           <span class="ptr-spinner"></span>
-          <span>正在点亮 3D 化学实验台…</span>
+          <span role="status">正在打开 3D 实验台…</span>
+          <div class="chem-recovery" hidden>
+            <p>可以再等一会儿，或重新载入刚才选的实验。</p>
+            <div>
+              <button type="button" id="chemLabExitBtn">返回</button>
+              <button type="button" id="chemLabRetryBtn">重新载入</button>
+            </div>
+          </div>
         </div>
         <iframe
           id="chemLabFrame"
@@ -739,47 +760,47 @@
     </div>
   </div>
 
-  <script defer src="glass/liquid-glass.js?v=2.19.3"></script>
-  <script defer src="js/config.js?v=2.19.3"></script>
-  <script defer src="js/feedback.js?v=2.19.3"></script>
-  <script defer src="js/moderation.js?v=2.19.3"></script>
-  <script defer src="js/supabase-client.js?v=2.19.3"></script>
-  <script defer src="js/invite-link.js?v=2.19.3"></script>
-  <script defer src="js/data.js?v=2.19.3"></script>
-  <script defer src="js/confirmation.js?v=2.19.3"></script>
+  <script defer src="glass/liquid-glass.js?v=2.19.4"></script>
+  <script defer src="js/config.js?v=2.19.4"></script>
+  <script defer src="js/feedback.js?v=2.19.4"></script>
+  <script defer src="js/moderation.js?v=2.19.4"></script>
+  <script defer src="js/supabase-client.js?v=2.19.4"></script>
+  <script defer src="js/invite-link.js?v=2.19.4"></script>
+  <script defer src="js/data.js?v=2.19.4"></script>
+  <script defer src="js/confirmation.js?v=2.19.4"></script>
   <!-- 主应用：defer 并行下载、严格按序执行（说明见 js/app/core.js 顶部），qrcode-generator.js 改为按需懒加载，main.js 必须最后 -->
-  <script defer src="js/app/core.js?v=2.19.3"></script>
-  <script defer src="js/app/shell.js?v=2.19.3"></script>
-  <script defer src="js/app/motion.js?v=2.19.3"></script>
-  <script defer src="js/app/motion-pack.js?v=2.19.3"></script>
-  <script defer src="js/app/navigation.js?v=2.19.3"></script>
-  <script defer src="js/app/live-list.js?v=2.19.3"></script>
-  <script defer src="js/app/notifications.js?v=2.19.3"></script>
-  <script defer src="js/app/feed.js?v=2.19.3"></script>
-  <script defer src="js/app/tabs.js?v=2.19.3"></script>
-  <script defer src="js/app/compose.js?v=2.19.3"></script>
-  <script defer src="js/app/posts.js?v=2.19.3"></script>
-  <script defer src="js/app/social.js?v=2.19.3"></script>
-  <script defer src="js/app/share-card.js?v=2.19.3"></script>
-  <script defer src="js/app/invites.js?v=2.19.3"></script>
-  <script defer src="js/app/account.js?v=2.19.3"></script>
-  <script defer src="js/app/settings.js?v=2.19.3"></script>
-  <script defer src="js/app/ai-chat.js?v=2.19.3"></script>
-  <script defer src="js/app/trial-wallet.js?v=2.19.3"></script>
-  <script defer src="js/app/redeem.js?v=2.19.3"></script>
-  <script defer src="js/app/mute.js?v=2.19.3"></script>
-  <script defer src="js/app/checkin.js?v=2.19.3"></script>
-  <script defer src="js/app/compose-photos.js?v=2.19.3"></script>
-  <script defer src="js/app/chat-images.js?v=2.19.3"></script>
-  <script defer src="js/app/mentions.js?v=2.19.3"></script>
-  <script defer src="js/app/ai-subscription.js?v=2.19.3"></script>
-  <script defer src="js/app/alerts.js?v=2.19.3"></script>
-  <script defer src="js/app/sync.js?v=2.19.3"></script>
-  <script defer src="js/app/discovery.js?v=2.19.3"></script>
-  <script defer src="js/app/game.js?v=2.19.3"></script>
-  <script defer src="js/app/chem-lab.js?v=2.19.3"></script>
-  <script defer src="js/app/events.js?v=2.19.3"></script>
-  <script defer src="js/app/ny2027.js?v=2.19.3"></script>
-  <script defer src="js/app/main.js?v=2.19.3"></script>
+  <script defer src="js/app/core.js?v=2.19.4"></script>
+  <script defer src="js/app/shell.js?v=2.19.4"></script>
+  <script defer src="js/app/motion.js?v=2.19.4"></script>
+  <script defer src="js/app/motion-pack.js?v=2.19.4"></script>
+  <script defer src="js/app/navigation.js?v=2.19.4"></script>
+  <script defer src="js/app/live-list.js?v=2.19.4"></script>
+  <script defer src="js/app/notifications.js?v=2.19.4"></script>
+  <script defer src="js/app/feed.js?v=2.19.4"></script>
+  <script defer src="js/app/tabs.js?v=2.19.4"></script>
+  <script defer src="js/app/compose.js?v=2.19.4"></script>
+  <script defer src="js/app/posts.js?v=2.19.4"></script>
+  <script defer src="js/app/social.js?v=2.19.4"></script>
+  <script defer src="js/app/share-card.js?v=2.19.4"></script>
+  <script defer src="js/app/invites.js?v=2.19.4"></script>
+  <script defer src="js/app/account.js?v=2.19.4"></script>
+  <script defer src="js/app/settings.js?v=2.19.4"></script>
+  <script defer src="js/app/ai-chat.js?v=2.19.4"></script>
+  <script defer src="js/app/trial-wallet.js?v=2.19.4"></script>
+  <script defer src="js/app/redeem.js?v=2.19.4"></script>
+  <script defer src="js/app/mute.js?v=2.19.4"></script>
+  <script defer src="js/app/checkin.js?v=2.19.4"></script>
+  <script defer src="js/app/compose-photos.js?v=2.19.4"></script>
+  <script defer src="js/app/chat-images.js?v=2.19.4"></script>
+  <script defer src="js/app/mentions.js?v=2.19.4"></script>
+  <script defer src="js/app/ai-subscription.js?v=2.19.4"></script>
+  <script defer src="js/app/alerts.js?v=2.19.4"></script>
+  <script defer src="js/app/sync.js?v=2.19.4"></script>
+  <script defer src="js/app/discovery.js?v=2.19.4"></script>
+  <script defer src="js/app/game.js?v=2.19.4"></script>
+  <script defer src="js/app/chem-lab.js?v=2.19.4"></script>
+  <script defer src="js/app/events.js?v=2.19.4"></script>
+  <script defer src="js/app/ny2027.js?v=2.19.4"></script>
+  <script defer src="js/app/main.js?v=2.19.4"></script>
 </body>
 </html>

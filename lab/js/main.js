@@ -42,6 +42,7 @@
     let rafId = 0;
     let disposed = false;
     let hiddenPaused = false;
+    let hostPaused = false;
     let lastTime = performance.now();
     let uiTimer = 0;
     let tableTimer = 0;
@@ -55,14 +56,14 @@
     }
 
     function startLoop() {
-      if (disposed || hiddenPaused || rafId) return;
+      if (disposed || hiddenPaused || hostPaused || rafId) return;
       lastTime = performance.now();
       rafId = requestAnimationFrame(loop);
     }
 
     function loop(now) {
       rafId = 0;
-      if (disposed || hiddenPaused) return;
+      if (disposed || hiddenPaused || hostPaused) return;
 
       const dt = Math.min(0.05, Math.max(0, (now - lastTime) / 1000));
       lastTime = now;
@@ -122,7 +123,12 @@
       renderer.dispose();
     }
 
-    ChemLab.instance = { engine, renderer, ui, campusWall, dispose };
+    function pauseView(paused) {
+      hostPaused = paused;
+      if (paused) stopLoop();
+      else startLoop();
+    }
+    ChemLab.instance = { engine, renderer, ui, campusWall, dispose, pauseView };
 
     startLoop();
   });

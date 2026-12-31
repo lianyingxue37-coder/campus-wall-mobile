@@ -199,6 +199,13 @@ async function fixture({
     locale: 'zh-CN',
   });
   const page = await ctx.newPage();
+  if (initial.wishDate) {
+    await page.clock.setFixedTime(new Date('2027-01-01T15:00:00+08:00'));
+    await page.addInitScript(() => {
+      sessionStorage.setItem('campus_ny2027_splash_v1', '1');
+      localStorage.setItem('campus_ny2027_greeted_v1', '1');
+    });
+  }
   page.setDefaultTimeout(4200);
   page.on('pageerror', e => {
     errors.push('JS ' + e.stack);
@@ -5500,6 +5507,151 @@ async function SocialPoll() {
   await close();
 }
 
+// 固定测试日期只用于许愿，不依赖运行回归的日期。
+async function WishTopic() {
+  const { page, get, state, click, fill, visible, idle, close } = await fixture({ wishDate: true });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('#ny2027QuickWishBtn');
+  await visible('#composeSheet.open');
+  const tag = '2027新年愿望';
+  assert.equal(await get('#composeTags').inputValue(), tag);
+  assert.equal(await get('#f_target').inputValue(), '');
+  assert.equal(await get('#f_mood').inputValue(), '心跳加速');
+  await click('#composeSheet [data-remove-tag]');
+  assert.equal(await get('#composeTags').inputValue(), '');
+  await fill('#composeText', '留在朋友之间的小记');
+  await click('[data-compose-vis=friends]');
+  await fill('#composeTagsInput', '晚霞 运动 美术 校园 ');
+  await get('#composeTagsInput').press('Enter');
+  await page.evaluate(() => closeAllSheets());
+  await idle('#composeSheet.open');
+  await click('#ny2027QuickWishBtn');
+  await visible('[data-compose-vis=friends].active');
+  await click('.ny-join-draft');
+  assert.equal(await get('#composeTags').inputValue(), '晚霞 运动 美术 校园');
+  assert.equal(await get('#composeText').inputValue(), '留在朋友之间的小记');
+  await page.locator('#composeSheet [data-remove-tag]').last().click();
+  await click('.ny-join-draft');
+  assert.equal(await get('#composeTags').inputValue(), '晚霞 运动 美术 ' + tag);
+  await page.evaluate(() => closeAllSheets());
+  await idle('#composeSheet.open');
+  await click('#ny2027QuickWishBtn');
+  await visible('[data-compose-vis=friends].active');
+  assert.equal(await page.locator('.ny-join-draft').count(), 0);
+  await click('#submitPostBtn');
+  await idle('#composeSheet.open');
+  assert.deepEqual(state.writes[0].tags, ['晚霞', '运动', '美术', tag]);
+  assert.equal(state.writes[0].meta.visibility, 'friends');
+  pass('新帖可移除许愿标签，旧草稿主动加入，四个标签不挤掉，重进和提交不重复');
+  await close();
+}
+
+async function SchoolAndSession() {
+  const { page, click, visible, idle, close } = await fixture({ width: 320, height: 668, reduced: true });
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  const bounds = await page.locator('#schoolFilterRow button').evaluateAll((buttons) =>
+    buttons.map((b) => {
+      const { left, right, height, width } = b.getBoundingClientRect();
+      return left >= 0 && right <= innerWidth && width >= 44 && height >= 44;
+    }));
+  assert.deepEqual(bounds, Array(6).fill(true));
+  for (const school of ['sichu', 'sancai', 'all']) {
+    await click('[data-school-filter="' + school + '"]');
+    const selected = page.locator('#schoolFilterRow [aria-pressed=true]');
+    assert.equal(await selected.count(), 1);
+    assert.equal(await selected.getAttribute('data-school-filter'), school);
+  }
+  pass('320px 宽度完整显示四校、全部和找同学，切换后只有当前频道处于按下状态');
+  await click('#openAiFishTopBtn');
+  await visible('#aiChatSheet.open');
+  await page.evaluate(() => {
+    const current = ui.ai.sessions[0];
+    current.messages = [{ role: 'user', content: '我想保留这段对话' }];
+    ui.ai.sessions.push({ id: 'other-session', title: '另一段会话', messages: [{ role: 'user', content: '你好' }] });
+    renderAiSessionBar();
+  });
+  const other = '[data-ai-del-session="other-session"]';
+  assert.equal(await page.locator('[data-ai-switch-session] [data-ai-del-session]').count(), 0);
+  await click(other);
+  await visible('dialog.campus-confirm[open]');
+  await click('dialog.campus-confirm [value=cancel]');
+  await idle('dialog.campus-confirm[open]');
+  assert.equal(await page.evaluate(() => ui.ai.sessions.length), 2);
+  assert.notEqual(await page.evaluate(() => ui.ai.activeSessionId), 'other-session');
+  await click(other);
+  await click('dialog.campus-confirm [value=accept]');
+  await page.waitForFunction(() => ui.ai.sessions.length === 1);
+  assert.equal(await page.evaluate(() => ui.ai.sessions[0].messages[0].content), '我想保留这段对话');
+  pass('会话关闭和切换各自独立，保留与确认都不影响另一段对话');
+  await close();
+}
+
+// 用本地空白子页控制握手顺序。即使在 CI 中没有 WebGL 也可覆盖加载超时与问题带入。
+async function LabHandoff() {
+  const { page, get, click, visible, idle, close } = await fixture({});
+  await page.route(/\/lab\/index\.html(?:\?|$)/, route =>
+    route.fulfill({ contentType: 'text/html', body: '<!doctype html><body>实验台测试页</body>' }));
+  await visible('#feedList .post-card');
+  await page.evaluate(() => hideForegroundBanner());
+  await click('[data-tab=games]');
+  assert.equal(await page.locator('link[rel=prefetch][as=document]').count(), 0);
+  await click('[data-chem-preset=titration]');
+  const frame = page.frameLocator('#chemLabFrame').locator('body');
+  const reply = msg => frame.evaluate((_, { msg, target }) => window.parent.postMessage(msg, target), { msg, target: origin });
+  await reply({ type: 'chembench:inited' });
+  await get('#chemLabRetryBtn').waitFor({ state: 'visible', timeout: 12500 });
+  assert.equal(await get('#chemLabAskFishBtn').isDisabled(), true);
+  const before = await page.evaluate(() => history.length);
+  await click('#chemLabRetryBtn');
+  assert.equal(await page.evaluate(() => history.length), before);
+  assert.ok((await get('#chemLabFrame').getAttribute('src')).includes('preset=titration'));
+  await frame.evaluate(() => {
+    window.labMessages = [];
+    window.addEventListener('message', e => {
+      window.labMessages.push(e.data);
+      if (e.data?.type === 'chembench:init') document.body.dataset.init = e.data.recipe?.preset;
+      if (e.data?.type === 'chembench:question') document.body.dataset.question = e.data.requestId;
+      if (e.data?.type === 'chembench:pauseView') document.body.dataset.paused = String(e.data.paused);
+    });
+  });
+  await reply({ type: 'chembench:ready', capabilities: ['observation'] });
+  const sent = selector => page.frameLocator('#chemLabFrame').locator('body' + selector).waitFor({ state: 'attached' });
+  await sent('[data-init=titration]');
+  await visible('#chemLabLoadingTip');
+  await reply({ type: 'chembench:inited' });
+  await idle('#chemLabLoadingTip');
+  pass('实验台须完成双向确认，超时重试保留预设和返回层级，进入游戏页不预取其他游戏');
+
+  const observe = async () => {
+    await frame.evaluate(() => { delete document.body.dataset.question; });
+    await click('#chemLabAskFishBtn');
+    await sent('[data-question]');
+    const requestId = Number(await frame.getAttribute('data-question'));
+    const observation = { title: '模拟滴定', metricsText: 'pH 7.0', equations: ['H⁺ + OH⁻ → H₂O'] };
+    await reply({ type: 'chembench:observation', requestId, observation });
+    await visible('#chemQuestionPreview');
+  };
+  await observe();
+  const text = get('#chemQuestionPreview textarea');
+  assert.match(await text.inputValue(), /pH 7\.0.*H₂O/);
+  await text.fill('为什么曲线在这里变陡？');
+  await click('#chemQuestionPreview [value=use]');
+  await visible('#aiChatSheet.open');
+  assert.equal(await get('#aiChatInput').inputValue(), '为什么曲线在这里变陡？');
+  await click('#aiChatSheet [data-close-sheet]');
+  await visible('#chemLabOverlay');
+  await sent('[data-paused=false]');
+  assert.deepEqual(await frame.evaluate(() => window.labMessages.filter(m => m.type === 'chembench:pauseView').map(m => m.paused)), [true, false]);
+  await observe();
+  assert.equal(await get('#chemQuestionPreview [value=use]').isDisabled(), true);
+  assert.equal(await get('#aiChatInput').inputValue(), '为什么曲线在这里变陡？');
+  assert.equal(await page.evaluate(() => window.mockAI.requests.length), 0);
+  pass('实验问题可改、带入不发送，按返回恢复原实验，已有大肥鱼草稿不能被覆盖');
+  await close();
+}
+
 // CAMPUS_ONLY=Swipe,AI 只跑列出的用例
 const only = (process.env.CAMPUS_ONLY || '').split(',').filter(Boolean);
 const run = async (test) => {
@@ -5566,6 +5718,9 @@ try {
   await run(UndoToast);
   await run(AlertMerge);
   await run(TagField);
+  await run(WishTopic);
+  await run(SchoolAndSession);
+  await run(LabHandoff);
   await run(InlineErrors);
   await run(LongPost);
   await run(SocialPoll);

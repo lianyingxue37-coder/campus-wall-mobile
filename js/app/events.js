@@ -168,7 +168,12 @@ function bindEvents() {
     renderMessages();
     if (getActiveUser() && !IN_SHOWCASE) syncSocialData(true);
   });
-  $('#launchDuanlianBtn')?.addEventListener('click', () => {
+  const playButton = $('#launchDuanlianBtn');
+  playButton?.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'mouse' || e.pointerType === 'pen') prefetchDuanlianOnce();
+  });
+  playButton?.addEventListener('focus', prefetchDuanlianOnce);
+  playButton?.addEventListener('click', () => {
     launchDuanlianGame();
   });
   window.addEventListener('hashchange', handleReturnFromGame);
@@ -519,10 +524,11 @@ function bindEvents() {
 
   window.addEventListener('offline', () => {
     syncOfflineBanner();
-    notifyToast('网络已断开，当前为离线浏览', 'orange');
+    if (ui.activeTab === 'feed' && !appState.posts.length && ui.feedCategory !== 'hot') renderFeed();
   });
   window.addEventListener('online', () => {
     syncOfflineBanner();
+    if ($('#feedList [data-offline-empty]')) renderFeed();
     CampusInvites.resume();
     notifyToast('网络已恢复，正在同步最新动态', 'green');
     if (!IN_SHOWCASE && Cloud && Cloud.getConfig().enabled) syncFromCloud(true);

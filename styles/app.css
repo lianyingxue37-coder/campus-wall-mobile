@@ -2967,20 +2967,21 @@ body.font-xl .bubble {
   line-height: 1.68 !important;
 }
 .offline-banner {
-  position: fixed;
-  top: max(8px, env(safe-area-inset-top, 8px));
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 95;
-  padding: 6px 14px;
-  border-radius: 999px;
-  background: rgba(255, 149, 0, 0.94);
-  color: #ffffff;
+  flex: none;
+  padding: calc(var(--safe-top, 0px) + 6px) 12px 6px;
+  text-align: center;
+  background: #fff2d9;
+  color: #673909;
   font-size: 12px;
-  font-weight: 700;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2);
-  white-space: nowrap;
+  line-height: 1.5;
+  font-weight: 600;
+  pointer-events: none;
 }
+body.theme-dark .offline-banner { background: #372916; color: #ffdb96; }
+#offlineBanner:not([hidden]) ~ #scrollViewport.feed-tab .x-sticky-head { padding-top: 10px; }
+#offlineBanner:not([hidden]) ~ #scrollViewport:not(.feed-tab) { padding-top: 14px; }
+[data-offline-empty] strong { color: var(--hig-text-1); }
+[data-offline-empty] p { margin: 6px 0 0; color: var(--hig-text-2); }
 .hidden,
 .offline-banner.hidden {
   display: none !important;
@@ -10355,4 +10356,245 @@ body.theme-dark .chem-post-eqs code {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.ny-join-draft { display:block;cursor:pointer; text-align:start; padding:0 12px; background:var(--hig-card-subtle); border:0; border-radius:12px; color:var(--hig-link); font-weight:600; font-size:13px; min-height:44px; margin-bottom:8px; }
+
+/* 同一行完整展示学校与找同学。44px 触控范围独立于 32px 的视觉底色。 */
+#schoolFilterRow {
+  display: grid;
+  grid-template-columns: minmax(44px, .84fr) repeat(4, minmax(46px, 1fr)) minmax(46px, .96fr);
+  padding: 0 12px;
+  gap: 3px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+#schoolFilterRow .school-filter-chip {
+  position: relative;
+  isolation: isolate;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  height: auto;
+  border: 0;
+  padding: 0;
+  gap: 3px;
+  font-size: 12.5px;
+  color: var(--hig-text-1);
+  background: transparent;
+  box-shadow: none;
+  white-space: nowrap;
+}
+#schoolFilterRow .school-filter-chip::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 6px 0;
+  border-radius: inherit;
+  background-color: var(--hig-card);
+  box-shadow: inset 0 0 0 1px var(--hig-border);
+}
+#schoolFilterRow .active { color: #fff; }
+#schoolFilterRow .active::before { background-color: var(--hig-link); box-shadow: none; }
+body.theme-dark #schoolFilterRow .active { color: #071422; }
+body.theme-ny2027 #schoolFilterRow .active { color: #fff; }
+body.theme-ny2027 #schoolFilterRow .active::before { background-color: #b21734; }
+#schoolFilterRow .school-filter-chip img { width: 15px; height: 15px; }
+#schoolFilterRow .school-filter-chip:focus-visible { outline: 2px solid var(--hig-link); outline-offset: -2px; }
+@media (max-width: 364px) {
+  #schoolFilterRow { padding-inline: 6px; gap: 2px; }
+  #schoolFilterRow .school-filter-chip { gap: 2px; font-size: 12px; }
+  #schoolFilterRow .school-filter-chip img { width: 14px; height: 14px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  body:not(.reduce-fx) #schoolFilterRow .school-filter-chip::before { transition: background-color 160ms ease-out; }
+  body:not(.reduce-fx) #schoolFilterRow .school-filter-chip img { transition: transform 280ms var(--motion-spring-snappy, ease-out); }
+  body:not(.reduce-fx) #schoolFilterRow .active img { transform: scale(1.12); }
+}
+
+/* 保留紧凑底色，名称与关闭键各有独立触控区域。 */
+#aiChatSheet #aiMetaDock { gap: 0 5px; padding: 2px 12px; }
+#aiChatSheet #aiSessionBar { gap: 5px; }
+#aiChatSheet [data-ai-rename] { min-width: 44px; min-height: 44px; margin: 0; flex-shrink: 0; }
+#aiChatSheet .ai-session-group {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  max-width: max(92px, calc(100% - 8px));
+}
+#aiChatSheet .ai-session-group::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 6px 0;
+  border-radius: 999px;
+  border: 1px solid var(--hig-border);
+  background: var(--hig-card-subtle);
+}
+#aiChatSheet .ai-session-group.selected::before { border-color: var(--hig-topic); }
+#aiChatSheet .ai-session-pill, #aiChatSheet .ai-session-close {
+  min-height: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0 9px;
+  font-size: 12px;
+  border: 0;
+  color: var(--hig-text-1);
+  background: transparent;
+}
+#aiChatSheet .ai-session-group .ai-session-pill { flex: 1 1 auto; justify-content: center; }
+#aiChatSheet .ai-session-close { position: relative; padding: 0; flex-shrink: 0; cursor: pointer; }
+#aiChatSheet .ai-session-close::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  height: 16px;
+  border-left: 1px solid var(--hig-border);
+}
+#aiChatSheet .ai-session-pill.active, #aiChatSheet .ai-session-add { color: var(--hig-topic); }
+#aiChatSheet #aiSessionBar button:focus-visible { outline: 2px solid var(--hig-link); outline-offset: -3px; }
+@media (max-width: 355px) {
+  #aiChatSheet #aiMetaDock { padding-inline: 6px; }
+}
+
+/* 游戏专区。插画不承载信息，点击保持在封面外。 */
+#gamesWrap .game-hero-cover {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  min-height: 152px;
+  padding: 19px 18px;
+  background: radial-gradient(ellipse at 88% 38%, #9e3829 0, transparent 57%), linear-gradient(124deg, #25162c 2%, #511a20 86%);
+}
+#gamesWrap .chem-hero-cover {
+  background: radial-gradient(ellipse at 90% 37%, #1269ac, transparent 60%), linear-gradient(140deg, #071b41 0%, #093d80 82%) !important;
+}
+#gamesWrap .game-hero-art {
+  position: absolute;
+  width: min(41%, 158px);
+  height: auto;
+  top: 50%;
+  right: 2%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+#gamesWrap .game-hero-title-block { position: relative; width: 62%; }
+#gamesWrap .game-kicker { display: block; font-weight: 600; font-size: 12px; color: #ffdbbd; margin: 0 0 10px; }
+#gamesWrap .chem-hero-card .game-kicker { color: #c5efff; }
+#gamesWrap h2 { font-size: clamp(20px, 6.1vw, 26px); line-height: 1.16; }
+#gamesWrap p { color: #fff; font-size: 13px; line-height: 1.6; }
+#gamesWrap .game-hero-foot { padding: 10px 12px 12px; gap: 8px; }
+#gamesWrap .game-meta-tags { display: grid; grid-template-columns: 1.18fr .85fr 1fr; gap: 6px; }
+#gamesWrap .chem-preset-chip { padding: 0 2px; border-radius: 13px; font-size: 13px; background: var(--hig-card-subtle); }
+#gamesWrap :is(.game-hero-foot button,.game-hero-foot a,.campus-empty-btn) { min-height: 44px; min-width: 44px; }
+#gamesWrap .game-action-main { color: #fff; background: var(--hig-link); box-shadow: none; }
+body.theme-dark #gamesWrap .game-action-main { color: #071422; }
+@media (max-width: 355px) {
+  #gamesWrap .game-hero-cover { padding-inline: 13px; }
+  #gamesWrap .game-hero-title-block p, #gamesWrap .chem-preset-chip { font-size: 12px; }
+  #gamesWrap .game-meta-tags { gap: 4px; }
+}
+#gamesWrap .campus-empty-card { padding: 0; margin: 0; border: 0; background: none; }
+#gamesWrap .campus-empty-btn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--hig-border);
+  border-radius: 16px;
+  padding: 6px 14px;
+  font-size: 13px;
+  width: 100%;
+  margin: 0;
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+}
+#gamesWrap .campus-empty-btn b { font-weight: 600; color: var(--hig-link); }
+
+/* 就绪前，载入与恢复界面覆盖子页。离开实验台去提问时保持原台面。 */
+#chemLabOverlay.chem-paused { opacity: 0; pointer-events: none; visibility: hidden; transition: none; }
+#chemLabOverlay .chem-lab-bar {
+  min-height: calc(50px + env(safe-area-inset-top, 0px));
+  padding: env(safe-area-inset-top, 0px) 10px 0;
+  color: var(--hig-text-1);
+  background: var(--hig-card);
+  border-bottom: 1px solid var(--hig-border);
+  gap: 6px;
+}
+#chemLabOverlay .chem-lab-bar button {
+  flex-shrink: 0;
+  min-height: 44px;
+  padding-inline: 4px;
+  border: none;
+  color: var(--hig-link);
+  font-weight: 600;
+  font-size: 13px;
+  background: transparent;
+}
+#chemLabOverlay .chem-lab-bar button:disabled { color: var(--hig-text-2); }
+#chemLabOverlay .game-frame-wrap { min-height: 0; }
+#chemLabLoadingTip {
+  z-index: 4;
+  flex-direction: column;
+  pointer-events: auto;
+  background: var(--hig-card);
+  color: var(--hig-text-1);
+  padding: 18px;
+  text-align: center;
+  transition: opacity .18s ease;
+}
+#chemLabLoadingTip [role=status] { font-size: 18px; letter-spacing: -.03em; font-weight: 700; }
+#chemLabLoadingTip [hidden] { display: none; }
+#chemLabLoadingTip.hidden { opacity: 0; pointer-events: none; visibility: hidden; }
+#chemLabLoadingTip p { margin: 0 auto 24px; color: var(--hig-text-2); font-size: 14px; line-height: 1.65; }
+#chemLabLoadingTip button { min-width: 104px; min-height: 44px; border: 0; border-radius: 14px; background: var(--hig-card-subtle); color: var(--hig-text-1); font-size: 14px; font-weight: 600; }
+#chemQuestionPreview button[value=use] { background: var(--hig-link); color: #fff; }
+#chemLabLoadingTip #chemLabRetryBtn { background: var(--hig-link); color: #fff; margin-inline-start: 6px; }
+body.theme-dark #chemLabLoadingTip #chemLabRetryBtn, body.theme-dark #chemQuestionPreview button[value=use] { color: #071422; }
+#chemQuestionPreview { width: min(380px, calc(100vw - 26px)); padding: 20px; max-height: 90vh; overflow-y: auto; }
+#chemQuestionPreview p { margin: 9px 0 12px; font-size: 13px; }
+#chemQuestionPreview textarea {
+  display: block;
+  width: 100%;
+  resize: vertical;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--hig-border);
+  color: var(--hig-text-1);
+  background: var(--hig-card-subtle);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-user-select: text;
+  user-select: text;
+}
+@media (min-height: 426px) {
+  #chemQuestionPreview textarea {
+    field-sizing: content;
+    min-height: 124px;
+    max-height: 240px;
+    max-height: clamp(132px, 90dvh - 228px, 240px);
+  }
+}
+#chemQuestionPreview form { gap: 6px; }
+#chemQuestionPreview button { font-size: 14px; }
+#chemQuestionPreview button[value=use] { flex: 1.5; }
+#chemQuestionPreview button:disabled { opacity: .55; }
+
+/* 短屏给问题、提示和操作各留一行。焦点落在返回键时，标题仍在可视区。 */
+@media (max-height: 425px) {
+  #chemQuestionPreview {
+    width: min(510px, calc(100vw - 24px));
+    padding: 13px 16px;
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+  }
+  #chemQuestionPreview p { margin: 5px 0 8px; line-height: 1.5; }
+  #chemQuestionPreview textarea {
+    height: 96px;
+    height: clamp(72px, 100dvh - 212px, 124px);
+    padding: 8px 10px;
+    line-height: 1.5;
+  }
 }

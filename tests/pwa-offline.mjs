@@ -12,6 +12,8 @@ const { chromium } = createRequire(import.meta.url)('playwright-core');
 const root = path.resolve(process.argv[2] || fileURLToPath(new URL('../', import.meta.url)));
 const previous = process.argv[3] ? path.resolve(process.argv[3]) : root;
 const version = source => fs.readFileSync(path.join(source, 'sw.js'), 'utf8').match(/CACHE_NAME = '([^']+)'/)[1];
+const bundled = fs.readFileSync(path.join(root, 'app.html'), 'utf8').includes('src="js/app.bundle.js?v=');
+const mainPath = bundled ? '/js/app.bundle.js' : '/js/app/main.js';
 const nextCache = version(root);
 const oldCache = previous === root ? 'campus-wall-previous' : version(previous);
 assert.notEqual(oldCache, nextCache);
@@ -58,13 +60,20 @@ async function trial({ upgrade, pretty, breakInstall = false }) {
       res.writeHead(404).end();
       return;
     }
-    if (!old && breakInstall === 'css' && pathname === '/styles/confirmation.css') {
+    if (!old && ((breakInstall === 'css' && pathname === '/styles/confirmation.css') || (breakInstall === 'entry' && pathname === mainPath))) {
       res.writeHead(503).end();
+      return;
+    }
+    if (!old && ((breakInstall === 'jsFallback' && pathname === mainPath) ||
+        (breakInstall === 'cssFallback' && pathname === '/styles/confirmation.css'))) {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><title>入口兜底页</title>');
       return;
     }
     let data = fs.readFileSync(file);
     if (!old && breakInstall === 'html' && file.endsWith('app.html'))
-      data = data.toString().replace('js/app/main.js?v=', 'js/app/main.js?v=old-');
+      data = data.toString().replace(/(js\/app(?:\.bundle|\/main)\.js\?v=[^"]+)/, (url) => url + '0');
+    // 打包页内的配置也换成本地测试配置。
+    if (pathname === '/js/app.bundle.js') data = data.toString().replace(/\/\* === js\/config\.js === \*\/[\s\S]*?(?=\/\* === )/, 'window.CAMPUS_BACKEND_CONFIG = {};\n');
     if (pathname === '/js/config.js') data = 'window.CAMPUS_BACKEND_CONFIG = {};';
     if (pathname === '/sw.js' && old && previous === root) data = data.toString().replace(nextCache, oldCache);
     res.writeHead(200, {
@@ -121,6 +130,8 @@ async function trial({ upgrade, pretty, breakInstall = false }) {
     assert.ok(!cached.files.some(k => k.startsWith('/api/')));
     if (!breakInstall) {
       assert.ok(cached.files.includes('/js/confirmation.js') && cached.files.includes('/styles/confirmation.css'));
+      assert.ok(cached.files.includes(mainPath));
+      if (bundled) assert.ok(!cached.files.some(key => key.startsWith('/js/app/')));
       assert.ok(!cached.keys.includes(oldCache));
     }
     assert.ok(cached.files.includes('/app.html') || (breakInstall && cached.files.includes('/app')));
@@ -148,13 +159,13 @@ async function trial({ upgrade, pretty, breakInstall = false }) {
     assert.deepEqual(errors, []);
     console.log(
       'PASS',
-      breakInstall === 'html'
-        ? '入口与脚本版本不一致时继续使用旧版'
-        : breakInstall
-          ? '资源缺失时继续使用旧版'
-          : upgrade
-            ? '升级后立即断网重开'
-            : '首次安装后立即断网重开',
+      ({
+        entry: '主脚本缺失时继续使用旧版',
+        css: '样式缺失时继续使用旧版',
+        html: '入口与脚本版本不一致时继续使用旧版',
+        jsFallback: '主脚本误返回 HTML 时继续使用旧版',
+        cssFallback: '样式误返回 HTML 时继续使用旧版',
+      })[breakInstall] || (upgrade ? '升级后立即断网重开' : '首次安装后立即断网重开'),
       pretty ? '/app' : '/app.html',
     );
   } finally {
@@ -170,8 +181,11 @@ try {
     { upgrade: false, pretty: true },
     { upgrade: true, pretty: false },
     { upgrade: true, pretty: true },
+    { upgrade: true, pretty: true, breakInstall: 'entry' },
     { upgrade: true, pretty: true, breakInstall: 'css' },
     { upgrade: true, pretty: true, breakInstall: 'html' },
+    { upgrade: true, pretty: true, breakInstall: 'jsFallback' },
+    { upgrade: true, pretty: true, breakInstall: 'cssFallback' },
   ]) {
     try {
       await trial(scenario);

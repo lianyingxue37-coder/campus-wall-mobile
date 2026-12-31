@@ -20,7 +20,9 @@ function buildDuanlianBridgeUrl() {
 }
 
 function prefetchDuanlianOnce() {
-  if (gamePrefetched || IN_SHOWCASE) return;
+  const linkInfo = navigator.connection;
+  if (gamePrefetched || IN_SHOWCASE || navigator.onLine === false || linkInfo?.saveData) return;
+  if (['slow-2g', '2g', '3g'].includes(linkInfo?.effectiveType)) return;
   gamePrefetched = true;
   try {
     const link = document.createElement('link');

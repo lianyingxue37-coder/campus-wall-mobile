@@ -1,66 +1,67 @@
 /**
- * 纸飞机校园墙（子华 × 三彩）Service Worker
+ * 纸飞机校园墙（四校联校版）Service Worker
  * - 静态资源优先走本地缓存（二次打开 < 20ms 瞬开），同时后台静默拉取新版更新缓存
  * - 云端 API (/api/sb/* 与 *.supabase.co) 与外部游戏永远直连网络不拦截
  */
-const CACHE_NAME = 'campus-wall-v2.19.3';
+// 分开存放源码页与合并脚本版，切换构建类型时不污染仍在工作的旧缓存。
+const CACHE_NAME = 'campus-wall-source-v2.19.4';
 const ASSETS = [
   './manifest.webmanifest',
   './admin-manifest.webmanifest',
-  './glass/liquid-glass.css?v=2.19.3',
-  './glass/liquid-glass.js?v=2.19.3',
-  './styles/app.css?v=2.19.3',
-  './styles/confirmation.css?v=2.19.3',
-  './styles/invites.css?v=2.19.3',
+  './glass/liquid-glass.css?v=2.19.4',
+  './glass/liquid-glass.js?v=2.19.4',
+  './styles/app.css?v=2.19.4',
+  './styles/confirmation.css?v=2.19.4',
+  './styles/invites.css?v=2.19.4',
   './icons/invite-flight.webp',
-  './styles/landing.css?v=2.19.3',
-  './styles/admin.css?v=2.19.3',
-  './js/config.js?v=2.19.3',
-  './js/invite-link.js?v=2.19.3',
-  './js/feedback.js?v=2.19.3',
-  './js/moderation.js?v=2.19.3',
-  './js/supabase-client.js?v=2.19.3',
-  './js/data.js?v=2.19.3',
-  './js/confirmation.js?v=2.19.3',
-  './js/app/core.js?v=2.19.3',
-  './js/app/shell.js?v=2.19.3',
-  './js/app/motion.js?v=2.19.3',
-  './js/app/motion-pack.js?v=2.19.3',
-  './js/app/navigation.js?v=2.19.3',
-  './js/app/live-list.js?v=2.19.3',
-  './js/app/notifications.js?v=2.19.3',
-  './js/app/feed.js?v=2.19.3',
-  './js/app/tabs.js?v=2.19.3',
-  './js/app/compose.js?v=2.19.3',
-  './js/app/posts.js?v=2.19.3',
-  './js/app/social.js?v=2.19.3',
-  './js/vendor/qrcode-generator.js?v=2.19.3',
-  './js/app/share-card.js?v=2.19.3',
-  './js/app/invites.js?v=2.19.3',
-  './js/app/account.js?v=2.19.3',
-  './js/app/settings.js?v=2.19.3',
-  './js/app/ai-chat.js?v=2.19.3',
-  './js/app/trial-wallet.js?v=2.19.3',
-  './js/app/redeem.js?v=2.19.3',
-  './js/app/mute.js?v=2.19.3',
-  './js/app/checkin.js?v=2.19.3',
-  './js/app/compose-photos.js?v=2.19.3',
-  './js/app/chat-images.js?v=2.19.3',
-  './js/app/mentions.js?v=2.19.3',
-  './js/app/ai-subscription.js?v=2.19.3',
-  './js/app/alerts.js?v=2.19.3',
-  './js/app/sync.js?v=2.19.3',
-  './js/app/discovery.js?v=2.19.3',
-  './js/app/game.js?v=2.19.3',
-  './js/app/chem-lab.js?v=2.19.3',
-  './js/app/events.js?v=2.19.3',
-  './js/app/ny2027.js?v=2.19.3',
-  './js/app/main.js?v=2.19.3',
-  './js/landing.js?v=2.19.3',
-  './js/admin-invites.js?v=2.19.3',
-  './js/admin-redeem.js?v=2.19.3',
-  './js/admin-moderation.js?v=2.19.3',
-  './js/admin.js?v=2.19.3',
+  './styles/landing.css?v=2.19.4',
+  './styles/admin.css?v=2.19.4',
+  './js/config.js?v=2.19.4',
+  './js/invite-link.js?v=2.19.4',
+  './js/feedback.js?v=2.19.4',
+  './js/moderation.js?v=2.19.4',
+  './js/supabase-client.js?v=2.19.4',
+  './js/data.js?v=2.19.4',
+  './js/confirmation.js?v=2.19.4',
+  './js/app/core.js?v=2.19.4',
+  './js/app/shell.js?v=2.19.4',
+  './js/app/motion.js?v=2.19.4',
+  './js/app/motion-pack.js?v=2.19.4',
+  './js/app/navigation.js?v=2.19.4',
+  './js/app/live-list.js?v=2.19.4',
+  './js/app/notifications.js?v=2.19.4',
+  './js/app/feed.js?v=2.19.4',
+  './js/app/tabs.js?v=2.19.4',
+  './js/app/compose.js?v=2.19.4',
+  './js/app/posts.js?v=2.19.4',
+  './js/app/social.js?v=2.19.4',
+  './js/vendor/qrcode-generator.js?v=2.19.4',
+  './js/app/share-card.js?v=2.19.4',
+  './js/app/invites.js?v=2.19.4',
+  './js/app/account.js?v=2.19.4',
+  './js/app/settings.js?v=2.19.4',
+  './js/app/ai-chat.js?v=2.19.4',
+  './js/app/trial-wallet.js?v=2.19.4',
+  './js/app/redeem.js?v=2.19.4',
+  './js/app/mute.js?v=2.19.4',
+  './js/app/checkin.js?v=2.19.4',
+  './js/app/compose-photos.js?v=2.19.4',
+  './js/app/chat-images.js?v=2.19.4',
+  './js/app/mentions.js?v=2.19.4',
+  './js/app/ai-subscription.js?v=2.19.4',
+  './js/app/alerts.js?v=2.19.4',
+  './js/app/sync.js?v=2.19.4',
+  './js/app/discovery.js?v=2.19.4',
+  './js/app/game.js?v=2.19.4',
+  './js/app/chem-lab.js?v=2.19.4',
+  './js/app/events.js?v=2.19.4',
+  './js/app/ny2027.js?v=2.19.4',
+  './js/app/main.js?v=2.19.4',
+  './js/landing.js?v=2.19.4',
+  './js/admin-invites.js?v=2.19.4',
+  './js/admin-redeem.js?v=2.19.4',
+  './js/admin-moderation.js?v=2.19.4',
+  './js/admin.js?v=2.19.4',
   './icons/icon-180.png',
   './icons/icon-192.png',
   './icons/icon-512.png',
@@ -103,19 +104,28 @@ function isAppPage(url) {
   return url.origin === APP_PAGE.origin && (url.pathname === APP_PAGE.pathname || url.pathname === APP_ROUTE.pathname);
 }
 
+// 静态托管的回退页面可能对丢失的 JS / CSS 也返回 200。安装和后台刷新均不能用它覆盖有效资源。
+function validAsset(url, response) {
+  if (response.status !== 200) return false;
+  if (!/\.(?:js|css)(?:[?#]|$)/i.test(url)) return true;
+  const mime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  return mime !== 'text/html' && mime !== 'application/xhtml+xml' && response.headers.get('content-length') !== '0';
+}
+
 // 首次访问还没有受控页面，升级时旧缓存又会被清理。切换前必须准备好同一版的公开入口。
 async function installAppShell() {
   const response = await fetch(APP_PAGE.href, { credentials: 'omit', mode: 'same-origin', cache: 'reload' });
   if (response.status !== 200 || !isAppPage(new URL(response.url))) throw new Error('校园墙入口暂不可用');
   const html = await response.text();
-  const main = ASSETS.find((path) => path.startsWith('./js/app/main.js?'));
-  if (!main || !html.includes(main.slice(2))) throw new Error('入口页面与资源版本不一致');
+  // 源码页与 www 打包页各自只有一个主入口。精确匹配版本，避免把 .30 当作 .3。
+  const main = ASSETS.find((path) => path.startsWith('./js/app.bundle.js?') || path.startsWith('./js/app/main.js?'));
+  if (!main || !html.includes('src="' + main.slice(2) + '"')) throw new Error('入口页面与资源版本不一致');
 
   const cache = await caches.open(CACHE_NAME);
   await Promise.all(
     ASSETS.map((url) =>
       fetch(url, { credentials: 'omit', mode: 'same-origin', cache: 'reload' }).then((res) => {
-        if (!res.ok) throw new Error(`预缓存失败: ${url}`);
+        if (!validAsset(url, res)) throw new Error(`预缓存失败: ${url}`);
         return cache.put(url, res);
       })
     )
@@ -175,17 +185,17 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match(req, { cacheName: CACHE_NAME }))
     );
     return;
   }
 
   event.respondWith(
-    caches.match(req).then((cached) => {
+    caches.match(req, { cacheName: CACHE_NAME }).then((cached) => {
       const networkFetch = fetch(req)
         .then((res) => {
           // 跳过 Cloudflare Pages Pretty URLs 的 308 重定向响应，避免导航模式报错
-          if (res && res.status === 200 && !res.redirected && res.type === 'basic') {
+          if (res && !res.redirected && res.type === 'basic' && validAsset(url.pathname, res)) {
             const clone = res.clone();
             caches.open(CACHE_NAME).then((c) => c.put(req, clone));
           }

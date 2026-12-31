@@ -120,6 +120,7 @@
         e.currentTarget.textContent = `音效: ${this.engine.soundEnabled ? '开' : '关'}`;
       });
       document.getElementById('btnClearBench').addEventListener('click', () => {
+        this.currentExperimentName = '';
         this.engine.clearBench();
         this.refreshInspector(true);
         this.rebuildFloatingControls();
@@ -201,7 +202,16 @@
         backdrop.className = 'mobile-sheet-backdrop';
         document.body.appendChild(backdrop);
       }
+      const readouts = document.querySelectorAll('#rightDrawer [data-lab-view]');
+      const pickReadout = (name) => {
+        rightSheet.classList.toggle('show-log', name === 'log');
+        readouts.forEach((btn) => btn.setAttribute('aria-pressed', String(name === btn.dataset.labView)));
+      };
+      readouts.forEach((btn) => btn.addEventListener('click', () => pickReadout(btn.dataset.labView)));
+      pickReadout('data');
+      const dataNav = document.querySelector('[data-mnav="data"]');
       const closeSheets = () => {
+        dataNav?.setAttribute('aria-expanded', 'false');
         if (leftSheet) leftSheet.classList.remove('sheet-open');
         if (rightSheet) rightSheet.classList.remove('sheet-open');
         backdrop.classList.remove('open');
@@ -213,11 +223,25 @@
         this._activeMobileSheet = null;
       };
       this._closeMobileSheets = closeSheets;
+      rightSheet?.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && this._activeMobileSheet === 'data') {
+          e.preventDefault();
+          closeSheets();
+          dataNav?.focus({ preventScroll: true });
+        }
+      });
       backdrop.addEventListener('click', closeSheets);
 
       // 首次进入嵌入态手机端显示 3.5 秒轻手势指引
-      if (window.innerWidth <= 900 && !sessionStorage.getItem('chembench_hint_shown')) {
-        sessionStorage.setItem('chembench_hint_shown', '1');
+      let showHint = window.innerWidth <= 900;
+      if (showHint) {
+        // 跨站内嵌或隐私模式可能禁止临时存储，指引不能阻塞实验台就绪。
+        try {
+          showHint = !sessionStorage.getItem('chembench_hint_shown');
+          if (showHint) sessionStorage.setItem('chembench_hint_shown', '1');
+        } catch {}
+      }
+      if (showHint) {
         const hint = document.createElement('div');
         hint.className = 'chem-gesture-hint';
         hint.textContent = '单指拖移器材 · 空白处旋视角 · 点底部加试剂';
@@ -234,7 +258,7 @@
       });
 
       document.querySelectorAll('.mob-nav-btn').forEach((btn) => {
-        btn.addEventListener('click', () => {
+        btn.addEventListener('click', (e) => {
           const target = btn.dataset.mnav;
           if (target === 'share') {
             closeSheets();
@@ -265,6 +289,10 @@
           } else if (target === 'data') {
             if (rightSheet) {
               rightSheet.classList.add('sheet-open');
+              dataNav?.setAttribute('aria-expanded', 'true');
+              if (document.body.classList.contains('embed-mode') && e.detail === 0) {
+                rightSheet.querySelector('[data-lab-view][aria-pressed="true"]')?.focus({ preventScroll: true });
+              }
               backdrop.classList.add('open');
               document.body.classList.add('sheet-any-open');
             }
@@ -1410,6 +1438,9 @@
 
     /** 12 组立体 3D 经典实验一键布置 */
     loadPreset(key) {
+      const selector = document.getElementById('presetSelect');
+      selector.value = key;
+      this.currentExperimentName = key ? (selector.selectedOptions[0]?.textContent?.split(' (')[0].replace(/^\d+\s*·\s*/, '') || '预设实验') : '自由实验';
       this.engine.clearBench();
       this.renderer.setCameraPreset('default');
       const place = (id, wx, wy, wz) => this.engine.createObject(id, wx, wy || 0, wz || 0.15);
